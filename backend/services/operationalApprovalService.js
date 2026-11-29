@@ -455,7 +455,7 @@ async function verifyAdminReviewer(connection, req, password, branchId, approval
   const reviewer = rows[0];
 
   if (!reviewer || Number(reviewer.is_active) !== 1 ||
-    Number(reviewer.is_login_locked||0)===1 || Number(reviewer.token_version||0)!==Number(req.user?.token_version||0) || !canReviewOperationalKind(String(reviewer.role).toLowerCase(),approvalKind)) {
+    Number(reviewer.is_login_locked||0)===1 || String(reviewer.role).toLowerCase()!==activeRole || Number(reviewer.token_version||0)!==Number(req.user?.token_version||0) || !canReviewOperationalKind(String(reviewer.role).toLowerCase(),approvalKind)) {
     const error = new Error("This reviewer account is inactive or lacks authority to approve this change.");
     error.statusCode = 403;
     throw error;
