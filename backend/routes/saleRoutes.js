@@ -4,6 +4,7 @@ const bcrypt = require("bcryptjs");
 const { pool } = require("../config/db");
 const { requireAuth } = require("../middleware/authMiddleware");
 const { requireRole } = require("../middleware/roleMiddleware");
+const {restoreOperationalExecutionActor}=require("../middleware/operationalApprovalExecutionMiddleware");
 const {
   buildOwnerAlertContext,
   formatMoney,
@@ -282,12 +283,12 @@ async function getSalePaymentAllocations(connection, saleId) {
 
 async function verifyIndependentApprover(
   connection,
-  { currentUserId, branchId, approverUsername, approverPassword }
+  { currentUserId, branchId, approverUsername, approverPassword, approvalExecution }
 ) {
   const username = cleanText(approverUsername);
   const password = String(approverPassword || "");
 
-  if (!username || !password) {
+  if (!username || (!password&&!approvalExecution)) {
     return { error: "Independent manager username and password are required." };
   }
 
@@ -327,7 +328,8 @@ async function verifyIndependentApprover(
     }
   }
 
-  const passwordMatches = await bcrypt.compare(password, approver.password_hash);
+  const verifiedExecution=approvalExecution&&Number(approvalExecution.approved_by)===Number(approver.id)&&Number(approvalExecution.requested_by)===Number(currentUserId);
+  const passwordMatches = approvalExecution?Boolean(verifiedExecution):await bcrypt.compare(password, approver.password_hash);
   if (!passwordMatches) {
     return { error: "Independent approver password is incorrect." };
   }
@@ -1884,7 +1886,7 @@ router.get("/:id", requireAuth, async (req, res) => {
 });
 
 // PUT /api/sales/:id
-router.put("/:id", requireAuth, requireRole("admin"), async (req, res) => {
+router.put("/:id", requireAuth, restoreOperationalExecutionActor, requireRole("admin"), async (req, res) => {
   const connection = await pool.getConnection();
 
   try {
@@ -1984,6 +1986,7 @@ router.put("/:id", requireAuth, requireRole("admin"), async (req, res) => {
       branchId,
       approverUsername: approver_username,
       approverPassword: approver_password,
+          approvalExecution: req.approvalExecution,
     });
 
     if (approvalResult.error) {
@@ -2542,6 +2545,7 @@ router.put("/:id", requireAuth, requireRole("admin"), async (req, res) => {
 router.patch(
   "/:id/void",
   requireAuth,
+  restoreOperationalExecutionActor,
   requireRole("admin"),
   async (req, res) => {
     const connection = await pool.getConnection();
@@ -2571,6 +2575,7 @@ router.patch(
         branchId,
         approverUsername: approver_username,
         approverPassword: approver_password,
+          approvalExecution: req.approvalExecution,
       });
       if (approvalResult.error) {
         await connection.rollback();
