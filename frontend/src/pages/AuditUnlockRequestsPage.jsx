@@ -365,6 +365,7 @@ export default function AuditUnlockRequestsPage() {
   }, [displayedRequests]);
 
   function openReviewModal(request, status) {
+    if(role==="manager"&&(!Number(request.requested_by)||Number(request.requested_by)===Number(user?.id))){setError("Another manager or administrator must review your request.");return;}
     setMessage("");
     setError("");
     setSelectedRequest({
@@ -821,7 +822,7 @@ export default function AuditUnlockRequestsPage() {
 
                   <td>
                     {String(request.status || "").toLowerCase() ===
-                    "pending" ? (
+                    "pending" ? (role==="manager"&&(!Number(request.requested_by)||Number(request.requested_by)===Number(user?.id))?<small>Awaiting independent reviewer</small>:
                       <div
                         style={{
                           display: "flex",

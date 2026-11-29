@@ -713,6 +713,7 @@ router.patch(
       }
 
       const request = requests[0];
+      if(getUserRole(req)==="manager"&&(!Number(request.requested_by)||Number(request.requested_by)===Number(reviewerId))){await connection.rollback();return res.status(403).json({status:"error",code:"SELF_APPROVAL_FORBIDDEN",message:"Ask another manager or administrator to review your request."});}
 
       if (request.status !== "pending") {
         await connection.rollback();

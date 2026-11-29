@@ -1,6 +1,9 @@
 const express = require("express");
 
 const { pool } = require("../config/db");
+const {canReviewOperationalKind,managerCanReviewRequest}=require("../services/operationalReviewerPolicy");
+const {verifyStaffProtectedAction}=require("../services/staffProtectedActionService");
+const {legacyStaffLoginRetired}=require("../services/staffRecoveryPolicy");
 const {canChangeMasterPriceDirectly} = require("../services/productPriceApprovalPolicy");
 const { calculateReturnLimit } = require("../services/sparePartsReturnLimitService");
 const { canApplySaleDiscount, discountApprovalRequired } =
@@ -63,6 +66,14 @@ async function requireAuthorizedReviewer(req,res,next) {
       }
       return next();
     }catch(error){return sendError(res,error,"Could not verify the price reviewer.");}
+  }
+  if(role==="manager"){
+    const id=positiveInteger(req.params.id);if(!id)return res.status(400).json({status:"error",message:"Select a valid request."});
+    try{const [rows]=await pool.query("SELECT approval_kind,branch_id,requested_by FROM audit_unlock_requests WHERE id=? LIMIT 1",[id]);const request=rows[0];
+      if(!request||Number(request.branch_id)!==getBranchId(req)||!canReviewOperationalKind(role,request.approval_kind))return res.status(403).json({status:"error",code:"REVIEWER_NOT_AUTHORIZED",message:"This request requires another authorized reviewer in the selected store."});
+      if(!managerCanReviewRequest(role,getUserId(req),request))return res.status(403).json({status:"error",code:"SELF_APPROVAL_FORBIDDEN",message:"You cannot approve or reject your own request. Ask another manager or administrator."});
+      return next();
+    }catch(error){return sendError(res,error,"Could not verify reviewer authority.");}
   }
   if(role!=="auditor") return res.status(403).json({
     status:"error",code:"PRICE_REVIEWER_ONLY",
@@ -614,16 +625,23 @@ async function createSaleEditRequest(req, res) {
   }
 }
 
+async function reviewAuthenticatorProof(req){
+ const code=req.body?.authenticator_code;
+ if(code===undefined)return false;
+ const result=await verifyStaffProtectedAction({userId:getUserId(req),code:String(code)});
+ if(!result.ok)throw Object.assign(new Error(result.message),{statusCode:result.status,code:result.code});
+ return true;
+}
 async function executeApprovedRequest(req, res) {
   const requestId = positiveInteger(req.params.id);
   const password = String(req.body?.password || "");
   const reviewNote = cleanText(req.body?.review_note, 5000) ||
     "Approved after reviewing the protected request details.";
 
-  if (!requestId || !password) {
+  if (!requestId || (!password&&!req.body?.authenticator_code)) {
     return res.status(400).json({
       status: "error",
-      message: "Administrator password is required to approve this request.",
+      message: "Confirm with your own account security credential to approve this request.",
     });
   }
 
@@ -634,6 +652,7 @@ async function executeApprovedRequest(req, res) {
       requestId,
       password,
       reviewNote,
+      authenticatorVerified:await reviewAuthenticatorProof(req),
     });
   } catch (error) {
     return sendError(res, error, "The request could not be approved.");
@@ -761,6 +780,7 @@ router.get(
         count: requests.length,
         summary,
         requests,
+        review_auth_method:process.env.STAFF_PASSWORDLESS_PILOT==="true"&&await legacyStaffLoginRetired(pool,getUserId(req))?"authenticator":"password",
       });
     } catch (error) {
       return sendError(res, error, "Failed to load operational approval requests.");
@@ -795,10 +815,10 @@ router.post(
     const requestId = positiveInteger(req.params.id);
     const password = String(req.body?.password || "");
     const reviewNote = cleanText(req.body?.review_note, 5000);
-    if (!requestId || !password || !reviewNote) {
+    if (!requestId || (!password&&!req.body?.authenticator_code) || !reviewNote) {
       return res.status(400).json({
         status: "error",
-        message: "Administrator password and rejection reason are required.",
+        message: "Your own account security credential and rejection reason are required.",
       });
     }
 
@@ -808,6 +828,7 @@ router.post(
         requestId,
         password,
         reviewNote,
+        authenticatorVerified:await reviewAuthenticatorProof(req),
       });
       return res.json({
         status: "success",

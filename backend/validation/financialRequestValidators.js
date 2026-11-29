@@ -739,7 +739,7 @@ function validateSaleCreateRequest({ body }) {
   });
 }
 
-function validateReturnCreateRequest({ body }) {
+function validateReturnCreateRequest({ body, approvalExecution }) {
   const errors = [];
 
   if (!isPlainObject(body)) {
@@ -878,7 +878,8 @@ function validateReturnCreateRequest({ body }) {
         "REFUND_REFERENCE_REQUIRED"
       );
     }
-    if (!approverUsername || !approverPassword) {
+    const verifiedRefundExecution=approvalExecution?.approval_kind==="return_refund"&&Number(approvalExecution.request_id)>0&&Number(approvalExecution.approved_by)>0&&Number(approvalExecution.requested_by)>0;
+    if (!approverUsername || (!approverPassword&&!verifiedRefundExecution)) {
       addError(
         errors,
         "body.approver_username",
