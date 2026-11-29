@@ -214,6 +214,7 @@ async function createSession({
   branchId = null,
   loginMethod = "username",
   deviceEvidence = {},
+  passkeyGuard = null,
 }) {
   const connection = await pool.getConnection();
   const sessionId = createSessionId();
@@ -242,6 +243,11 @@ async function createSession({
       throw error;
     }
 
+    if(passkeyGuard){
+      const [state]=await connection.query("SELECT is_active,is_login_locked,token_version FROM users WHERE id=? FOR UPDATE",[userId]);
+      const [keys]=await connection.query("SELECT id FROM user_passkeys WHERE id=? AND user_id=? AND BINARY webauthn_user_id=BINARY ? AND revoked_at IS NULL FOR UPDATE",[passkeyGuard.credentialId,userId,passkeyGuard.handle]);
+      if(!state[0]||!Number(state[0].is_active)||Number(state[0].is_login_locked)||Number(state[0].token_version||0)!==Number(passkeyGuard.version)||keys.length!==1)throw Error("Passkey security state changed");
+    }
     try {
       await insertRichSession({
         connection,
