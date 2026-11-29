@@ -451,13 +451,13 @@ router.post(
 router.post(
   "/operational/:id/approve",
   requireAuth,
-  requireRole("admin"),
   async (req, res, next) => {
     const requestId = positiveInteger(req.params.id);
     if (!requestId) return next();
 
     const probe = await loadProductDeleteRequest(pool, requestId, false).catch(() => null);
     if (!probe) return next();
+    if(!isOriginalSystemAdministrator(req.user))return res.status(403).json({status:"error",code:"SYSTEM_ADMIN_APPROVAL_REQUIRED",message:"Only the original System Administrator can review product deletion."});
 
     const connection = await pool.getConnection();
     let committed = false;
@@ -677,13 +677,13 @@ router.post(
 router.post(
   "/operational/:id/reject",
   requireAuth,
-  requireRole("admin"),
   async (req, res, next) => {
     const requestId = positiveInteger(req.params.id);
     if (!requestId) return next();
 
     const probe = await loadProductDeleteRequest(pool, requestId, false).catch(() => null);
     if (!probe) return next();
+    if(!isOriginalSystemAdministrator(req.user))return res.status(403).json({status:"error",code:"SYSTEM_ADMIN_APPROVAL_REQUIRED",message:"Only the original System Administrator can review product deletion."});
 
     const connection = await pool.getConnection();
     let committed = false;

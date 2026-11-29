@@ -4,6 +4,8 @@ const bcrypt = require("bcryptjs");
 const { pool } = require("../config/db");
 const { writeAuditEvent } = require("./auditTrailService");
 const {canChangeMasterPriceDirectly} = require("./productPriceApprovalPolicy");
+const {canReviewOperationalKind,managerCanReviewRequest}=require("./operationalReviewerPolicy");
+const {legacyStaffLoginRetired}=require("./staffRecoveryPolicy");
 
 const OPERATIONAL_KINDS = new Set([
   "return_refund",
@@ -430,13 +432,12 @@ async function userCanAccessBranch(connection, user, branchId) {
   return rows.length > 0;
 }
 
-async function verifyAdminReviewer(connection, req, password, branchId, approvalKind = "") {
+async function verifyAdminReviewer(connection, req, password, branchId, approvalKind = "", authenticatorVerified = false) {
   const reviewerId = getUserId(req);
   const activeRole = getRole(req);
-  const allowedRole = activeRole === "admin" ||
-    (approvalKind === "product_price_change" && activeRole === "auditor");
+  const allowedRole = activeRole === "admin" || canReviewOperationalKind(activeRole,approvalKind);
   if (!reviewerId || !allowedRole) {
-    const error = new Error("Only an Administrator or (for price changes) an Auditor can review this request.");
+    const error = new Error("Only an authorized manager, administrator or eligible price reviewer can review this request.");
     error.statusCode = 403;
     error.code = "ADMIN_APPROVAL_REQUIRED";
     throw error;
@@ -444,7 +445,7 @@ async function verifyAdminReviewer(connection, req, password, branchId, approval
 
   const [rows] = await connection.query(
     `SELECT id, full_name, username, role, password_hash, is_active,
-            default_branch_id, can_access_all_branches
+            default_branch_id, can_access_all_branches, is_login_locked, token_version
      FROM users
      WHERE id = ?
      LIMIT 1
@@ -454,8 +455,7 @@ async function verifyAdminReviewer(connection, req, password, branchId, approval
   const reviewer = rows[0];
 
   if (!reviewer || Number(reviewer.is_active) !== 1 ||
-    !(["admin"].includes(reviewer.role) ||
-      (approvalKind === "product_price_change" && reviewer.role === "auditor"))) {
+    Number(reviewer.is_login_locked||0)===1 || Number(reviewer.token_version||0)!==Number(req.user?.token_version||0) || !canReviewOperationalKind(String(reviewer.role).toLowerCase(),approvalKind)) {
     const error = new Error("This reviewer account is inactive or lacks authority to approve this change.");
     error.statusCode = 403;
     throw error;
@@ -469,14 +469,17 @@ async function verifyAdminReviewer(connection, req, password, branchId, approval
     throw error;
   }
 
-  if (!(await userCanAccessBranch(connection, reviewer, branchId))) {
+  if ((activeRole==="manager"&&Number(branchId)!==getBranchId(req)) || !(await userCanAccessBranch(connection, reviewer, branchId))) {
     const error = new Error("This administrator is not authorized for the request's store.");
     error.statusCode = 403;
     throw error;
   }
 
-  if (!password || !(await bcrypt.compare(String(password), reviewer.password_hash))) {
-    const error = new Error("Administrator password is incorrect.");
+  if(!authenticatorVerified&&process.env.STAFF_PASSWORDLESS_PILOT==="true"&&await legacyStaffLoginRetired(connection,reviewerId)){
+    throw Object.assign(new Error("Confirm with your current Authenticator code."),{statusCode:403,code:"AUTHENTICATOR_CODE_REQUIRED"});
+  }
+  if (!authenticatorVerified && (!password || !(await bcrypt.compare(String(password), reviewer.password_hash)))) {
+    const error = new Error("Your account password is incorrect.");
     error.statusCode = 401;
     error.code = "ADMIN_PASSWORD_INVALID";
     throw error;
@@ -523,6 +526,9 @@ async function listOperationalRequests(req, { status = "", search = "" } = {}) {
   if (role === "auditor") {
     // Auditors review master-price changes only, not unrelated refunds, voids or edits.
     where += " AND (aur.approval_kind = 'product_price_change' OR aur.requested_by = ?)";
+    params.push(userId);
+  } else if(role==="manager"){
+    where += " AND (aur.approval_kind IN ('return_refund','sale_edit','sale_void') OR aur.requested_by=?)";
     params.push(userId);
   } else if (role !== "admin") {
     where += " AND aur.requested_by = ?";
@@ -572,7 +578,7 @@ async function listOperationalRequests(req, { status = "", search = "" } = {}) {
   return rows.map(normalizeRequestRow);
 }
 
-async function claimOperationalRequest({ req, requestId, password, reviewNote }) {
+async function claimOperationalRequest({ req, requestId, password, reviewNote, authenticatorVerified=false }) {
   const connection = await pool.getConnection();
   try {
     await ensureOperationalColumns(connection);
@@ -621,12 +627,14 @@ async function claimOperationalRequest({ req, requestId, password, reviewNote })
       throw error;
     }
 
+    if(!managerCanReviewRequest(getRole(req),getUserId(req),request))throw Object.assign(new Error("Another authorized reviewer is required."),{statusCode:403,code:"SELF_APPROVAL_FORBIDDEN"});
     const reviewer = await verifyAdminReviewer(
       connection,
       req,
       password,
       request.branch_id,
-      request.approval_kind
+      request.approval_kind,
+      authenticatorVerified
     );
 
     const executionToken = crypto.randomBytes(32).toString("hex");
@@ -669,7 +677,7 @@ async function claimOperationalRequest({ req, requestId, password, reviewNote })
   }
 }
 
-async function rejectOperationalRequest({ req, requestId, password, reviewNote }) {
+async function rejectOperationalRequest({ req, requestId, password, reviewNote, authenticatorVerified=false }) {
   const connection = await pool.getConnection();
   try {
     await ensureOperationalColumns(connection);
@@ -693,7 +701,7 @@ async function rejectOperationalRequest({ req, requestId, password, reviewNote }
       error.statusCode = 403;
       throw error;
     }
-    if (!["pending", "approved"].includes(request.status) || request.execution_status === "executed") {
+    if (!["pending", "approved"].includes(request.status) || !["pending","failed"].includes(request.execution_status)) {
       const error = new Error("This request can no longer be rejected.");
       error.statusCode = 409;
       throw error;
@@ -704,12 +712,14 @@ async function rejectOperationalRequest({ req, requestId, password, reviewNote }
       throw error;
     }
 
+    if(!managerCanReviewRequest(getRole(req),getUserId(req),request))throw Object.assign(new Error("Another authorized reviewer is required."),{statusCode:403,code:"SELF_APPROVAL_FORBIDDEN"});
     const reviewer = await verifyAdminReviewer(
       connection,
       req,
       password,
       request.branch_id,
-      request.approval_kind
+      request.approval_kind,
+      authenticatorVerified
     );
 
     await connection.query(
