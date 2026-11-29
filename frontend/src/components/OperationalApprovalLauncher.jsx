@@ -131,7 +131,7 @@ export default function OperationalApprovalLauncher() {
   const canReviewRequest = request => {
     const own=Number(request.requested_by)===Number(user?.id);
     if(own&&!(isAdmin&&request.approval_kind==="return_refund"))return false;
-    if(request.approval_kind==="product_price_change")return canApplyDiscount||role==="auditor";
+    if (request.approval_kind === "product_price_change") return canApplyDiscount || role === "auditor";
     if(request.approval_kind==="product_delete")return isAdmin&&Boolean(user?.is_original_system_administrator||Number(user?.id)===1&&user?.username==="admin");
     return isAdmin||(role==="manager"&&Number(request.requested_by)>0&&["return_refund","sale_edit","sale_void"].includes(request.approval_kind));
   };
