@@ -7,6 +7,7 @@ const {
   normalizeRequestRow,
   positiveInteger,
 } = require("../services/operationalApprovalService");
+const {canReviewOperationalKind,managerCanReviewRequest}=require("../services/operationalReviewerPolicy");
 
 function cleanText(value) {
   return String(value ?? "").trim();
@@ -115,7 +116,7 @@ async function operationalApprovalExecutionMiddleware(req, res, next) {
       });
     }
 
-    if (!suppliedAdminUsername || !suppliedAdminPassword) {
+    if (!suppliedAdminUsername || suppliedAdminUsername!==originalAdmin.username || !canReviewOperationalKind(String(originalAdmin.role).toLowerCase(),request.approval_kind) || !managerCanReviewRequest(String(originalAdmin.role).toLowerCase(),originalAdminId,request)) {
       return res.status(400).json({
         status: "error",
         code: "APPROVER_CREDENTIAL_FORWARDING_FAILED",
@@ -156,6 +157,7 @@ async function operationalApprovalExecutionMiddleware(req, res, next) {
       approval_kind: request.approval_kind,
       requested_by: request.requested_by,
       approved_by: originalAdminId,
+      actor: req.user,
     };
 
     req.body = {
@@ -175,4 +177,12 @@ async function operationalApprovalExecutionMiddleware(req, res, next) {
   }
 }
 
-module.exports = { operationalApprovalExecutionMiddleware };
+// Nested financial routers authenticate the actual reviewer again. Restore the
+// original requester only after the reviewer matches the validated execution.
+function restoreOperationalExecutionActor(req,res,next){
+ const execution=req.approvalExecution;
+ if(!execution)return next();
+ if(Number(req.user?.id)!==Number(execution.approved_by)||!execution.actor)return res.status(403).json({status:"error",code:"APPROVAL_ACTOR_MISMATCH",message:"The verified reviewer session changed."});
+ req.user=execution.actor;return next();
+}
+module.exports = { operationalApprovalExecutionMiddleware,restoreOperationalExecutionActor };

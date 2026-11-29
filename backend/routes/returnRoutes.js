@@ -4,6 +4,7 @@ const bcrypt = require("bcryptjs");
 const { pool } = require("../config/db");
 const { requireAuth } = require("../middleware/authMiddleware");
 const { requireRole } = require("../middleware/roleMiddleware");
+const {restoreOperationalExecutionActor}=require("../middleware/operationalApprovalExecutionMiddleware");
 const { writeAuditEvent } = require("../services/auditTrailService");
 const { markClosingStale } = require("../services/dailyClosingSecurityService");
 const { listActiveReturnReservations } = require("../services/operationalApprovalService");
@@ -34,12 +35,12 @@ function cleanText(value) {
 
 async function verifyIndependentReturnApprover(
   connection,
-  { currentUserId, branchId, approverUsername, approverPassword }
+  { currentUserId, branchId, approverUsername, approverPassword, approvalExecution }
 ) {
   const username = cleanText(approverUsername);
   const password = String(approverPassword || "");
 
-  if (!username || !password) {
+  if (!username || (!password&&!approvalExecution)) {
     return { error: "Independent manager username and password are required for a financial refund." };
   }
 
@@ -85,7 +86,8 @@ async function verifyIndependentReturnApprover(
     }
   }
 
-  const passwordMatches = await bcrypt.compare(password, approver.password_hash);
+  const verifiedExecution=approvalExecution&&Number(approvalExecution.approved_by)===Number(approver.id)&&Number(approvalExecution.requested_by)===Number(currentUserId);
+  const passwordMatches = approvalExecution?Boolean(verifiedExecution):await bcrypt.compare(password, approver.password_hash);
   if (!passwordMatches) {
     return { error: "Independent refund approver password is incorrect." };
   }
@@ -571,6 +573,7 @@ router.get(
 router.post(
   "/",
   requireAuth,
+  restoreOperationalExecutionActor,
   requireRole("admin", "manager"),
   validateRequest(validateReturnCreateRequest),
   async (req, res) => {
@@ -852,6 +855,7 @@ router.post(
           branchId,
           approverUsername: approver_username,
           approverPassword: approver_password,
+          approvalExecution: req.approvalExecution,
         });
         if (approvalResult.error) {
           await connection.rollback();

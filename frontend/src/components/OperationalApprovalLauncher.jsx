@@ -51,7 +51,7 @@ function executionLabel(request) {
   if (request.execution_status === "failed") return "Execution Failed";
   if (request.execution_status === "rejected") return "Rejected";
   if (request.status === "rejected") return "Rejected";
-  return request.approval_kind === "product_price_change" ? "Waiting for Price Approval" : "Waiting for Admin";
+  return request.approval_kind === "product_price_change" ? "Waiting for Price Approval" : "Waiting for independent approval";
 }
 
 function statusClass(request) {
@@ -107,6 +107,7 @@ export default function OperationalApprovalLauncher() {
   const [reviewTarget, setReviewTarget] = useState(null);
   const [reviewDecision, setReviewDecision] = useState("approve");
   const [reviewPassword, setReviewPassword] = useState("");
+  const [reviewAuthMethod,setReviewAuthMethod]=useState(null);
   const [reviewNote, setReviewNote] = useState("");
   const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -127,9 +128,14 @@ export default function OperationalApprovalLauncher() {
   );
   const isAdmin = role === "admin";
   const canSubmitSaleCorrections = role === "admin" || role === "manager";
-  const canReviewRequest = request => request.approval_kind === "product_price_change"
-    ? (canApplyDiscount || role === "auditor")
-    : isAdmin;
+  const canReviewRequest = request => {
+    const own=Number(request.requested_by)===Number(user?.id);
+    if(own&&!(isAdmin&&request.approval_kind==="return_refund"))return false;
+    if(request.approval_kind==="product_price_change")return canApplyDiscount||role==="auditor";
+    if(request.approval_kind==="product_delete")return isAdmin&&Boolean(user?.is_original_system_administrator||Number(user?.id)===1&&user?.username==="admin");
+    return isAdmin||(role==="manager"&&Number(request.requested_by)>0&&["return_refund","sale_edit","sale_void"].includes(request.approval_kind));
+  };
+  const useAuthenticator=reviewTarget?.approval_kind!=="product_delete"&&(reviewAuthMethod==="authenticator"||user?.login_method==="authenticator");
 
   const pendingCount = useMemo(
     () =>
@@ -180,6 +186,7 @@ export default function OperationalApprovalLauncher() {
       );
       setRequests(response.data.requests || []);
       setSummary(response.data.summary || {});
+      setReviewAuthMethod(response.data.review_auth_method||null);
       if (!silent) setError("");
     } catch (requestError) {
       if (!silent) {
@@ -351,7 +358,7 @@ export default function OperationalApprovalLauncher() {
       }
 
       const confirmed = window.confirm(
-        `Send a request to void ${selectedSale.receipt_number}? The sale will remain unchanged until an administrator approves it.`
+        `Send a request to void ${selectedSale.receipt_number}? The sale will remain unchanged until another authorized reviewer approves it.`
       );
       if (!confirmed) return;
 
@@ -405,7 +412,7 @@ export default function OperationalApprovalLauncher() {
       : splitTotal;
 
     const confirmed = window.confirm(
-      `Send the proposed changes to ${selectedSale.receipt_number} for administrator approval? The current sale will not change yet.`
+      `Send the proposed changes to ${selectedSale.receipt_number} for independent approval? The current sale will not change yet.`
     );
     if (!confirmed) return;
 
@@ -462,7 +469,7 @@ export default function OperationalApprovalLauncher() {
   async function submitReview(event) {
     event.preventDefault();
     if (!reviewTarget || !reviewPassword) {
-      setError("Enter your own account password.");
+      setError(useAuthenticator?"Enter your own current Authenticator code.":"Enter your own account password.");
       return;
     }
     if (!reviewNote.trim()) {
@@ -486,7 +493,7 @@ export default function OperationalApprovalLauncher() {
       const response = await axiosClient.post(
         `/audit-unlock-requests/operational/${reviewTarget.id}/${reviewDecision}`,
         {
-          password: reviewPassword,
+          ...(useAuthenticator?{authenticator_code:reviewPassword}:{password:reviewPassword}),
           review_note: reviewNote.trim(),
         }
       );
@@ -768,7 +775,7 @@ export default function OperationalApprovalLauncher() {
                                 Reject
                               </button>
                             </div>
-                          ) : null}
+                          ) : role==="manager"&&Number(request.requested_by)===Number(user?.id)&&["pending","failed"].includes(request.execution_status)?<p className="approval-meta">Your request · awaiting another manager or administrator.</p>:null}
                         </article>
                       ))}
                     </div>
@@ -778,7 +785,7 @@ export default function OperationalApprovalLauncher() {
                 <form className="approval-form-card" onSubmit={submitSaleRequest}>
                   <h3 style={{ marginTop: 0 }}>Request a Completed-Sale Correction</h3>
                   <p style={{ color: "#64748b", lineHeight: 1.5 }}>
-                    This prepares the exact change for an administrator. The current
+                    This prepares the exact change for an independent manager or administrator. The current
                     receipt, stock, debt and accounting records remain untouched until approval.
                   </p>
 
@@ -877,12 +884,13 @@ export default function OperationalApprovalLauncher() {
               <textarea style={{ width: "100%", marginTop: 5, padding: 10, borderRadius: 11, border: "1px solid #cbd5e1" }} rows="4" value={reviewNote} onChange={(event) => setReviewNote(event.target.value)} required />
             </label>
             <label style={{ display: "block", fontWeight: 850, marginTop: 12 }}>
-              Your account password
-              <input style={{ width: "100%", marginTop: 5, padding: 10, borderRadius: 11, border: "1px solid #cbd5e1" }} type="password" value={reviewPassword} onChange={(event) => setReviewPassword(event.target.value)} autoComplete="current-password" required />
+              {useAuthenticator?"Your Authenticator code":"Your account password"}
+              <input style={{ width: "100%", marginTop: 5, padding: 10, borderRadius: 11, border: "1px solid #cbd5e1" }} type={useAuthenticator?"text":"password"} inputMode={useAuthenticator?"numeric":undefined} maxLength={useAuthenticator?6:undefined} value={reviewPassword} onChange={(event) => setReviewPassword(useAuthenticator?event.target.value.replace(/\D/g,"").slice(0,6):event.target.value)} autoComplete={useAuthenticator?"one-time-code":"current-password"} required />
             </label>
             <p style={{ color: "#64748b", fontSize: 12 }}>
-              Your password is verified on this device for this decision and is never saved in the approval request.
+              Your own verification credential is used only for this decision and is never saved in the approval request.
             </p>
+            {error&&<div role="alert" className="approval-alert" style={{color:"#991b1b",background:"#fef2f2"}}>{error}</div>}
             <div className="approval-actions">
               <button type="submit" className={reviewDecision === "approve" ? "approval-primary" : "approval-danger"} disabled={saving}>
                 {saving ? "Processing…" : reviewDecision === "approve" ? "Approve and Execute Now" : "Reject Without Changes"}
