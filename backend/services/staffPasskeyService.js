@@ -20,6 +20,9 @@ function relyingParty(origin){
 function userHandle(userId,version,rpID,env=process.env){
  return Buffer.from(digestChallenge("staff-passkey-v2:"+rpID+":"+userId+":"+Number(version||0),env),"hex").toString("base64url");
 }
+async function verifyPasskeyAssertion({response,challenge,rp,credential}){
+ return webauthn.verifyAuthenticationResponse({response,expectedChallenge:challenge,expectedOrigin:rp.origin,expectedRPID:rp.rpID,credential,requireUserVerification:true});
+}
 function contextOf(row){return typeof row.context_json==="string"?JSON.parse(row.context_json):row.context_json;}
 function fault(code,message,status=403){return Object.assign(new Error(message),{safeCode:code,statusCode:status});}
 function validId(id){return typeof id==="string"&&/^[A-Za-z0-9_-]{1,512}$/.test(id);}
@@ -144,7 +147,7 @@ function mountStaffPasskeys(router,{challengeRow,digest,sessionFor,tooManyCodeFa
    const [rows]=await db.query("SELECT id,credential_id,public_key,counter FROM user_passkeys WHERE user_id=? AND BINARY webauthn_user_id=BINARY ? AND BINARY credential_id=BINARY ? AND revoked_at IS NULL FOR UPDATE",[u.id,grant.ctx.handle,response.id]);
    const key=rows[0];if(!key||response.response?.userHandle&&response.response.userHandle!==grant.ctx.handle)throw fault("PASSKEY_INVALID","Passkey verification failed.");
    let check;
-   try{check=await webauthn.verifyAuthenticationResponse({response,expectedChallenge:grant.challenge,expectedOrigin:rp.origin,expectedRPID:rp.rpID,credential:{id:key.credential_id,publicKey:new Uint8Array(key.public_key),counter:Number(key.counter)},requireUserVerification:true});}catch{throw fault("PASSKEY_INVALID","Passkey verification failed. Use Authenticator or try again.");}
+   try{check=await verifyPasskeyAssertion({response,challenge:grant.challenge,rp,credential:{id:key.credential_id,publicKey:new Uint8Array(key.public_key),counter:Number(key.counter)}});}catch{throw fault("PASSKEY_INVALID","Passkey verification failed. Use Authenticator or try again.");}
    if(!check.verified)throw fault("PASSKEY_INVALID","Passkey verification failed.");
    await db.query("UPDATE user_passkeys SET counter=?,last_used_at=UTC_TIMESTAMP(),device_type=?,backed_up=? WHERE id=?",[check.authenticationInfo.newCounter,check.authenticationInfo.credentialDeviceType,check.authenticationInfo.credentialBackedUp?1:0,key.id]);
    await db.query("UPDATE staff_passwordless_challenges SET consumed_at=UTC_TIMESTAMP() WHERE token_digest=?",[row.token_digest]);
@@ -169,4 +172,4 @@ function mountStaffPasskeys(router,{challengeRow,digest,sessionFor,tooManyCodeFa
   res.json({status:"success",message:"Passkey removed. Existing passkey sessions have ended."});
  }));
 }
-module.exports={mountStaffPasskeys,relyingParty,userHandle};
+module.exports={mountStaffPasskeys,relyingParty,userHandle,verifyPasskeyAssertion};

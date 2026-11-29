@@ -84,7 +84,7 @@ async function sessionFor(req,userId,workspaceCode,branchId,verifiedVersion,pass
  const sess=await createSession({userId:user.id,req,workspaceCode:a.workspace.code,branchId:a.branch?.id||null,loginMethod:user.login_method,deviceEvidence:req.body.device_evidence||{},passkeyGuard:passkey?{version:verifiedVersion,credentialId:passkey.credentialId,handle:passkey.handle}:null});
  const token=auth.createToken(user,a.branch,a.workspace,sess.sessionId);
  await auth.recordSuccessfulLogin(req,user);
- await audit(req,user.id,"LOGIN");
+ await audit(req,user.id,passkey?"PASSKEY_LOGIN":"LOGIN");
  return {status:"success",token,workspace:{id:a.workspace.id||null,code:a.workspace.code,name:a.workspace.name},
   user:await auth.buildUserResponse(user,a.branch,a.workspace)};
 }

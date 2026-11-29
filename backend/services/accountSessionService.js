@@ -260,7 +260,7 @@ async function createSession({
         parsedEvidence,
       });
     } catch (error) {
-      if (error.code !== "ER_BAD_FIELD_ERROR") {
+      if (passkeyGuard || error.code !== "ER_BAD_FIELD_ERROR") {
         throw error;
       }
 
