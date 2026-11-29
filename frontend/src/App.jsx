@@ -16,6 +16,7 @@ import PageErrorBoundary from "./components/PageErrorBoundary";
 import LoginPage from "./pages/LoginPage";
 import PublicCookiePreferences from "./components/PublicCookiePreferences";
 import StaffAccountSecurityPage from "./pages/StaffAccountSecurityPage";
+import { StaffPasskeyPrompt } from "./components/StaffPasskeyManager";
 import StaffBusinessPortal from "./pages/StaffBusinessPortal";
 import PublicCompanyHomePage from "./pages/PublicCompanyHomePage";
 import CompanyExperienceV3 from "./pages/CompanyExperienceV3";
@@ -251,6 +252,7 @@ export default function App() {
       <WorkspaceContextProvider>
         <BrowserRouter>
         <PublicCookiePreferences />
+        <StaffPasskeyPrompt/>
         {typeof window !== "undefined" && window.location.hostname === "staff.chalin03.com" ? <StaffBusinessPortal /> : <Routes>
           <Route path="/shop" element={<IndependentPartsMarket />} />
           <Route path="/enquire" element={<IndependentQuotePage />} />

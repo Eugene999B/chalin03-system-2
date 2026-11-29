@@ -6,6 +6,8 @@ import { businessWorkspaces, getBusinessWorkspace } from "../data/businessWorksp
 import { APP_RELEASE_LABEL } from "../config/appVersion";
 import "../styles/loginPasswordlessClassic.css";
 import StaffTurnstile from "../components/StaffTurnstile";
+import { browserSupportsWebAuthn, startAuthentication } from "@simplewebauthn/browser";
+import "../styles/staffPasskey.css";
 
 const API = "/auth/passwordless";
 const HOME = { spare_parts: "/", mining: "/mining", equipment_hire: "/equipment-hire-operations" };
@@ -194,6 +196,19 @@ export default function StaffPasswordlessLogin({ allowSignedInSetup = false, tur
   function openWorkspace(data) {
     const result = completePasswordlessLogin(data, workspaceCode);
     window.location.assign(HOME[result.user?.workspace_code] || HOME[workspaceCode] || "/");
+  }
+  async function signInWithPasskey(){
+    if(busy||verificationBlocked||!challenge)return;
+    setBusy(true);setError("");setVerificationError(null);
+    try{
+      const {data}=await axiosClient.post(API+"/passkeys/login/options",{challenge});
+      const response=await startAuthentication({optionsJSON:data.options});
+      const verified=await axiosClient.post(API+"/passkeys/login/verify",{challenge,grant:data.grant,response});
+      openWorkspace(verified.data);
+    }catch(err){
+      setVerificationError(err.response?.data?.message||(err.name==="NotAllowedError"?"Passkey cancelled or not available. You can use your Authenticator instead.":"Passkey verification failed. Use Authenticator or start again."));
+      if(err.response?.status===410)setVerificationBlocked(true);
+    }finally{setBusy(false);}
   }
   function updateCode(value) {
     setCode(value);
@@ -385,6 +400,7 @@ export default function StaffPasswordlessLogin({ allowSignedInSetup = false, tur
                 <span>→</span><div><strong>{busy ? "Verifying…" : "Sign in to Chalin 03"}</strong>
                   <small>Secure access to your business dashboard</small></div>
               </button>
+              {window.isSecureContext&&browserSupportsWebAuthn()&&<button type="button" className="staff-passkey-login-button" disabled={busy||verificationBlocked} onClick={signInWithPasskey}>Sign in with passkey · device screen lock</button>}
               <button className="gpl-link" type="button" onClick={() => { setBackupMode(!backupMode); setCode(""); setVerificationError(null); setRemainingAttempts(null); }}>
                 {backupMode ? "Use Authenticator instead" : "Use a backup code instead"}
               </button>

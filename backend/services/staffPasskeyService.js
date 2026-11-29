@@ -75,7 +75,7 @@ function mountStaffPasskeys(router,{challengeRow,digest,sessionFor,tooManyCodeFa
   if(!e.safeCode)console.error("Staff passkey:",String(e.code||e.name||"error").slice(0,80));
   res.status(e.statusCode||503).json({status:"error",code:e.safeCode||"PASSKEY_UNAVAILABLE",message:e.safeCode?e.message:"Passkey verification could not be completed. Use Authenticator or try again."});
  });
- router.get("/passkeys/status",requireAuth,wrap(async(req,res,rp)=>{
+ router.post("/passkeys/status",requireAuth,wrap(async(req,res,rp)=>{
   const result=await transaction(async db=>{
    const u=await account(db,req.user.id);
    return keys(db,u.id,userHandle(u.id,u.token_version,rp.rpID));
@@ -154,12 +154,13 @@ function mountStaffPasskeys(router,{challengeRow,digest,sessionFor,tooManyCodeFa
   return res.json(issueStaffSession(req,res,data));
  }));
  router.post("/passkeys/revoke",requireAuth,wrap(async(req,res,rp)=>{
+  const keyId=Number(req.body?.id);if(!Number.isSafeInteger(keyId)||keyId<=0)throw fault("PASSKEY_NOT_FOUND","Select a valid passkey.",400);
   const checked=await verifyStaffProtectedAction({userId:req.user.id,code:req.body?.authenticator_code});
   if(!checked.ok)throw fault(checked.code,checked.message,checked.status);
   await transaction(async db=>{
    const u=await account(db,req.user.id);
    if(!await liveRotationRow(db,req.user))throw fault("SESSION_CHANGED","Sign in again to manage passkeys.");
-   const [r]=await db.query("UPDATE user_passkeys SET revoked_at=UTC_TIMESTAMP() WHERE id=? AND user_id=? AND BINARY webauthn_user_id=BINARY ? AND revoked_at IS NULL",[req.body?.id,u.id,userHandle(u.id,u.token_version,rp.rpID)]);
+   const [r]=await db.query("UPDATE user_passkeys SET revoked_at=UTC_TIMESTAMP() WHERE id=? AND user_id=? AND BINARY webauthn_user_id=BINARY ? AND revoked_at IS NULL",[keyId,u.id,userHandle(u.id,u.token_version,rp.rpID)]);
    if(Number(r.affectedRows)!==1)throw fault("PASSKEY_NOT_FOUND","Passkey is already removed.",404);
    await db.query("UPDATE passkey_challenges SET used_at=UTC_TIMESTAMP() WHERE user_id=? AND purpose IN (?,?) AND used_at IS NULL",[u.id,REGISTER,LOGIN]);
    await db.query("UPDATE auth_sessions SET revoked_at=UTC_TIMESTAMP(),revocation_reason='passkey_revoked' WHERE user_id=? AND login_method='passkey' AND revoked_at IS NULL",[u.id]);
