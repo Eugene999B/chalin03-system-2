@@ -71,7 +71,7 @@ async function accessFor(user,code,branchId){
 async function audit(req,id,verb){
  await writeAuditEvent({req,userId:id,action:"STAFF_PASSWORDLESS_"+verb,actionType:"security.staff_passwordless."+verb.toLowerCase(),outcome:"success",severity:"notice",entityType:"user",entityId:id,details:"Staff authenticator security event."});
 }
-async function sessionFor(req,userId,workspaceCode,branchId,verifiedVersion){
+async function sessionFor(req,userId,workspaceCode,branchId,verifiedVersion,passkey=null){
  const user=await getUser(userId);
  if(!user||!Number(user.is_active)||Number(user.is_login_locked))throw new Error("Account inactive");
  if(verifiedVersion!==undefined&&Number(user.token_version||0)!==Number(verifiedVersion))throw new Error("Account security state changed");
@@ -80,11 +80,11 @@ async function sessionFor(req,userId,workspaceCode,branchId,verifiedVersion){
  user.workspace_role=a.role;user.primary_workspace_code=category.primary_workspace_code;
  user.category_assignment_status=category.category_assignment_status;
  user.category_conflict_reason=category.conflict_reason;
- user.login_method="authenticator";user.must_change_password=0;
- const sess=await createSession({userId:user.id,req,workspaceCode:a.workspace.code,branchId:a.branch?.id||null,loginMethod:"authenticator",deviceEvidence:req.body.device_evidence||{}});
+ user.login_method=passkey?.method||"authenticator";user.must_change_password=0;
+ const sess=await createSession({userId:user.id,req,workspaceCode:a.workspace.code,branchId:a.branch?.id||null,loginMethod:user.login_method,deviceEvidence:req.body.device_evidence||{},passkeyGuard:passkey?{version:verifiedVersion,credentialId:passkey.credentialId,handle:passkey.handle}:null});
  const token=auth.createToken(user,a.branch,a.workspace,sess.sessionId);
  await auth.recordSuccessfulLogin(req,user);
- await audit(req,user.id,"LOGIN");
+ await audit(req,user.id,passkey?"PASSKEY_LOGIN":"LOGIN");
  return {status:"success",token,workspace:{id:a.workspace.id||null,code:a.workspace.code,name:a.workspace.name},
   user:await auth.buildUserResponse(user,a.branch,a.workspace)};
 }
@@ -437,4 +437,5 @@ router.get("/administrator/readiness",requireAuth,action(async(req,res)=>{
    "approved final staff announcement dispatch"]});
 }));
 
+require("../services/staffPasskeyService").mountStaffPasskeys(router,{challengeRow,digest,sessionFor,tooManyCodeFailures});
 module.exports=router;
