@@ -135,7 +135,7 @@ export default function OperationalApprovalLauncher() {
     if(request.approval_kind==="product_delete")return isAdmin&&Boolean(user?.is_original_system_administrator||Number(user?.id)===1&&user?.username==="admin");
     return isAdmin||(role==="manager"&&Number(request.requested_by)>0&&["return_refund","sale_edit","sale_void"].includes(request.approval_kind));
   };
-  const useAuthenticator=reviewTarget?.approval_kind!=="product_delete"&&(reviewAuthMethod==="authenticator"||user?.login_method==="authenticator");
+  const useAuthenticator=reviewTarget?.approval_kind!=="product_delete"&&(reviewAuthMethod==="authenticator"||["authenticator","passkey"].includes(user?.login_method));
 
   const pendingCount = useMemo(
     () =>

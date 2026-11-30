@@ -24,6 +24,8 @@ const PUBLIC_SESSION_PATHS = new Set([
   "/auth/passwordless/sms/verify",
   "/auth/passwordless/setup/confirm",
   "/auth/passwordless/verify",
+  "/auth/passwordless/passkeys/login/options",
+  "/auth/passwordless/passkeys/login/verify",
   "/auth/recovery/request-otp",
   "/auth/recovery/reset-password",
   "/branches/public",

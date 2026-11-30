@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { Navigate } from "react-router";
 import { useAuth } from "../context/AuthContext";
 import axiosClient from "../api/axiosClient";
+import { StaffPasskeyManager } from "../components/StaffPasskeyManager";
 import { APP_RELEASE_LABEL } from "../config/appVersion";
 import "../styles/commandGateV4.css";
 import "../styles/commandGateBankPolish.css";
@@ -225,6 +226,7 @@ export default function StaffAccountSecurityPage() {
                     <button type="button" className="gpl-link" onClick={() => { setGoogleStep(false); setGoogleCode(""); }}>Cancel</button>
                   </form>}
               </div>}
+            {ready&&status.authenticator_active&&!pending&&!codes.length&&!rotationStep&&!googleStep&&<StaffPasskeyManager/>}
             {notice && <div className="gpl-notice" role="status">{notice}</div>}
             {error && <div className="gate4__alert gate4__alert--error" role="alert">{error}</div>}
             {codes.length === 0 && <a className="gpl-link" href={back}>Back to my workspace</a>}

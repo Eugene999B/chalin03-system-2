@@ -1097,7 +1097,7 @@ router.get("/me", requireAuth, async (req, res) => {
     }
 
     const profile = await buildUserResponse(user, selectedBranch, workspace);
-    if (req.user.login_method === "authenticator") {
+    if (["authenticator","passkey"].includes(req.user.login_method)) {
       profile.must_change_password = false;
     }
     return res.json({
