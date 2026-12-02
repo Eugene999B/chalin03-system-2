@@ -33,3 +33,29 @@ test("real signed WebAuthn assertions require the exact challenge, origin, RP, l
  const forged=assertion();forged.response.signature=crypto.randomBytes(72).toString("base64url");
  await assert.rejects(async()=>{const r=await verify(forged);if(!r.verified)throw Error("Signature rejected");});
 });
+
+
+test("discoverable authentication options never disclose or restrict account credentials",async()=>{
+ const {discoverableOptions}=require("../services/staffPasskeyService");
+ const options=await discoverableOptions(relyingParty("https://work.chalin03.com"));
+ assert.equal(options.rpId,"work.chalin03.com");
+ assert.equal(options.userVerification,"required");
+ assert.ok(!options.allowCredentials||options.allowCredentials.length===0);
+ assert.notEqual(options.challenge,(await discoverableOptions(relyingParty("https://work.chalin03.com"))).challenge);
+});
+test("discovery requires a nonempty matching current user handle for the exact RP",()=>{
+ const {discoverableHandleMatches}=require("../services/staffPasskeyService");
+ const rp=relyingParty("https://work.chalin03.com"),u={id:7,token_version:2};
+ const saved=process.env.STAFF_PASSWORDLESS_HMAC_KEY;
+ process.env.STAFF_PASSWORDLESS_HMAC_KEY=env.STAFF_PASSWORDLESS_HMAC_KEY;
+ try{
+  const handle=userHandle(u.id,u.token_version,rp.rpID),key={webauthn_user_id:handle};
+  const response={response:{userHandle:handle}};
+  assert.equal(discoverableHandleMatches(response,key,u,rp),true);
+  assert.equal(discoverableHandleMatches({response:{userHandle:null}},key,u,rp),false);
+  assert.equal(discoverableHandleMatches({response:{userHandle:"wrong"}},key,u,rp),false);
+  assert.equal(discoverableHandleMatches(response,key,{...u,token_version:3},rp),false);
+  assert.equal(discoverableHandleMatches(response,key,{...u,id:8},rp),false);
+  assert.equal(discoverableHandleMatches(response,key,u,relyingParty("https://staff.chalin03.com")),false);
+ }finally{if(saved===undefined)delete process.env.STAFF_PASSWORDLESS_HMAC_KEY;else process.env.STAFF_PASSWORDLESS_HMAC_KEY=saved;}
+});
