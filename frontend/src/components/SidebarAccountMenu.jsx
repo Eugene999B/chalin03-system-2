@@ -41,6 +41,7 @@ export default function SidebarAccountMenu({
           </div>
           <InstallAppButton />
           <a className="compact-account-action password" href="/account-security" onClick={() => setOpen(false)}>Account security</a>
+          <a className="compact-account-action password" href="/account-security#passkeys" onClick={() => setOpen(false)}>Passkeys &amp; devices</a>
           <button
             type="button"
             className="compact-account-action password"
