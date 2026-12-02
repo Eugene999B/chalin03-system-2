@@ -10,7 +10,8 @@ const {digestChallenge}=require("./staffPasswordlessCrypto");
 const {issueStaffSession}=require("./staffCookieSession");
 const {tableExists}=require("./passkeySchemaService");
 const ORIGINS=new Set(["https://work.chalin03.com","https://staff.chalin03.com"]);
-const REGISTER="staff_v2_register",LOGIN="staff_v2_login";
+const REGISTER="staff_v2_register",LOGIN="staff_v2_login",DISCOVER="staff_v2_discover";
+const {verifyStaffTurnstile}=require("./staffTurnstile");
 function relyingParty(origin){
  if(!ORIGINS.has(origin))return null;
  return {origin,rpID:new URL(origin).hostname};
@@ -19,6 +20,14 @@ function relyingParty(origin){
 // the other staff origin, and all credentials issued before an account reset.
 function userHandle(userId,version,rpID,env=process.env){
  return Buffer.from(digestChallenge("staff-passkey-v2:"+rpID+":"+userId+":"+Number(version||0),env),"hex").toString("base64url");
+}
+function discoverableHandleMatches(response,key,u,rp){
+ return typeof response?.response?.userHandle==="string" &&
+  response.response.userHandle===key.webauthn_user_id &&
+  key.webauthn_user_id===userHandle(u.id,u.token_version,rp.rpID);
+}
+async function discoverableOptions(rp){
+ return webauthn.generateAuthenticationOptions({rpID:rp.rpID,userVerification:"required",timeout:120000});
 }
 async function verifyPasskeyAssertion({response,challenge,rp,credential}){
  return webauthn.verifyAuthenticationResponse({response,expectedChallenge:challenge,expectedOrigin:rp.origin,expectedRPID:rp.rpID,credential,requireUserVerification:true});
@@ -117,6 +126,49 @@ function mountStaffPasskeys(router,{challengeRow,digest,sessionFor,tooManyCodeFa
   });
   res.json({status:"success",message:"Passkey added.",synced:info.credentialDeviceType==="multiDevice"});
  }));
+ // Anonymous discovery: no account lookup, phone number or Authenticator code.
+ // The enclosing passwordless router is protected by the existing loginLimiter.
+ router.post("/passkeys/discover/options",wrap(async(req,res,rp)=>{
+  const workspace=req.body?.workspace_code,rawBranch=req.body?.branch_id;
+  const branch=rawBranch==null?null:Number(rawBranch);
+  if(!["spare_parts","mining","equipment_hire"].includes(workspace)||
+   (workspace==="spare_parts"?(!Number.isSafeInteger(branch)||branch<=0):branch!==null))
+   throw fault("WORKSPACE_REQUIRED","Choose your business and store.",400);
+  const human=await verifyStaffTurnstile(req.body?.turnstile_token);
+  if(!human.ok)throw fault("SECURITY_CHALLENGE_REQUIRED","Complete the security check and try again.",human.unavailable?503:403);
+  const options=await discoverableOptions(rp),grant=crypto.randomUUID();
+  await pool.query("INSERT INTO passkey_challenges(id,purpose,user_id,challenge,context_json,expires_at) VALUES(?,?,NULL,?,?,DATE_ADD(UTC_TIMESTAMP(),INTERVAL 3 MINUTE))",[grant,DISCOVER,options.challenge,JSON.stringify({origin:rp.origin,workspace,branch})]);
+  return res.json({status:"success",options,grant});
+ }));
+ router.post("/passkeys/discover/verify",wrap(async(req,res,rp)=>{
+  const grant=await takeGrant(req.body?.grant,DISCOVER,rp);
+  const response=req.body?.response;
+  const invalid=()=>fault("PASSKEY_INVALID","Passkey sign-in could not be completed. Try again or use Authenticator.");
+  if(grant.user_id!==null||!validId(response?.id)||!validId(response?.response?.userHandle))throw invalid();
+  let verified;
+  try{
+   verified=await transaction(async db=>{
+    // Read the ID before locking the account to keep the existing account->credential lock order.
+    const [found]=await db.query("SELECT user_id FROM user_passkeys WHERE credential_id=? AND BINARY credential_id=BINARY ? AND revoked_at IS NULL",[response.id,response.id]);
+    if(found.length!==1)throw invalid();
+    const u=await account(db,found[0].user_id);
+    if(await tooManyCodeFailures(u.id,db))throw invalid();
+    const [rows]=await db.query("SELECT id,credential_id,webauthn_user_id,public_key,counter FROM user_passkeys WHERE user_id=? AND BINARY credential_id=BINARY ? AND revoked_at IS NULL FOR UPDATE",[u.id,response.id]);
+    const key=rows[0];
+    if(rows.length!==1||!discoverableHandleMatches(response,key,u,rp))throw invalid();
+    const check=await verifyPasskeyAssertion({response,challenge:grant.challenge,rp,credential:{id:key.credential_id,publicKey:new Uint8Array(key.public_key),counter:Number(key.counter)}});
+    if(!check.verified)throw invalid();
+    await db.query("UPDATE user_passkeys SET counter=?,last_used_at=UTC_TIMESTAMP(),device_type=?,backed_up=? WHERE id=?",[check.authenticationInfo.newCounter,check.authenticationInfo.credentialDeviceType,check.authenticationInfo.credentialBackedUp?1:0,key.id]);
+    return {id:u.id,version:Number(u.token_version||0),keyId:key.id,handle:key.webauthn_user_id};
+   });
+  }catch(e){if(!e.safeCode&&e.code)console.error("Discoverable passkey verification:",String(e.code).slice(0,80));throw invalid();}
+  // sessionFor independently authorizes the selected business and branch;
+  // createSession repeats the account generation and credential revocation checks.
+  let data;
+  try{data=await sessionFor(req,verified.id,grant.ctx.workspace,grant.ctx.branch,verified.version,{method:"passkey",credentialId:verified.keyId,handle:verified.handle});}
+  catch(e){throw invalid();}
+  return res.json(issueStaffSession(req,res,data));
+ }));
  router.post("/passkeys/login/options",wrap(async(req,res,rp)=>{
   const token=String(req.body?.challenge||"");if(token.length<40||token.length>100)throw fault("PASSKEY_EXPIRED","Start sign-in again.",410);
   const result=await transaction(async db=>{
@@ -172,4 +224,4 @@ function mountStaffPasskeys(router,{challengeRow,digest,sessionFor,tooManyCodeFa
   res.json({status:"success",message:"Passkey removed. Existing passkey sessions have ended."});
  }));
 }
-module.exports={mountStaffPasskeys,relyingParty,userHandle,verifyPasskeyAssertion};
+module.exports={mountStaffPasskeys,relyingParty,userHandle,verifyPasskeyAssertion,discoverableHandleMatches,discoverableOptions};
