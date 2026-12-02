@@ -59,3 +59,15 @@ test("discovery requires a nonempty matching current user handle for the exact R
   assert.equal(discoverableHandleMatches(response,key,u,relyingParty("https://staff.chalin03.com")),false);
  }finally{if(saved===undefined)delete process.env.STAFF_PASSWORDLESS_HMAC_KEY;else process.env.STAFF_PASSWORDLESS_HMAC_KEY=saved;}
 });
+
+test("passkey management scopes both portal handles to the same account and security generation",()=>{
+ const {accountPortalHandles}=require("../services/staffPasskeyService");
+ const saved=process.env.STAFF_PASSWORDLESS_HMAC_KEY;
+ process.env.STAFF_PASSWORDLESS_HMAC_KEY=env.STAFF_PASSWORDLESS_HMAC_KEY;
+ try{
+  const u={id:7,token_version:2},portals=accountPortalHandles(u);
+  assert.deepEqual(portals.map(p=>p.origin).sort(),["https://staff.chalin03.com","https://work.chalin03.com"]);
+  assert.equal(new Set(portals.map(p=>p.handle)).size,2);
+  for(const other of [{...u,id:8},{...u,token_version:3}])assert.ok(accountPortalHandles(other).every(p=>!portals.some(q=>q.handle===p.handle)));
+ }finally{if(saved===undefined)delete process.env.STAFF_PASSWORDLESS_HMAC_KEY;else process.env.STAFF_PASSWORDLESS_HMAC_KEY=saved;}
+});
