@@ -53,6 +53,14 @@ async function keys(db,id,handle){
  const [rows]=await db.query("SELECT id,credential_id,display_name,device_type,backed_up,created_at,last_used_at FROM user_passkeys WHERE user_id=? AND BINARY webauthn_user_id=BINARY ? AND revoked_at IS NULL ORDER BY created_at DESC LIMIT 10",[id,handle]);
  return rows;
 }
+function accountPortalHandles(u){
+ return [...ORIGINS].map(origin=>({origin,handle:userHandle(u.id,u.token_version,new URL(origin).hostname)}));
+}
+async function accountPortalKeys(db,u){
+ const portals=accountPortalHandles(u);
+ const [rows]=await db.query("SELECT id,webauthn_user_id,display_name,device_type,backed_up,created_at,last_used_at FROM user_passkeys WHERE user_id=? AND (BINARY webauthn_user_id=BINARY ? OR BINARY webauthn_user_id=BINARY ?) AND revoked_at IS NULL ORDER BY created_at DESC LIMIT 20",[u.id,...portals.map(p=>p.handle)]);
+ return rows.map(({webauthn_user_id,...key})=>({...key,portal:portals.find(p=>p.handle===webauthn_user_id)?.origin}));
+}
 async function newGrant(db,purpose,id,challenge,context){
  const [counts]=await db.query("SELECT COUNT(*) AS n FROM passkey_challenges WHERE user_id=? AND purpose=? AND created_at>=DATE_SUB(UTC_TIMESTAMP(),INTERVAL 10 MINUTE)",[id,purpose]);
  if(Number(counts[0]?.n)>=12)throw fault("RATE_LIMITED","Too many passkey attempts. Try again in ten minutes.",429);
@@ -90,9 +98,9 @@ function mountStaffPasskeys(router,{challengeRow,digest,sessionFor,tooManyCodeFa
  router.post("/passkeys/status",requireAuth,wrap(async(req,res,rp)=>{
   const result=await transaction(async db=>{
    const u=await account(db,req.user.id);
-   return keys(db,u.id,userHandle(u.id,u.token_version,rp.rpID));
+   return accountPortalKeys(db,u);
   });
-  res.json({status:"success",credentials:result.map(({credential_id,...row})=>row)});
+  res.json({status:"success",credentials:result,current_portal:rp.origin});
  }));
  router.post("/passkeys/register/options",requireAuth,wrap(async(req,res,rp)=>{
   const checked=await verifyStaffProtectedAction({userId:req.user.id,code:req.body?.authenticator_code});
@@ -215,7 +223,8 @@ function mountStaffPasskeys(router,{challengeRow,digest,sessionFor,tooManyCodeFa
   await transaction(async db=>{
    const u=await account(db,req.user.id);
    if(!await liveRotationRow(db,req.user))throw fault("SESSION_CHANGED","Sign in again to manage passkeys.");
-   const [r]=await db.query("UPDATE user_passkeys SET revoked_at=UTC_TIMESTAMP() WHERE id=? AND user_id=? AND BINARY webauthn_user_id=BINARY ? AND revoked_at IS NULL",[keyId,u.id,userHandle(u.id,u.token_version,rp.rpID)]);
+   const handles=accountPortalHandles(u).map(p=>p.handle);
+   const [r]=await db.query("UPDATE user_passkeys SET revoked_at=UTC_TIMESTAMP() WHERE id=? AND user_id=? AND (BINARY webauthn_user_id=BINARY ? OR BINARY webauthn_user_id=BINARY ?) AND revoked_at IS NULL",[keyId,u.id,...handles]);
    if(Number(r.affectedRows)!==1)throw fault("PASSKEY_NOT_FOUND","Passkey is already removed.",404);
    await db.query("UPDATE passkey_challenges SET used_at=UTC_TIMESTAMP() WHERE user_id=? AND purpose IN (?,?) AND used_at IS NULL",[u.id,REGISTER,LOGIN]);
    await db.query("UPDATE auth_sessions SET revoked_at=UTC_TIMESTAMP(),revocation_reason='passkey_revoked' WHERE user_id=? AND login_method='passkey' AND revoked_at IS NULL",[u.id]);
@@ -224,4 +233,4 @@ function mountStaffPasskeys(router,{challengeRow,digest,sessionFor,tooManyCodeFa
   res.json({status:"success",message:"Passkey removed. Existing passkey sessions have ended."});
  }));
 }
-module.exports={mountStaffPasskeys,relyingParty,userHandle,verifyPasskeyAssertion,discoverableHandleMatches,discoverableOptions};
+module.exports={mountStaffPasskeys,relyingParty,userHandle,verifyPasskeyAssertion,discoverableHandleMatches,discoverableOptions,accountPortalHandles};
