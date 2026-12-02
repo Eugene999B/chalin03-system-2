@@ -78,6 +78,8 @@ export default function StaffPasswordlessLogin({ allowSignedInSetup = false, tur
   const [branchesError, setBranchesError] = useState("");
   const [selectedBranchId, setSelectedBranchId] = useState("");
   const [identifier, setIdentifier] = useState("");
+  const [showAuthenticator, setShowAuthenticator] = useState(false);
+  const passkeyAvailable = !allowSignedInSetup && window.isSecureContext && browserSupportsWebAuthn() && ["work.chalin03.com","staff.chalin03.com"].includes(window.location.hostname);
   const [turnstileToken,setTurnstileToken]=useState("");
   const [turnstileCycle,setTurnstileCycle]=useState(0);
   const needsTurnstile=Boolean(turnstileSiteKey)&&!allowSignedInSetup;
@@ -129,7 +131,7 @@ export default function StaffPasswordlessLogin({ allowSignedInSetup = false, tur
   }
   function reset() {
     setTurnstileToken("");setTurnstileCycle(n=>n+1);
-    setStep("identify"); setCode(""); setChallenge(""); setOneTimeVerification("");
+    setStep("identify"); setShowAuthenticator(false); setCode(""); setChallenge(""); setOneTimeVerification("");
     setSetup(null); setRecoveryCodes([]); setBackupMode(false);
     setPendingSession(null); setError(""); setNotice(""); setVerificationError(null); setRemainingAttempts(null); setVerificationBlocked(false);
   }
@@ -198,17 +200,21 @@ export default function StaffPasswordlessLogin({ allowSignedInSetup = false, tur
     window.location.assign(HOME[result.user?.workspace_code] || HOME[workspaceCode] || "/");
   }
   async function signInWithPasskey(){
-    if(busy||verificationBlocked||!challenge)return;
-    setBusy(true);setError("");setVerificationError(null);
+    if(busy||!passkeyAvailable||(isSpareParts&&!selectedBranchId)||(needsTurnstile&&!turnstileToken))return;
+    setBusy(true);setError("");setVerificationError(null);setNotice("");
     try{
-      const {data}=await axiosClient.post(API+"/passkeys/login/options",{challenge});
+      const {data}=await axiosClient.post(API+"/passkeys/discover/options",{
+        workspace_code:workspaceCode,branch_id:isSpareParts?Number(selectedBranchId):null,
+        ...(needsTurnstile?{turnstile_token:turnstileToken}:{})
+      });
       const response=await startAuthentication({optionsJSON:data.options});
-      const verified=await axiosClient.post(API+"/passkeys/login/verify",{challenge,grant:data.grant,response});
+      const verified=await axiosClient.post(API+"/passkeys/discover/verify",{grant:data.grant,response});
       openWorkspace(verified.data);
     }catch(err){
-      setVerificationError(err.response?.data?.message||(err.name==="NotAllowedError"?"Passkey cancelled or not available. You can use your Authenticator instead.":"Passkey verification failed. Use Authenticator or start again."));
-      if(err.response?.status===410)setVerificationBlocked(true);
-    }finally{setBusy(false);}
+      setError(err.response?.data?.message||(err.name==="NotAllowedError"?"No passkey selected. Try again or use Authenticator.":"Passkey sign-in failed. Try again or use Authenticator."));
+    }finally{
+      setBusy(false);setTurnstileToken("");setTurnstileCycle(n=>n+1);
+    }
   }
   function updateCode(value) {
     setCode(value);
@@ -255,7 +261,7 @@ export default function StaffPasswordlessLogin({ allowSignedInSetup = false, tur
     : workspaceCode === "equipment_hire" ? "Equipment Sales & Hire Dashboard" : "Spare Parts Dashboard";
   const title = { identify: "Welcome back", identity: "Confirm your account", sms: "Verify your phone", setup: "Set up Authenticator",
     authenticator: "Enter your security code", backup: "Save your backup codes" }[step];
-  const subtitle = { identify: "Select a business and continue.", identity: "A one-time identity check protects your first Authenticator key. No SMS is needed.", sms: "This check is only needed when you set up your account.",
+  const subtitle = { identify: "Choose your workspace and sign in.", identity: "A one-time identity check protects your first Authenticator key. No SMS is needed.", sms: "This check is only needed when you set up your account.",
     setup: "Scan the QR code or copy the setup key into your Authenticator app.",
     authenticator: "Enter the code from your Authenticator app to continue.",
     backup: "Keep a private copy of these one-time recovery codes." }[step];
@@ -321,18 +327,28 @@ export default function StaffPasswordlessLogin({ allowSignedInSetup = false, tur
             {branchesError && step === "identify" && <div className="gate4__alert gate4__alert--error">{branchesError}</div>}
 
             <div className="gate4__divider"><span>{
-              step === "identify" ? "Secure sign in" : step === "backup" ? "Keep your account safe" : "Identity verification"
+              step === "identify" ? "Sign in" : step === "backup" ? "Keep your account safe" : "Identity verification"
             }</span></div>
-            {step === "identify" && <form className="gate4__form" onSubmit={submitIdentifier}>
+            {step === "identify" && needsTurnstile && <StaffTurnstile key={turnstileCycle} siteKey={turnstileSiteKey} onToken={setTurnstileToken}/>}
+            {step === "identify" && passkeyAvailable && <div className="staff-passkey-entry">
+              <button type="button" className="staff-passkey-entry__primary" onClick={signInWithPasskey}
+                disabled={busy || (isSpareParts && (branchesLoading || !selectedBranchId)) || (needsTurnstile && !turnstileToken)}>
+                <svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><circle cx="8" cy="7" r="3"/><path d="M2 20v-2a6 6 0 0 1 10-4.5"/><circle cx="17" cy="14" r="3"/><path d="M17 17v5m0-2h3"/></svg>
+                <span>{busy&&!showAuthenticator?"Signing in…":"Sign in with passkey"}</span>
+              </button>
+              <button type="button" className="staff-passkey-entry__alternative" disabled={busy} aria-expanded={showAuthenticator} onClick={()=>{setShowAuthenticator(v=>!v);setError("");}}>
+                {showAuthenticator?"Hide Authenticator sign-in":"Use Authenticator instead"}
+              </button>
+            </div>}
+            {step === "identify" && (!passkeyAvailable || showAuthenticator) && <form className="gate4__form" onSubmit={submitIdentifier}>
               <label className="gate4__field"><span>Username or phone number</span>
                 <input value={identifier} onChange={(e) => setIdentifier(e.target.value)}
                   autoComplete="username" placeholder="Enter username or phone" maxLength={120} required disabled={busy} />
               </label>
-              {needsTurnstile&&<StaffTurnstile key={turnstileCycle} siteKey={turnstileSiteKey} onToken={setTurnstileToken}/>}
               <button type="submit" className="gate4__submit"
                 disabled={busy || branchesLoading || !identifier.trim() || (isSpareParts && !selectedBranchId) || (needsTurnstile&&!turnstileToken)}>
                 <span>{busy ? "◌" : "→"}</span>
-                <div><strong>{busy ? "Checking account…" : "Continue securely"}</strong>
+                <div><strong>{busy ? "Checking account…" : "Continue with Authenticator"}</strong>
                   <small>Use Authenticator or a one-time backup code</small></div>
               </button>
             </form>}
@@ -400,7 +416,6 @@ export default function StaffPasswordlessLogin({ allowSignedInSetup = false, tur
                 <span>→</span><div><strong>{busy ? "Verifying…" : "Sign in to Chalin 03"}</strong>
                   <small>Secure access to your business dashboard</small></div>
               </button>
-              {window.isSecureContext&&browserSupportsWebAuthn()&&<button type="button" className="staff-passkey-login-button" disabled={busy||verificationBlocked} onClick={signInWithPasskey}>Sign in with passkey · device screen lock</button>}
               <button className="gpl-link" type="button" onClick={() => { setBackupMode(!backupMode); setCode(""); setVerificationError(null); setRemainingAttempts(null); }}>
                 {backupMode ? "Use Authenticator instead" : "Use a backup code instead"}
               </button>
