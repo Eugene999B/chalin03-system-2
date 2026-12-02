@@ -78,6 +78,12 @@ export default function StaffAccountSecurityPage() {
     return () => { active = false; };
   }, [isLoggedIn, loading, user?.id, user?.is_original_system_administrator]);
 
+  useEffect(() => {
+    if (ready && status?.authenticator_active && window.location.hash === "#passkeys") {
+      document.getElementById("passkeys")?.scrollIntoView({block:"start"});
+    }
+  }, [ready, status?.authenticator_active]);
+
   async function retrySetup() {
     setBusy(true); setError("");
     try {
@@ -153,6 +159,7 @@ export default function StaffAccountSecurityPage() {
               <p>{user?.full_name || user?.username} · {user?.username}</p>
             </div></div>
             <div className="gate4__divider"><span>My sign-in methods</span></div>
+            {ready && status.authenticator_active && !pending && !codes.length && !rotationStep && !googleStep && <a className="gpl-recovery__download" href="#passkeys">Manage passkeys &amp; devices</a>}
             {!pending && codes.length === 0 && (
               <div className="gpl-account-items">
                 <div className="gpl-account-item"><div><strong>Authenticator</strong><small>
