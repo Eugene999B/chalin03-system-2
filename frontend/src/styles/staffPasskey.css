@@ -9,3 +9,5 @@
 .gate4 .staff-passkey-entry button:focus-visible{outline:3px solid #4984ce;outline-offset:3px}
 .gate4 .staff-passkey-entry button:disabled{opacity:.55;cursor:not-allowed}
 @media(max-width:600px){.gate4 .staff-passkey-entry__primary{min-height:56px}.gate4 .staff-passkey-entry__alternative{min-height:48px}}
+
+.staff-passkey-panel{scroll-margin-top:24px}.staff-passkey-summary{display:flex;align-items:baseline;gap:8px;padding:12px 14px;background:#edf3f8;border-radius:12px}.staff-passkey-summary strong{font-size:25px;line-height:1}.staff-passkey-summary span{font-size:13px;color:#465b70}.staff-passkey-list>div{padding:14px;align-items:flex-start}.staff-passkey-device{min-width:0;overflow-wrap:anywhere;display:grid;gap:4px}.staff-passkey-list .staff-passkey-remove{color:#991b1b;border-color:#efcaca;background:#fff5f5;flex-shrink:0}.staff-passkey-panel button:focus-visible{outline:3px solid #4984ce;outline-offset:2px}@media(max-width:360px){.staff-passkey-list>div{flex-wrap:wrap}.staff-passkey-list .staff-passkey-remove{width:100%}}
