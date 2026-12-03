@@ -4,6 +4,7 @@ import axiosClient from "../api/axiosClient";
 import { useAuth } from "../context/AuthContext";
 import "../styles/equipmentFinancePhaseOne.css";
 import "../styles/equipmentFinanceApplicationsModern.css";
+import { ManualInstallmentScheduleEditor, parseManualSchedule } from "../components/ManualInstallmentScheduleEditor";
 
 const API = "/equipment-catalogue/sales/credit-applications";
 const EDITABLE_STATUSES = new Set(["draft", "changes_requested"]);
@@ -104,6 +105,7 @@ function editPayload(detail) {
       selling_price: String(application.quoted_total ?? ""),
       deposit: String(application.proposed_deposit ?? ""),
       payment_frequency: application.proposed_frequency || "monthly",
+      manual_schedule: parseManualSchedule(application.manual_schedule_json),
       custom_interval_days: String(
         application.proposed_interval_days || application.quotation_interval_days || 30
       ),
@@ -515,7 +517,7 @@ export default function EquipmentFinanceApplicationsPage() {
         ...current,
         payload: {
           ...current.payload,
-          [section]: { ...current.payload[section], [field]: value },
+          [section]: field===null ? value : { ...current.payload[section], [field]: value },
         },
         dirty: true,
       };
@@ -722,7 +724,7 @@ export default function EquipmentFinanceApplicationsPage() {
               <>
                 <div className="finance-applications-v2__detail-sections">
                   <section className="finance-applications-v2__detail-card"><header><div><span>01</span><h3>Customer &amp; KYC</h3></div>{detail.kyc?.kyc_status ? <Pill value={detail.kyc.kyc_status} /> : null}</header><div className="finance-applications-v2__fact-grid"><div><span>ID</span><strong>{detail.kyc?.id_type || "Not recorded"}: {detail.kyc?.id_number || "Not recorded"}</strong></div><div><span>Employment</span><strong>{label(detail.kyc?.employment_type)} · {detail.kyc?.occupation || "Not recorded"}</strong></div><div><span>Address</span><strong>{detail.kyc?.residential_address || "Not recorded"}</strong></div><div><span>Guarantor</span><strong>{detail.kyc?.guarantor_name || "Not recorded"}</strong></div></div></section>
-                  <section className="finance-applications-v2__detail-card"><header><div><span>02</span><h3>Commercial terms</h3></div><Pill value={detail.application?.application_status} /></header><div className="finance-applications-v2__fact-grid"><div><span>Quotation</span><strong>{detail.application?.quotation_number || "Automatic offer"}</strong></div><div><span>Selling price</span><strong>{money(detail.application?.quoted_total)}</strong></div><div><span>Deposit</span><strong>{money(detail.application?.proposed_deposit)}</strong></div><div><span>Financed</span><strong>{money(detail.application?.financed_amount)}</strong></div></div></section>
+                  <section className="finance-applications-v2__detail-card"><header><div><span>02</span><h3>Commercial terms</h3></div><Pill value={detail.application?.application_status} /></header><div className="finance-applications-v2__fact-grid"><div><span>Quotation</span><strong>{detail.application?.quotation_number || "Automatic offer"}</strong></div><div><span>Selling price</span><strong>{money(detail.application?.quoted_total)}</strong></div><div><span>Deposit</span><strong>{money(detail.application?.proposed_deposit)}</strong></div><div><span>Financed</span><strong>{money(detail.application?.financed_amount)}</strong></div></div>{detail.application?.proposed_frequency==="manual"&&<div className="manual-installment-editor"><h3>Exact approved payment dates</h3>{parseManualSchedule(detail.application.manual_schedule_json).map((row,i)=><div className="manual-installment-editor__row" key={i}><strong>Payment {i+1}</strong><span>{dateValue(row.due_date)}</span><strong>{money(row.scheduled_amount)}</strong></div>)}</div>}</section>
                   <section className="finance-applications-v2__detail-card"><header><div><span>03</span><h3>Assessment</h3></div></header><div className="finance-applications-v2__fact-grid"><div><span>KYC</span><strong><Pill value={detail.application?.kyc_status} /></strong></div><div><span>Affordability</span><strong><Pill value={detail.application?.affordability_status} /></strong></div><div><span>Income</span><strong>{money(Number(detail.application?.monthly_salary_income || 0) + Number(detail.application?.monthly_business_income || 0) + Number(detail.application?.monthly_other_income || 0))}</strong></div><div><span>Existing debt</span><strong>{money(detail.application?.existing_monthly_debt)}</strong></div></div></section>
                   <section className="finance-applications-v2__detail-card"><header><div><span>04</span><h3>Decision history</h3></div></header><div className="finance-applications-v2__history">{detail.decisions?.length ? detail.decisions.map((item) => <article key={item.id}><div><strong>{label(item.action_type)} → {label(item.to_status)}</strong><small>{item.decided_by_name || "System"}</small></div><p>{item.notes || "No decision note recorded."}</p></article>) : <p>No decisions recorded.</p>}</div></section>
                 </div>
@@ -748,10 +750,10 @@ export default function EquipmentFinanceApplicationsPage() {
                 <div className="finance-applications-v2__edit-grid">
                   <Field title="Selling price"><input inputMode="decimal" value={edit.payload.offer.selling_price} onChange={(event) => updateEdit("offer", "selling_price", event.target.value)} /></Field>
                   <Field title="Deposit"><input inputMode="decimal" value={edit.payload.offer.deposit} onChange={(event) => updateEdit("offer", "deposit", event.target.value)} /></Field>
-                  <Field title="Frequency"><select value={edit.payload.offer.payment_frequency} onChange={(event) => updateEdit("offer", "payment_frequency", event.target.value)}><option value="weekly">Weekly</option><option value="fortnightly">Fortnightly</option><option value="monthly">Monthly</option><option value="custom">Custom days</option></select></Field>
+                  <ManualInstallmentScheduleEditor offer={edit.payload.offer} onChange={offer=>updateEdit("offer",null,offer)}/>{edit.payload.offer.payment_frequency!=="manual"&&<><Field title="Frequency"><select value={edit.payload.offer.payment_frequency} onChange={(event) => updateEdit("offer", "payment_frequency", event.target.value)}><option value="weekly">Weekly</option><option value="fortnightly">Fortnightly</option><option value="monthly">Monthly</option><option value="custom">Custom days</option></select></Field>
                   <Field title="Interval days"><input type="number" min="1" max="365" value={edit.payload.offer.custom_interval_days} onChange={(event) => updateEdit("offer", "custom_interval_days", event.target.value)} /></Field>
                   <Field title="Installment count"><input type="number" min="1" max="520" value={edit.payload.offer.installment_count} onChange={(event) => updateEdit("offer", "installment_count", event.target.value)} /></Field>
-                  <Field title="First due date"><input type="date" min={new Date().toISOString().slice(0, 10)} value={edit.payload.offer.first_due_date} onChange={(event) => updateEdit("offer", "first_due_date", event.target.value)} /></Field>
+                  <Field title="First due date"><input type="date" min={new Date().toISOString().slice(0, 10)} value={edit.payload.offer.first_due_date} onChange={(event) => updateEdit("offer", "first_due_date", event.target.value)} /></Field></>}
                   <Field title="ID type"><input value={edit.payload.kyc.id_type} onChange={(event) => updateEdit("kyc", "id_type", event.target.value)} /></Field>
                   <Field title="ID number"><input value={edit.payload.kyc.id_number} onChange={(event) => updateEdit("kyc", "id_number", event.target.value)} /></Field>
                   <Field title="Employment / business type"><input value={edit.payload.kyc.employment_type} onChange={(event) => updateEdit("kyc", "employment_type", event.target.value)} /></Field>

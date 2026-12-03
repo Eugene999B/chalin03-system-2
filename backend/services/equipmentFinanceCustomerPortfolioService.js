@@ -168,7 +168,7 @@ async function loadCustomersByIds(ids, connection = pool) {
   if (!customerIds.length) return [];
   const placeholders = customerIds.map(() => "?").join(",");
   const [rows] = await connection.query(
-    `SELECT id, customer_name, phone, email, address
+    `SELECT id, customer_name, phone, email, address, gps_address
        FROM hire_customers
       WHERE id IN (${placeholders})`,
     customerIds
@@ -353,6 +353,7 @@ async function buildCustomerPortfolio(connection = pool) {
       phone: master.phone || null,
       email: master.email || null,
       address: master.address || null,
+      gps_address: master.gps_address || null,
     });
   }
 

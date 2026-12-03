@@ -371,7 +371,7 @@ function agreementBody(doc, snapshot, document) {
   section(doc, snapshot, document, "Buyer and machine details");
   facts(doc, snapshot, document, [
     [["Buyer", customerName(snapshot)], ["Phone", agreement.kyc_customer_phone || agreement.customer_phone_snapshot]],
-    [["Address", agreement.residential_address || agreement.customer_address_snapshot], ["Ghana Card / ID", `${text(agreement.id_type, "")} ${text(agreement.id_number, "")}`]],
+    [["Address", [agreement.residential_address || agreement.customer_address_snapshot, agreement.customer_gps_address_snapshot ? "GPS: "+agreement.customer_gps_address_snapshot : ""].filter(Boolean).join("\n")], ["Ghana Card / ID", `${text(agreement.id_type, "")} ${text(agreement.id_number, "")}`]],
     [["Machine", `${text(agreement.asset_code, "")} - ${text(agreement.asset_name, "")}`], ["Make / model", `${text(agreement.make, "")} ${text(agreement.model, "")}`]],
     [["Serial number", agreement.serial_number], ["Chassis number", agreement.chassis_number]],
   ]);

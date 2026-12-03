@@ -1,5 +1,6 @@
 const crypto = require("crypto");
 const express = require("express");
+const {normalizeGpsAddress}=require("../services/equipmentFinanceGpsAddress");
 const { getFinanceMachineEditability } = require("../services/equipmentFinanceTemporaryMachineEditPolicy");
 
 const { pool } = require("../config/db");
@@ -209,6 +210,10 @@ async function audit(req, connection, action, entityType, entityId, details, met
   });
 }
 
+function normalizeFinanceGps(value) {
+ try {return normalizeGpsAddress(value);} catch(error){throw new PhaseOneError(400,error.message,error.code);}
+}
+
 function normalizeCustomer(body = {}) {
   const customerName = cleanText(body.customer_name, 180);
   const customerType = cleanText(body.customer_type || "individual", 30).toLowerCase();
@@ -226,6 +231,7 @@ function normalizeCustomer(body = {}) {
     whatsapp_phone: normalizePhone(body.whatsapp_phone) || phone,
     email: nullableText(body.email, 150),
     address: nullableText(body.address, 1000),
+    gps_address: body.gps_address === undefined ? undefined : normalizeFinanceGps(body.gps_address),
     contact_person: nullableText(body.contact_person, 150),
     risk_notes: nullableText(body.risk_notes, 3000),
     is_active: body.is_active === false ? 0 : 1,
@@ -271,9 +277,9 @@ async function createCustomer(connection, body, actorId, confirmDuplicate = fals
   const [result] = await connection.query(
     `INSERT INTO hire_customers (
        customer_code, customer_name, customer_type, phone, whatsapp_phone,
-       email, address, contact_person, payment_terms_days, credit_limit,
+       email, address, gps_address, contact_person, payment_terms_days, credit_limit,
        risk_notes, is_active, created_by, updated_by
-     ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0, 0, ?, ?, ?, ?)`,
+     ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 0, ?, ?, ?, ?)`,
     [
       customerCode,
       customer.customer_name,
@@ -282,6 +288,7 @@ async function createCustomer(connection, body, actorId, confirmDuplicate = fals
       customer.whatsapp_phone,
       customer.email,
       customer.address,
+      customer.gps_address ?? null,
       customer.contact_person,
       customer.risk_notes,
       customer.is_active,
@@ -371,6 +378,7 @@ function normalizeKyc(body = {}, customer = {}) {
     customer_phone_snapshot: nullableText(body.customer_phone_snapshot || customer.phone, 40),
     customer_email_snapshot: nullableText(body.customer_email_snapshot || customer.email, 180),
     customer_address_snapshot: nullableText(body.customer_address_snapshot || customer.address, 3000),
+    customer_gps_address_snapshot: normalizeFinanceGps(customer.gps_address),
     id_type: nullableText(body.id_type, 80),
     id_number: nullableText(body.id_number, 150),
     date_of_birth: dateValue(body.date_of_birth, null),
@@ -424,6 +432,7 @@ function normalizeKyc(body = {}, customer = {}) {
 function normalizeOffer(body = {}, machine, settings = {}) {
   const schedule = buildFinanceSchedule({
     selling_price: body.selling_price ?? Number(machine.target_selling_price || 0),
+    manual_schedule: body.manual_schedule,
     deposit: body.deposit ?? 0,
     payment_frequency:
       body.payment_frequency || settings.default_payment_frequency || "monthly",
@@ -431,7 +440,7 @@ function normalizeOffer(body = {}, machine, settings = {}) {
       body.custom_interval_days ?? body.payment_interval_days ?? body.proposed_interval_days,
     installment_count: body.installment_count ?? 12,
     first_due_date:
-      body.first_due_date || addDays(today(), Number(settings.default_first_due_days || 30)),
+      body.payment_frequency === "manual" ? body.manual_schedule?.[0]?.due_date : body.first_due_date || addDays(today(), Number(settings.default_first_due_days || 30)),
     minimum_first_due_date: today(),
     non_working_day_rule: body.non_working_day_rule || "exact",
   });
@@ -492,7 +501,7 @@ async function insertKyc(connection, applicationId, kyc, actorId) {
   await connection.query(
     `INSERT INTO equipment_credit_application_kyc (
        application_id, customer_name_snapshot, customer_phone_snapshot,
-       customer_email_snapshot, customer_address_snapshot, id_type, id_number,
+       customer_email_snapshot, customer_address_snapshot, customer_gps_address_snapshot, id_type, id_number,
        date_of_birth, nationality, employment_type, occupation,
        employer_business_name, business_registration_number,
        residential_address, work_address, years_at_residence,
@@ -508,7 +517,7 @@ async function insertKyc(connection, applicationId, kyc, actorId) {
        created_by, updated_by
      ) VALUES (
        ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,
-       ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 0, 0, 0, ?, ?, ?, ?, ?
+       ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 0, 0, 0, ?, ?, ?, ?, ?
      )`,
     [
       applicationId,
@@ -516,6 +525,7 @@ async function insertKyc(connection, applicationId, kyc, actorId) {
       kyc.customer_phone_snapshot,
       kyc.customer_email_snapshot,
       kyc.customer_address_snapshot,
+      kyc.customer_gps_address_snapshot,
       kyc.id_type,
       kyc.id_number,
       kyc.date_of_birth,
@@ -557,9 +567,9 @@ async function customerList(search = "") {
   let searchSql = "";
   const term = cleanText(search, 120);
   if (term) {
-    searchSql = "AND (customer.customer_name LIKE ? OR customer.phone LIKE ? OR customer.customer_code LIKE ? OR customer.email LIKE ? OR customer.address LIKE ? OR customer.contact_person LIKE ?)";
+    searchSql = "AND (customer.customer_name LIKE ? OR customer.phone LIKE ? OR customer.customer_code LIKE ? OR customer.email LIKE ? OR customer.address LIKE ? OR customer.contact_person LIKE ? OR customer.gps_address LIKE ?)";
     const like = `%${term}%`;
-    params.push(like, like, like, like, like, like);
+    params.push(like, like, like, like, like, like, like);
   }
   const [rows] = await pool.query(
     `SELECT customer.*,
@@ -803,7 +813,7 @@ router.put(
         await connection.query(
           `UPDATE hire_customers
            SET customer_name = ?, customer_type = ?, phone = ?, whatsapp_phone = ?,
-               email = ?, address = ?, contact_person = ?, risk_notes = ?,
+               email = ?, address = ?, gps_address = ?, contact_person = ?, risk_notes = ?,
                is_active = ?, updated_by = ?
            WHERE id = ?`,
           [
@@ -813,6 +823,7 @@ router.put(
             customer.whatsapp_phone,
             customer.email,
             customer.address,
+            customer.gps_address === undefined ? existing.gps_address : customer.gps_address,
             customer.contact_person,
             customer.risk_notes,
             customer.is_active,
@@ -910,6 +921,8 @@ router.post(
           proposed_frequency: offer.payment_frequency,
           proposed_interval_days: offer.custom_interval_days,
           proposed_installment_count: offer.installment_count,
+          manual_schedule: offer.schedule_mode === "manual" ? offer.schedule : null,
+          application_date: today(),
           ...affordability,
         };
         const calculatedAssessment = evaluateCreditApplication(assessmentInput, kyc);
@@ -926,7 +939,7 @@ router.post(
               warnings: ["Affordability information has not been completed yet."],
             };
         const periodicAmount = offer.periodic_amount;
-        const monthlyAmount = monthlyEquivalent(
+        const monthlyAmount = offer.schedule_mode === "manual" ? offer.monthly_amount : monthlyEquivalent(
           periodicAmount,
           offer.payment_frequency,
           offer.custom_interval_days
@@ -949,6 +962,7 @@ router.post(
             total_amount: offer.selling_price,
             deposit_required: offer.deposit,
             proposed_frequency: offer.payment_frequency,
+            manual_schedule_json: offer.schedule_mode === "manual" ? JSON.stringify(offer.schedule) : null,
             proposed_interval_days: offer.custom_interval_days,
             proposed_non_working_day_rule: offer.non_working_day_rule,
             proposed_installment_count: offer.installment_count,
@@ -1010,6 +1024,7 @@ router.post(
             proposed_deposit: assessment.proposed_deposit,
             financed_amount: assessment.financed_amount,
             proposed_frequency: offer.payment_frequency,
+            manual_schedule_json: offer.schedule_mode === "manual" ? JSON.stringify(offer.schedule) : null,
             proposed_interval_days: offer.custom_interval_days,
             proposed_non_working_day_rule: offer.non_working_day_rule,
             proposed_first_due_date: offer.first_due_date,

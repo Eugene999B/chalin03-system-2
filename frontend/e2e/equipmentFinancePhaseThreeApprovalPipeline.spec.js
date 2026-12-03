@@ -69,6 +69,8 @@ function nextAction(status) {
 }
 
 test("one fresh installment is created, listed, opened, corrected and approved", async ({ page }) => {
+  // Keep fixed future-date fixture values deterministic as calendar time advances.
+  await page.clock.setFixedTime(new Date("2026-08-04T17:00:00Z"));
   const customer = {
     id: 21,
     customer_code: "FCUS-PH3-021",

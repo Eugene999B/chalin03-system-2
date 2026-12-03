@@ -1,5 +1,7 @@
 const {
   intervalDaysFor,
+  buildManualFinanceSchedule,
+  dateValue,
   monthlyEquivalent: scheduleMonthlyEquivalent,
 } = require("./equipmentFinanceScheduleService");
 
@@ -134,7 +136,7 @@ function evaluateCreditApplication(input = {}, kyc = {}) {
     input.proposed_frequency || "monthly"
   ).toLowerCase();
   const proposedIntervalDays =
-    frequency === "monthly"
+    ["monthly","manual"].includes(frequency)
       ? null
       : intervalDaysFor(
           frequency,
@@ -142,13 +144,19 @@ function evaluateCreditApplication(input = {}, kyc = {}) {
             input.custom_interval_days ??
             input.payment_interval_days
         );
-  const periodic = periodicAmount(financedAmount, installmentCount);
-  const proposedMonthlyInstallment = monthlyEquivalent(
+  const manual = frequency === "manual" ? buildManualFinanceSchedule({
+    selling_price: quotedTotal, deposit: proposedDeposit, installment_count: installmentCount,
+    manual_schedule: input.manual_schedule ?? input.manual_schedule_json,
+    first_due_date: input.proposed_first_due_date
+  }) : null;
+  if (manual && manual.financed_amount !== financedAmount) throw new Error("Approved manual schedule does not match financed amount.");
+  const periodic = manual ? manual.periodic_amount : periodicAmount(financedAmount, installmentCount);
+  const proposedMonthlyInstallment = manual ? manual.monthly_amount : monthlyEquivalent(
     periodic,
     frequency,
     proposedIntervalDays
   );
-  const calculatedTermMonths = termMonths(
+  const calculatedTermMonths = manual ? Math.max(1,Math.ceil((Date.parse(manual.final_due_date)-Date.parse(dateValue(input.application_date)||manual.first_due_date))/86400000/30.436875)) : termMonths(
     installmentCount,
     frequency,
     proposedIntervalDays

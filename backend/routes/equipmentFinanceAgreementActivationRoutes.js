@@ -267,6 +267,7 @@ async function loadApplication(connection, applicationId) {
        kyc.customer_phone_snapshot,
        kyc.customer_email_snapshot,
        kyc.customer_address_snapshot,
+       kyc.customer_gps_address_snapshot,
        kyc.id_type,
        kyc.id_number,
        kyc.identity_document_url,
@@ -284,6 +285,7 @@ async function loadApplication(connection, applicationId) {
        quotation.total_amount,
        quotation.deposit_required AS quotation_deposit_required,
        quotation.proposed_first_due_date AS quotation_first_due_date,
+       quotation.manual_schedule_json AS quotation_manual_schedule_json,
        quotation.delivery_policy,
        quotation.delivery_threshold_percent,
        quotation.terms AS quotation_terms,
@@ -299,6 +301,7 @@ async function loadApplication(connection, applicationId) {
        customer.customer_name,
        customer.phone AS customer_phone,
        customer.address AS customer_address,
+       customer.gps_address AS customer_gps_address,
        asset.sale_status,
        asset.operational_purpose,
        asset.is_active AS asset_is_active,
@@ -377,6 +380,7 @@ function approvedSchedule(application) {
     selling_price: quotedTotal,
     deposit: approvedDeposit,
     payment_frequency: application.proposed_frequency,
+    manual_schedule_json: application.manual_schedule_json,
     custom_interval_days: application.proposed_interval_days,
     installment_count: application.proposed_installment_count,
     first_due_date:
@@ -385,6 +389,15 @@ function approvedSchedule(application) {
       application.proposed_non_working_day_rule || "exact",
   });
 
+  if (application.proposed_frequency === "manual") {
+    const quoteSchedule=buildFinanceSchedule({
+      selling_price: quotedTotal, deposit: approvedDeposit, payment_frequency:"manual",
+      installment_count: application.proposed_installment_count,
+      first_due_date: application.quotation_first_due_date,
+      manual_schedule_json: application.quotation_manual_schedule_json
+    });
+    if(JSON.stringify(quoteSchedule.schedule)!==JSON.stringify(schedule.schedule))throw new ActivationError(409,"Approved application and quotation manual schedules do not match.","EQUIPMENT_FINANCE_APPROVED_TERMS_MISMATCH");
+  }
   const storedFinancedAmount = Number(application.financed_amount || 0);
   if (
     storedFinancedAmount > 0 &&
@@ -878,6 +891,7 @@ router.post(
             application.customer_address_snapshot || application.customer_address,
             180
           ),
+          customer_gps_address_snapshot: application.customer_gps_address_snapshot || application.customer_gps_address || null,
           customer_id_type: nullableText(application.id_type, 60),
           customer_id_number: nullableText(application.id_number, 120),
           customer_id_document_url: nullableText(
