@@ -891,6 +891,7 @@ router.post(
             application.customer_address_snapshot || application.customer_address,
             180
           ),
+          customer_gps_address_snapshot: application.customer_gps_address_snapshot || application.customer_gps_address || null,
           customer_id_type: nullableText(application.id_type, 60),
           customer_id_number: nullableText(application.id_number, 120),
           customer_id_document_url: nullableText(
