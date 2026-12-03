@@ -205,7 +205,7 @@ export default function EquipmentFinanceCustomerPortfolioPage() {
                   <p>{label(customer.portfolio_status)}</p>
                   <h2>{customer.customer_name}</h2>
                   <span>{customer.phone || "No phone"} · {customer.email || "No email"}</span>
-                  <small>{customer.address || "No address recorded"}</small>
+                  <small>{customer.address || "No address recorded"}</small><small>GhanaPost GPS: {customer.gps_address || "Not recorded"}</small>
                 </div>
                 <div className="finance-accounts__profile-actions">
                   <button type="button" onClick={clearSelection}>Close profile</button>
