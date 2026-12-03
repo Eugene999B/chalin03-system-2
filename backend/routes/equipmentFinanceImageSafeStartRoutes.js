@@ -306,6 +306,8 @@ function assessmentResult(offer, affordability, kyc) {
       proposed_frequency: offer.payment_frequency,
       proposed_interval_days: offer.custom_interval_days,
       proposed_installment_count: offer.installment_count,
+      manual_schedule: offer.schedule_mode === "manual" ? offer.schedule : null,
+      application_date: today(),
       ...affordability,
     },
     kyc
@@ -443,7 +445,7 @@ router.post(
       const kyc = normalizeKyc(req.body?.kyc || {}, customer);
       const affordability = normalizeAffordability(req.body?.affordability || {});
       const assessment = assessmentResult(offer, affordability, kyc);
-      const monthlyAmount = monthlyEquivalent(
+      const monthlyAmount = offer.schedule_mode === "manual" ? offer.monthly_amount : monthlyEquivalent(
         offer.periodic_amount,
         offer.payment_frequency,
         offer.custom_interval_days
