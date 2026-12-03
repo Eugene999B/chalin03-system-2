@@ -442,6 +442,7 @@ async function listCustomers(search = "") {
       ["whatsapp_phone", "NULL"],
       ["email", "NULL"],
       ["address", "NULL"],
+      ["gps_address", "NULL"],
       ["contact_person", "NULL"],
       ["risk_notes", "NULL"],
       ["is_active", "1"],
@@ -455,7 +456,7 @@ async function listCustomers(search = "") {
     if (columns.has("is_active")) where.push("customer.is_active = TRUE");
     const term = cleanText(search, 120);
     if (term) {
-      const searchable = ["customer_name", "phone", "customer_code", "email"].filter(
+      const searchable = ["customer_name", "phone", "customer_code", "email", "gps_address"].filter(
         (column) => columns.has(column)
       );
       if (searchable.length) {
