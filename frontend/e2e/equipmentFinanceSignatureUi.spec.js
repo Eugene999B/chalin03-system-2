@@ -52,7 +52,7 @@ function json(route, body, status = 200) {
   return route.fulfill({ status, contentType: "application/json", body: JSON.stringify(body) });
 }
 
-async function prepareFinance(page) {
+async function prepareFinance(page, onSave) {
   await page.addInitScript((user) => {
     localStorage.setItem("chalin03_token", "signature-ui-manager-token");
     localStorage.setItem("chalin03_user", JSON.stringify(user));
@@ -66,6 +66,13 @@ async function prepareFinance(page) {
     }
     if (path === "/equipment-catalogue/sales/phase-one/customers") {
       return json(route, { status: "success", customers });
+    }
+    if (path === "/equipment-catalogue/sales/private-documents/customers/301/portrait") {
+      return route.fulfill({ status: 204 });
+    }
+    if (path === "/equipment-catalogue/sales/phase-one/customers/301" && request.method() === "PUT") {
+      onSave?.(request.postDataJSON());
+      return json(route, { status: "success", message: "Finance customer updated." });
     }
     if (path === "/workspace-context/options") {
       return json(route, {
@@ -182,4 +189,31 @@ test("Installment Finance signature UI is purpose-built for a phone viewport", a
   await expect(page.locator(".bwl-sidebar")).not.toHaveClass(/is-open/);
   await expect.poll(async () => (await page.locator(".bwl-sidebar").boundingBox())?.x ?? 0).toBeLessThan(-100);
   await page.screenshot({ path: testInfo.outputPath("installment-signature-mobile.png"), fullPage: true });
+});
+
+
+test("mobile customer details and edit use one scroll surface and save GPS without a missing photo API", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 650 });
+  let saved;
+  const missingPhotoRequests = [];
+  page.on("request", request => { if (/\/phase-one\/customers\/\d+\/photo$/.test(new URL(request.url()).pathname)) missingPhotoRequests.push(request.url()); });
+  await prepareFinance(page, payload => { saved = payload; });
+  await page.goto("/equipment-installment-finance/applications?stage=customers");
+  await page.getByRole("button", {name:"View Details"}).first().click();
+  const detail = page.getByRole("dialog", {name:"Finance customer details"});
+  await expect(detail).toBeVisible();
+  await expect.poll(() => detail.evaluate(node => node.scrollHeight - node.clientHeight)).toBeGreaterThan(0);
+  await detail.getByText("Address", {exact:true}).scrollIntoViewIfNeeded();
+  await expect.poll(() => detail.evaluate(node => node.scrollTop)).toBeGreaterThan(0);
+  await detail.getByRole("button", {name:"Edit Customer"}).click();
+  const edit=page.getByRole("dialog", {name:"Edit Finance customer"});
+  await expect(edit).toBeVisible();
+  await edit.getByLabel("GhanaPost GPS address").fill("GA-123-4567");
+  await edit.getByLabel("Internal risk / service note").scrollIntoViewIfNeeded();
+  await expect.poll(() => edit.evaluate(node => node.scrollTop)).toBeGreaterThan(0);
+  await edit.getByRole("button", {name:"Save Customer"}).click();
+  await expect(page.getByText("Finance customer updated.")).toBeVisible();
+  expect(saved?.gps_address).toBe("GA-123-4567");
+  expect(missingPhotoRequests).toEqual([]);
+  await expectNoDocumentOverflow(page);
 });
