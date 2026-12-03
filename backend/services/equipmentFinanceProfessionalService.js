@@ -695,6 +695,7 @@ async function loadAgreementSnapshot(agreementId, connection = pool) {
        customer.phone AS customer_phone,
        customer.email AS customer_email,
        customer.address AS customer_address,
+       customer.gps_address AS current_customer_gps_address,
        asset.asset_code,
        asset.asset_name,
        asset.asset_type,
@@ -1289,7 +1290,7 @@ async function renderAgreementPdf(snapshot, documentNumberValue) {
       pdfField(doc, "Phone", agreement.kyc_customer_phone || agreement.customer_phone_snapshot, 305, y);
       y += 18;
       pdfField(doc, "ID", `${agreement.id_type || ""} ${agreement.id_number || ""}`, 45, y);
-      pdfField(doc, "Address", agreement.residential_address || agreement.customer_address_snapshot, 305, y);
+      pdfField(doc, "Address", [agreement.residential_address || agreement.customer_address_snapshot, agreement.customer_gps_address_snapshot ? "GPS: "+agreement.customer_gps_address_snapshot : ""].filter(Boolean).join("\n"), 305, y);
       y += 18;
       pdfField(doc, "Equipment", `${agreement.asset_code} — ${agreement.asset_name}`, 45, y);
       pdfField(doc, "Make/model", `${agreement.make || ""} ${agreement.model || ""}`, 305, y);
