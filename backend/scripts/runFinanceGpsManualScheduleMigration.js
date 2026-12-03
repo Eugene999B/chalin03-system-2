@@ -1,0 +1,47 @@
+"use strict";
+// Reviewed additive migration. Run only after production backup verification.
+// Never changes existing installment balances, dates, receipts or documents.
+const {pool}=require("../config/db");
+const LOCK="chalin03:finance:gps-manual-schedule";
+const additions=[
+ ["hire_customers","gps_address","VARCHAR(20) NULL"],
+ ["equipment_credit_application_kyc","customer_gps_address_snapshot","VARCHAR(20) NULL"],
+ ["equipment_sale_agreements","customer_gps_address_snapshot","VARCHAR(20) NULL"],
+ ["equipment_credit_applications","manual_schedule_json","JSON NULL"],
+ ["equipment_sales_quotations","manual_schedule_json","JSON NULL"]
+];
+const enums=[
+ ["equipment_credit_applications","proposed_frequency","NOT NULL DEFAULT 'monthly'"],
+ ["equipment_sales_quotations","proposed_frequency","NULL DEFAULT NULL"],
+ ["equipment_sale_agreements","payment_frequency","NULL DEFAULT NULL"]
+];
+async function migrate(){
+ const connection=await pool.getConnection();let held=false;
+ try {
+  const [[row]]=await connection.query("SELECT GET_LOCK(?,30) acquired",[LOCK]);
+  if(Number(row?.acquired)!==1)throw Error("Finance migration lock unavailable");
+  held=true;
+  async function column(table,name){
+   const [rows]=await connection.query("SELECT COLUMN_TYPE,IS_NULLABLE,COLUMN_DEFAULT FROM information_schema.COLUMNS WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME=? AND COLUMN_NAME=?",[table,name]);
+   return rows[0];
+  }
+  const changes=[];
+  for(const [table,name,definition] of additions)if(!await column(table,name))changes.push(["add",table,name,definition]);
+  for(const [table,name,definition] of enums){
+   const row=await column(table,name);
+   if(!row)throw Error("Missing expected finance frequency column "+table+"."+name);
+   if(String(row.COLUMN_TYPE)==="enum('weekly','fortnightly','monthly','custom','manual')")continue;
+   if(String(row.COLUMN_TYPE)!=="enum('weekly','fortnightly','monthly','custom')")throw Error("Unexpected frequency column "+table+"."+name);
+   changes.push(["modify",table,name,"ENUM('weekly','fortnightly','monthly','custom','manual') "+definition]);
+  }
+  if(changes.length && (!["true","1","yes"].includes(String(process.env.CHALIN03_SIGNED_BACKUP_CONFIRMED||"").toLowerCase())||!/^[a-fA-F0-9]{64}$/.test(String(process.env.MIGRATION_BACKUP_SHA256||"").trim())))throw Error("Verified production backup confirmation required for Finance GPS/manual schedule migration.");
+  for(const [op,table,name,definition] of changes){
+   await connection.query("ALTER TABLE "+table+" "+(op==="add"?"ADD COLUMN":"MODIFY COLUMN")+" "+name+" "+definition);
+  }
+  for(const [table,name] of [...additions,...enums])if(!await column(table,name))throw Error("Migration verification failed for "+table+"."+name);
+  await connection.query("INSERT INTO schema_migrations (migration_name,description) VALUES (?,?) ON DUPLICATE KEY UPDATE description=VALUES(description)",["20261203_finance_gps_manual_schedule","Add optional digital address snapshots and explicitly approved manual schedule evidence; preserve all existing records."]);
+  console.log("Finance GPS and manual schedule schema verified");
+ }finally{if(held)await connection.query("SELECT RELEASE_LOCK(?)",[LOCK]).catch(()=>{});connection.release();}
+}
+if(require.main===module)migrate().catch(error=>{console.error(error.message);process.exitCode=1;}).finally(()=>pool.end());
+module.exports={migrate};
