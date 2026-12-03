@@ -84,7 +84,16 @@ async function applyTrigger(connection,definition){
 }
 async function main(){
  if(process.env.NODE_ENV!=="production")throw Error("This approved repair is production-only.");
- const connection=await mysql.createConnection(config());
+ let connection;
+ for(let attempt=1;attempt<=3;attempt++){
+  try{connection=await mysql.createConnection(config());break;}
+  catch(error){
+   const transient=["ECONNREFUSED","ETIMEDOUT","ECONNRESET","EAI_AGAIN","PROTOCOL_CONNECTION_LOST","EHOSTUNREACH","ENETUNREACH"].includes(error.code)||Array.isArray(error.errors)&&error.errors.length>0&&error.errors.every(e=>["ECONNREFUSED","ETIMEDOUT","ECONNRESET","EHOSTUNREACH","ENETUNREACH"].includes(e.code));
+   console.error("Migration connection attempt",attempt,error.code||error.name||"ERROR");
+   if(!transient||attempt===3)throw error;
+   await new Promise(resolve=>setTimeout(resolve,3000*attempt));
+  }
+ }
  let held=false;
  try{
   const [[identity]]=await connection.query("SELECT DATABASE() AS selected");
@@ -123,6 +132,6 @@ async function main(){
  }
 }
 if(require.main===module){
- main().catch(error=>{console.error("Ready Cash approved physical-yard guard repair failed:",error.message);process.exitCode=1;});
+ main().catch(error=>{console.error("Ready Cash approved physical-yard guard repair failed:",error.code||error.name||"ERROR",error.message||"No additional error message");process.exitCode=1;});
 }
 module.exports={correctedBody,TRIGGERS,CORRECTED,MARKER,applyTrigger};

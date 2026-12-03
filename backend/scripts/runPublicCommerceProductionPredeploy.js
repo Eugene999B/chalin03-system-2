@@ -6,6 +6,7 @@ const path=require("node:path");
 const MIGRATIONS=Object.freeze([
  "runReadyCashCompanyWideSaleGuardMigration.js",
  "migratePublicCommerceSchema.js",
+ "runFinanceGpsManualScheduleMigration.js",
 ]);
 function run(){
  const migrations=[...MIGRATIONS];
@@ -23,7 +24,7 @@ function run(){
    return false;
   }
  }
- console.log("CHALIN03 production predeploy complete: sale guard + website commerce.");
+ console.log("CHALIN03 production predeploy complete: sale guard + website commerce + installment schema.");
  return true;
 }
 if(require.main===module)run();
