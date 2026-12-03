@@ -18,7 +18,7 @@ const additions=[
 ];
 const enums=[
  ["equipment_credit_applications","proposed_frequency","NOT NULL DEFAULT 'monthly'"],
- ["equipment_sales_quotations","proposed_frequency","NULL DEFAULT NULL"],
+ ["equipment_sales_quotations","proposed_frequency","NOT NULL DEFAULT 'monthly'"],
  ["equipment_sale_agreements","payment_frequency","NULL DEFAULT NULL"]
 ];
 async function migrate(){
@@ -40,6 +40,8 @@ async function migrate(){
   for(const [table,name,definition] of enums){
    const row=await column(table,name);
    if(!row)throw Error("Missing expected finance frequency column "+table+"."+name);
+   const actualDefinition=row.IS_NULLABLE==="NO"&&row.COLUMN_DEFAULT==="monthly"?"NOT NULL DEFAULT 'monthly'":row.IS_NULLABLE==="YES"&&row.COLUMN_DEFAULT==null?"NULL DEFAULT NULL":null;
+   if(actualDefinition!==definition)throw Error("Unexpected frequency nullability/default "+table+"."+name+"; review required.");
    if(String(row.COLUMN_TYPE)==="enum('weekly','fortnightly','monthly','custom','manual')")continue;
    if(String(row.COLUMN_TYPE)!=="enum('weekly','fortnightly','monthly','custom')")throw Error("Unexpected frequency column "+table+"."+name);
    changes.push(["modify",table,name,"ENUM('weekly','fortnightly','monthly','custom','manual') "+definition]);
@@ -53,5 +55,5 @@ async function migrate(){
   console.log("Finance GPS and manual schedule schema verified");
  }finally{if(held)await connection.query("SELECT RELEASE_LOCK(?)",[LOCK]).catch(()=>{});await connection.end();}
 }
-if(require.main===module)migrate().catch(error=>{console.error(error.message);process.exitCode=1;});
+if(require.main===module)migrate().catch(error=>{console.error("Finance GPS/manual migration failed:",error.code||"ERROR",error.message||"No additional error message");process.exitCode=1;});
 module.exports={migrate};
