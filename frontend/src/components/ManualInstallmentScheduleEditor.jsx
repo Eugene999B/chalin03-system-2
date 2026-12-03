@@ -1,5 +1,6 @@
 import "../styles/manualInstallmentSchedule.css";
 
+// eslint-disable-next-line react-refresh/only-export-components
 export function parseManualSchedule(value){
  try{const rows=typeof value==="string"?JSON.parse(value):value;return Array.isArray(rows)?rows:[];}catch{return [];}
 }
@@ -13,10 +14,11 @@ export function ManualInstallmentScheduleEditor({offer,onChange,preview,minimumD
  const balance=cents(offer.selling_price)-cents(offer.deposit)-total;
  function setRows(next,number=next.length){onChange({...offer,installment_count:String(number),manual_schedule:next,first_due_date:next[0]?.due_date||"",non_working_day_rule:"exact"});}
  function switchMode(value){
-  if(value==="manual"){
+  if(value==="manual"){ 
+   if(manual)return;
    const next=rows.length?rows:preview?.schedule?.length?preview.schedule.map(r=>({due_date:r.due_date,scheduled_amount:String(r.scheduled_amount)})):[{due_date:offer.first_due_date||minimumDate,scheduled_amount:""}];
    onChange({...offer,payment_frequency:"manual",installment_count:String(next.length),manual_schedule:next,first_due_date:next[0]?.due_date||"",non_working_day_rule:"exact"});
-  }else onChange({...offer,payment_frequency:"monthly",first_due_date:offer.first_due_date||minimumDate});
+  }else if(manual) onChange({...offer,payment_frequency:"monthly",first_due_date:offer.first_due_date||minimumDate});
  }
  function changeCount(value){
   if(value===""){onChange({...offer,installment_count:""});return;}
