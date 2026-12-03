@@ -3,7 +3,16 @@
 // Never changes existing installment balances, dates, receipts or documents.
 const mysql=require("mysql2/promise");
 require("dotenv").config();
-const {getSslConfig}=require("../config/db");
+// Standalone pre-deploy runner: importing the application pool would start
+// an idle-cleanup timer and prevent this one-shot migration from exiting.
+function getSslConfig(){
+ const enabled=String(process.env.DB_SSL||"").trim().toLowerCase();
+ if(enabled==="false")return false;
+ if(enabled!=="true")return undefined;
+ const ca=String(process.env.DB_SSL_CA_BASE64||"").trim();
+ return ca?{ca:Buffer.from(ca,"base64").toString("utf8"),rejectUnauthorized:true}
+ :{rejectUnauthorized:!["false","0","off","no"].includes(String(process.env.DB_SSL_REJECT_UNAUTHORIZED||"true").trim().toLowerCase())};
+}
 function config(){
  const required=(a,b)=>{const v=process.env[a]||process.env[b];if(!v)throw Error("Missing required database variable "+a);return v;};
  return {host:required("DB_HOST","MYSQLHOST"),port:Number(process.env.DB_PORT||process.env.MYSQLPORT||3306),user:required("DB_USER","MYSQLUSER"),password:required("DB_PASSWORD","MYSQLPASSWORD"),database:required("DB_NAME","MYSQLDATABASE"),ssl:getSslConfig(),connectTimeout:15000,timezone:"Z"};
