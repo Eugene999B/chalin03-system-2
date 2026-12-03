@@ -18,12 +18,21 @@ const additions=[
 ];
 const enums=[
  ["equipment_credit_applications","proposed_frequency","NOT NULL DEFAULT 'monthly'"],
- ["equipment_sales_quotations","proposed_frequency","NULL DEFAULT NULL"],
+ ["equipment_sales_quotations","proposed_frequency","NOT NULL DEFAULT 'monthly'"],
  ["equipment_sale_agreements","payment_frequency","NULL DEFAULT NULL"]
 ];
 async function migrate(){
  if(process.env.NODE_ENV!=="production")throw Error("This approved migration is production-only.");
- const connection=await mysql.createConnection(config());let held=false;
+ let connection;
+ for(let attempt=1;attempt<=3;attempt++){
+  try{connection=await mysql.createConnection(config());break;}
+  catch(error){
+   const transient=["ECONNREFUSED","ETIMEDOUT","ECONNRESET","EAI_AGAIN","PROTOCOL_CONNECTION_LOST","EHOSTUNREACH","ENETUNREACH"].includes(error.code)||Array.isArray(error.errors)&&error.errors.length>0&&error.errors.every(e=>["ECONNREFUSED","ETIMEDOUT","ECONNRESET","EHOSTUNREACH","ENETUNREACH"].includes(e.code));
+   console.error("Migration connection attempt",attempt,error.code||error.name||"ERROR");
+   if(!transient||attempt===3)throw error;
+   await new Promise(resolve=>setTimeout(resolve,3000*attempt));
+  }
+ }let held=false;
  try {
   const [[identity]]=await connection.query("SELECT DATABASE() AS selected");
   const expected=process.env.CHALIN03_EXPECTED_DATABASE||process.env.DB_NAME||process.env.MYSQLDATABASE;
@@ -40,6 +49,8 @@ async function migrate(){
   for(const [table,name,definition] of enums){
    const row=await column(table,name);
    if(!row)throw Error("Missing expected finance frequency column "+table+"."+name);
+   const actualDefinition=row.IS_NULLABLE==="NO"&&row.COLUMN_DEFAULT==="monthly"?"NOT NULL DEFAULT 'monthly'":row.IS_NULLABLE==="YES"&&row.COLUMN_DEFAULT==null?"NULL DEFAULT NULL":null;
+   if(actualDefinition!==definition)throw Error("Unexpected frequency nullability/default "+table+"."+name+"; review required.");
    if(String(row.COLUMN_TYPE)==="enum('weekly','fortnightly','monthly','custom','manual')")continue;
    if(String(row.COLUMN_TYPE)!=="enum('weekly','fortnightly','monthly','custom')")throw Error("Unexpected frequency column "+table+"."+name);
    changes.push(["modify",table,name,"ENUM('weekly','fortnightly','monthly','custom','manual') "+definition]);
@@ -53,5 +64,5 @@ async function migrate(){
   console.log("Finance GPS and manual schedule schema verified");
  }finally{if(held)await connection.query("SELECT RELEASE_LOCK(?)",[LOCK]).catch(()=>{});await connection.end();}
 }
-if(require.main===module)migrate().catch(error=>{console.error(error.message);process.exitCode=1;});
+if(require.main===module)migrate().catch(error=>{console.error("Finance GPS/manual migration failed:",error.code||"ERROR",error.message||"No additional error message");process.exitCode=1;});
 module.exports={migrate};
