@@ -432,6 +432,7 @@ function normalizeKyc(body = {}, customer = {}) {
 function normalizeOffer(body = {}, machine, settings = {}) {
   const schedule = buildFinanceSchedule({
     selling_price: body.selling_price ?? Number(machine.target_selling_price || 0),
+    manual_schedule: body.manual_schedule,
     deposit: body.deposit ?? 0,
     payment_frequency:
       body.payment_frequency || settings.default_payment_frequency || "monthly",
@@ -439,7 +440,7 @@ function normalizeOffer(body = {}, machine, settings = {}) {
       body.custom_interval_days ?? body.payment_interval_days ?? body.proposed_interval_days,
     installment_count: body.installment_count ?? 12,
     first_due_date:
-      body.first_due_date || addDays(today(), Number(settings.default_first_due_days || 30)),
+      body.payment_frequency === "manual" ? body.manual_schedule?.[0]?.due_date : body.first_due_date || addDays(today(), Number(settings.default_first_due_days || 30)),
     minimum_first_due_date: today(),
     non_working_day_rule: body.non_working_day_rule || "exact",
   });
@@ -920,6 +921,8 @@ router.post(
           proposed_frequency: offer.payment_frequency,
           proposed_interval_days: offer.custom_interval_days,
           proposed_installment_count: offer.installment_count,
+          manual_schedule: offer.schedule_mode === "manual" ? offer.schedule : null,
+          application_date: today(),
           ...affordability,
         };
         const calculatedAssessment = evaluateCreditApplication(assessmentInput, kyc);
@@ -936,7 +939,7 @@ router.post(
               warnings: ["Affordability information has not been completed yet."],
             };
         const periodicAmount = offer.periodic_amount;
-        const monthlyAmount = monthlyEquivalent(
+        const monthlyAmount = offer.schedule_mode === "manual" ? offer.monthly_amount : monthlyEquivalent(
           periodicAmount,
           offer.payment_frequency,
           offer.custom_interval_days
@@ -959,6 +962,7 @@ router.post(
             total_amount: offer.selling_price,
             deposit_required: offer.deposit,
             proposed_frequency: offer.payment_frequency,
+            manual_schedule_json: offer.schedule_mode === "manual" ? JSON.stringify(offer.schedule) : null,
             proposed_interval_days: offer.custom_interval_days,
             proposed_non_working_day_rule: offer.non_working_day_rule,
             proposed_installment_count: offer.installment_count,
@@ -1020,6 +1024,7 @@ router.post(
             proposed_deposit: assessment.proposed_deposit,
             financed_amount: assessment.financed_amount,
             proposed_frequency: offer.payment_frequency,
+            manual_schedule_json: offer.schedule_mode === "manual" ? JSON.stringify(offer.schedule) : null,
             proposed_interval_days: offer.custom_interval_days,
             proposed_non_working_day_rule: offer.non_working_day_rule,
             proposed_first_due_date: offer.first_due_date,
