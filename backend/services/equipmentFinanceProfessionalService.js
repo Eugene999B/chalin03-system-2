@@ -738,6 +738,9 @@ async function loadAgreementSnapshot(agreementId, connection = pool) {
   );
   const agreement = agreementRows[0];
   if (!agreement) throw new ProfessionalFinanceError(404, "Finance agreement was not found.");
+  // Legacy agreements can show a newly recorded GPS only in newly generated snapshots; issued documents remain immutable.
+  agreement.customer_gps_address_snapshot ||= agreement.current_customer_gps_address || null;
+  delete agreement.current_customer_gps_address;
   const reconciliation = await reconcileFinanceAgreement(id, { connection });
   Object.assign(agreement, reconciliation.calculated);
 
