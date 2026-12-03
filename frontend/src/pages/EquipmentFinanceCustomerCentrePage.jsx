@@ -16,6 +16,7 @@ const EMPTY_CUSTOMER = {
   whatsapp_phone: "",
   email: "",
   address: "",
+  gps_address: "",
   contact_person: "",
   risk_notes: "",
   profile_photo_data_url: "",
@@ -100,6 +101,7 @@ export default function EquipmentFinanceCustomerCentrePage() {
         customer.whatsapp_phone,
         customer.email,
         customer.address,
+        customer.gps_address,
         customer.contact_person,
       ]
         .filter(Boolean)
@@ -131,6 +133,7 @@ export default function EquipmentFinanceCustomerCentrePage() {
       whatsapp_phone: customer.whatsapp_phone || "",
       email: customer.email || "",
       address: customer.address || "",
+      gps_address: customer.gps_address || "",
       contact_person: customer.contact_person || "",
       risk_notes: customer.risk_notes || "",
       is_active: Boolean(customer.is_active),
@@ -282,7 +285,7 @@ export default function EquipmentFinanceCustomerCentrePage() {
               <article><span>Agreements</span><strong>{selectedCustomer.finance_agreement_count || 0}</strong></article>
               <article><span>Outstanding</span><strong>{money(selectedCustomer.outstanding_balance)}</strong></article>
             </div>
-            <div className="finance-simple__section"><h3>Address</h3><p>{selectedCustomer.address || "No address recorded."}</p>{selectedCustomer.risk_notes ? <details><summary>Show internal risk / service note</summary><p>{selectedCustomer.risk_notes}</p></details> : null}</div>
+            <div className="finance-simple__section"><h3>Address</h3><p>{selectedCustomer.address || "No address recorded."}</p><p><strong>GhanaPost GPS:</strong> {selectedCustomer.gps_address || "Not recorded"}</p>{selectedCustomer.risk_notes ? <details><summary>Show internal risk / service note</summary><p>{selectedCustomer.risk_notes}</p></details> : null}</div>
             <div className="finance-simple__sticky-actions"><span>Actions apply only to this selected customer.</span><div>{canManage ? <button type="button" onClick={() => openEdit(selectedCustomer)}>Edit Customer</button> : null}<Link className="finance-simple__button is-primary" to={`/equipment-installment-finance/applications?stage=start&customer=${selectedCustomer.id}`}>Start Installment</Link></div></div>
           </section>
         </div>
@@ -313,7 +316,7 @@ export default function EquipmentFinanceCustomerCentrePage() {
                 <Field title="WhatsApp phone"><input inputMode="tel" value={form.whatsapp_phone} onChange={(event) => setValue("whatsapp_phone", event.target.value)} /></Field>
                 <Field title="Email"><input type="email" value={form.email} onChange={(event) => setValue("email", event.target.value)} /></Field>
                 <Field title="Contact person"><input value={form.contact_person} onChange={(event) => setValue("contact_person", event.target.value)} /></Field>
-                <Field title="Address" wide><textarea value={form.address} onChange={(event) => setValue("address", event.target.value)} /></Field>
+                <Field title="GhanaPost GPS address" wide><input value={form.gps_address} maxLength={20} placeholder="GA-123-4567" onChange={event=>setValue("gps_address",event.target.value.toUpperCase())}/></Field><Field title="Address" wide><textarea value={form.address} onChange={(event) => setValue("address", event.target.value)} /></Field>
                 <Field title="Internal risk / service note" wide><textarea value={form.risk_notes} onChange={(event) => setValue("risk_notes", event.target.value)} /></Field>
                 <label className="finance-simple__check is-wide"><input type="checkbox" checked={confirmDuplicate} onChange={(event) => setConfirmDuplicate(event.target.checked)} /><span><strong>Confirm this is a different customer</strong><small>Use only after checking any similar name or phone warning.</small></span></label>
               </div>

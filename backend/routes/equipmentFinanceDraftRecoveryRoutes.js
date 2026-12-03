@@ -24,7 +24,7 @@ const FILTER_STATUSES = new Set([
   "declined",
   "withdrawn",
 ]);
-const PAYMENT_FREQUENCIES = new Set(["weekly", "fortnightly", "monthly", "custom"]);
+const PAYMENT_FREQUENCIES = new Set(["weekly", "fortnightly", "monthly", "custom", "manual"]);
 const NON_WORKING_DAY_RULES = new Set(["exact", "next_weekday", "previous_weekday"]);
 const EDITABLE_STATUSES = new Set(["draft", "changes_requested"]);
 const WITHDRAWABLE_STATUSES = new Set(["draft", "changes_requested", "submitted"]);
@@ -494,10 +494,12 @@ function offerInput(body = {}, application = {}) {
     Number(application.proposed_installment_count || 12),
     520
   );
-  const firstDueDate = dateOnly(
+  let firstDueDate = dateOnly(
     body.first_due_date,
     application.proposed_first_due_date
   );
+  const manualRows = body.manual_schedule ?? application.manual_schedule_json;
+  if(frequency==="manual" && Array.isArray(body.manual_schedule))firstDueDate=dateOnly(body.manual_schedule[0]?.due_date);
   const nonWorkingDayRule = cleanText(
     body.non_working_day_rule ||
       application.proposed_non_working_day_rule ||
@@ -528,6 +530,7 @@ function offerInput(body = {}, application = {}) {
     selling_price: sellingPrice,
     deposit,
     payment_frequency: frequency,
+    manual_schedule: manualRows,
     custom_interval_days: intervalDays,
     installment_count: installmentCount,
     first_due_date: firstDueDate,
@@ -539,10 +542,10 @@ function offerInput(body = {}, application = {}) {
     sellingPrice,
     deposit,
     frequency,
-    intervalDays,
+    intervalDays: frequency==="manual"?null:intervalDays,
     installmentCount,
-    firstDueDate,
-    nonWorkingDayRule,
+    firstDueDate: schedule.first_due_date,
+    nonWorkingDayRule: schedule.non_working_day_rule,
     schedule,
     terms: Object.prototype.hasOwnProperty.call(body, "terms")
       ? nullableText(body.terms, 30000)
@@ -664,7 +667,7 @@ router.put("/:id", requirePermission("fleet.assets.manage"), async (req, res) =>
       );
       const offer = offerInput(req.body?.offer || {}, application);
       const periodicAmount = offer.schedule.periodic_amount;
-      const monthlyAmount = monthlyEquivalent(
+      const monthlyAmount = offer.frequency==="manual"?offer.schedule.monthly_amount:monthlyEquivalent(
         periodicAmount,
         offer.frequency,
         offer.intervalDays
@@ -675,6 +678,8 @@ router.put("/:id", requirePermission("fleet.assets.manage"), async (req, res) =>
         proposed_frequency: offer.frequency,
         proposed_interval_days: offer.intervalDays,
         proposed_installment_count: offer.installmentCount,
+        manual_schedule: offer.frequency==="manual"?offer.schedule.schedule:null,
+        application_date: application.application_date,
         ...affordability,
       };
       const currentSnapshot = { ...currentKyc, ...kyc };
@@ -697,7 +702,7 @@ router.put("/:id", requirePermission("fleet.assets.manage"), async (req, res) =>
          SET total_amount = ?, subtotal = ?, deposit_required = ?,
              proposed_frequency = ?, proposed_interval_days = ?,
              proposed_non_working_day_rule = ?, proposed_installment_count = ?,
-             proposed_first_due_date = ?, terms = ?, notes = ?
+             proposed_first_due_date = ?, manual_schedule_json = ?, terms = ?, notes = ?
          WHERE id = ?`,
         [
           offer.sellingPrice,
@@ -708,6 +713,7 @@ router.put("/:id", requirePermission("fleet.assets.manage"), async (req, res) =>
           offer.nonWorkingDayRule,
           offer.installmentCount,
           offer.firstDueDate,
+          offer.frequency==="manual"?JSON.stringify(offer.schedule.schedule):null,
           offer.terms,
           offer.notes,
           application.quotation_id,
@@ -731,6 +737,7 @@ router.put("/:id", requirePermission("fleet.assets.manage"), async (req, res) =>
              proposed_frequency = ?, proposed_interval_days = ?,
              proposed_non_working_day_rule = ?, proposed_installment_count = ?,
              proposed_installment_amount = ?, proposed_periodic_amount = ?,
+             proposed_first_due_date = ?, manual_schedule_json = ?,
              monthly_salary_income = ?, monthly_business_income = ?,
              monthly_other_income = ?, monthly_business_costs = ?,
              monthly_household_expenses = ?, existing_monthly_debt = ?,
@@ -750,6 +757,8 @@ router.put("/:id", requirePermission("fleet.assets.manage"), async (req, res) =>
           offer.installmentCount,
           monthlyAmount,
           periodicAmount,
+          offer.firstDueDate,
+          offer.frequency==="manual"?JSON.stringify(offer.schedule.schedule):null,
           affordability.monthly_salary_income,
           affordability.monthly_business_income,
           affordability.monthly_other_income,

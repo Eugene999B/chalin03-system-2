@@ -694,7 +694,7 @@ function renderLegalAgreement(doc, document) {
   factGrid(doc, document, [
     ["BUYER", customerName(document)],
     ["PHONE", agreement.kyc_customer_phone || agreement.customer_phone_snapshot],
-    ["ADDRESS", agreement.residential_address || agreement.customer_address_snapshot],
+    ["ADDRESS", [agreement.residential_address || agreement.customer_address_snapshot, agreement.customer_gps_address_snapshot ? "GPS: "+agreement.customer_gps_address_snapshot : ""].filter(Boolean).join("\n")],
     ["OFFICIAL ID", `${clean(agreement.id_type, "ID")} ${clean(agreement.id_number, "")}`],
     ["MACHINE", machineName(document)],
     ["MAKE / MODEL", `${clean(agreement.make, "")} ${clean(agreement.model, "")}`],
@@ -1223,7 +1223,7 @@ function appendCustomerIdentityPage(doc, document, photo) {
     ["CUSTOMER / BUYER", customerName(document)],
     ["PHONE", agreement.kyc_customer_phone || agreement.customer_phone_snapshot],
     ["OFFICIAL ID", `${clean(agreement.id_type, "ID")} — ${clean(agreement.id_number)}`],
-    ["ADDRESS", agreement.residential_address || agreement.customer_address_snapshot],
+    ["ADDRESS", [agreement.residential_address || agreement.customer_address_snapshot, agreement.customer_gps_address_snapshot ? "GPS: "+agreement.customer_gps_address_snapshot : ""].filter(Boolean).join("\n")],
     ["INSTALLMENT ACCOUNT", agreement.agreement_number],
     ["OFFICIAL BALANCE", money(agreement.outstanding_balance)],
   ];

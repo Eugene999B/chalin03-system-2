@@ -205,7 +205,7 @@ async function loadCustomers() {
       connection,
       `SELECT customer.id, customer.customer_code, customer.customer_name,
               customer.customer_type, customer.phone, customer.whatsapp_phone,
-              customer.email, customer.address, customer.contact_person,
+              customer.email, customer.address, customer.gps_address, customer.contact_person,
               customer.updated_at
          FROM hire_customers customer
         WHERE customer.is_active = TRUE
