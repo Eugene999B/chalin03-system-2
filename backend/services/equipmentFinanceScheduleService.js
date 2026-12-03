@@ -317,6 +317,42 @@ function buildFinanceSchedule(input = {}) {
   };
 }
 
+// Validate explicit payment dates and amounts independently of automatic intervals.
+// Integration must persist the exact approved rows; never regenerate them from a frequency.
+function buildManualFinanceSchedule(input = {}) {
+  const sellingPrice = moneyValue(input.selling_price, 0.01);
+  const deposit = moneyValue(input.deposit ?? 0, 0);
+  const count = wholeNumber(input.installment_count, 1, 520);
+  const rows = input.manual_schedule;
+  const fail = message => { throw new FinanceScheduleError(400, message, "INVALID_MANUAL_FINANCE_SCHEDULE"); };
+  if (sellingPrice === undefined || deposit === undefined || deposit >= sellingPrice ||
+      !Number.isSafeInteger(Math.round(sellingPrice * 100))) fail("Enter a valid selling price and deposit.");
+  if (!count || !Array.isArray(rows) || rows.length !== count) fail("Enter exactly one date and amount for each selected payment.");
+  const minimum = input.minimum_first_due_date ? dateValue(input.minimum_first_due_date) : null;
+  if (input.minimum_first_due_date && !minimum) fail("Invalid minimum due date.");
+  const target = Math.round(sellingPrice * 100) - Math.round(deposit * 100);
+  let total = 0;
+  let previous = null;
+  const schedule = rows.map((row, index) => {
+    const due = dateValue(row?.due_date);
+    const amount = moneyValue(row?.scheduled_amount, 0.01);
+    if (!due || (previous && due <= previous) || (minimum && due < minimum)) fail("Payment " + (index + 1) + " must have a valid due date later than the preceding payment and within the permitted dates.");
+    if (amount === undefined || !Number.isSafeInteger(Math.round(amount * 100))) fail("Payment " + (index + 1) + " must have a positive amount with at most two decimal places.");
+    previous = due;
+    total += Math.round(amount * 100);
+    if (!Number.isSafeInteger(total) || total > target) fail("The scheduled payments exceed the financed amount.");
+    return { sequence_number: index + 1, due_date: due, scheduled_amount: amount };
+  });
+  if (total !== target) fail("The scheduled payments must equal the financed amount exactly.");
+  return {
+    schedule_mode: "manual", selling_price: sellingPrice, deposit,
+    financed_amount: target / 100, installment_count: count,
+    first_due_date: schedule[0].due_date, final_due_date: schedule.at(-1).due_date,
+    final_payment_amount: schedule.at(-1).scheduled_amount, schedule,
+    calculation_policy: { exact_dates_generated: false, strictly_increasing_dates: true, duplicate_due_dates_allowed: false, rounding: "none_manual_amounts_preserved", non_working_day_rule: "exact" }
+  };
+}
+
 function monthlyEquivalent(periodicAmount, frequency, intervalDays = null) {
   const amount = moneyValue(periodicAmount, 0) || 0;
   const normalized = normalizeFrequency(frequency);
@@ -345,6 +381,7 @@ module.exports = {
   NON_WORKING_RULES,
   applyNonWorkingRule,
   buildFinanceSchedule,
+  buildManualFinanceSchedule,
   dateValue,
   intervalDaysFor,
   monthlyEquivalent,
