@@ -1,7 +1,13 @@
 "use strict";
 // Reviewed additive migration. Run only after production backup verification.
 // Never changes existing installment balances, dates, receipts or documents.
-const {pool}=require("../config/db");
+const mysql=require("mysql2/promise");
+require("dotenv").config();
+const {getSslConfig}=require("../config/db");
+function config(){
+ const required=(a,b)=>{const v=process.env[a]||process.env[b];if(!v)throw Error("Missing required database variable "+a);return v;};
+ return {host:required("DB_HOST","MYSQLHOST"),port:Number(process.env.DB_PORT||process.env.MYSQLPORT||3306),user:required("DB_USER","MYSQLUSER"),password:required("DB_PASSWORD","MYSQLPASSWORD"),database:required("DB_NAME","MYSQLDATABASE"),ssl:getSslConfig(),connectTimeout:15000,timezone:"Z"};
+}
 const LOCK="chalin03:finance:gps-manual-schedule";
 const additions=[
  ["hire_customers","gps_address","VARCHAR(20) NULL"],
@@ -16,8 +22,12 @@ const enums=[
  ["equipment_sale_agreements","payment_frequency","NULL DEFAULT NULL"]
 ];
 async function migrate(){
- const connection=await pool.getConnection();let held=false;
+ if(process.env.NODE_ENV!=="production")throw Error("This approved migration is production-only.");
+ const connection=await mysql.createConnection(config());let held=false;
  try {
+  const [[identity]]=await connection.query("SELECT DATABASE() AS selected");
+  const expected=process.env.CHALIN03_EXPECTED_DATABASE||process.env.DB_NAME||process.env.MYSQLDATABASE;
+  if(!expected||identity.selected!==expected)throw Error("Production database identity mismatch.");
   const [[row]]=await connection.query("SELECT GET_LOCK(?,30) acquired",[LOCK]);
   if(Number(row?.acquired)!==1)throw Error("Finance migration lock unavailable");
   held=true;
@@ -41,7 +51,7 @@ async function migrate(){
   for(const [table,name] of [...additions,...enums])if(!await column(table,name))throw Error("Migration verification failed for "+table+"."+name);
   await connection.query("INSERT INTO schema_migrations (migration_name,description) VALUES (?,?) ON DUPLICATE KEY UPDATE description=VALUES(description)",["20261203_finance_gps_manual_schedule","Add optional digital address snapshots and explicitly approved manual schedule evidence; preserve all existing records."]);
   console.log("Finance GPS and manual schedule schema verified");
- }finally{if(held)await connection.query("SELECT RELEASE_LOCK(?)",[LOCK]).catch(()=>{});connection.release();}
+ }finally{if(held)await connection.query("SELECT RELEASE_LOCK(?)",[LOCK]).catch(()=>{});await connection.end();}
 }
-if(require.main===module)migrate().catch(error=>{console.error(error.message);process.exitCode=1;}).finally(()=>pool.end());
+if(require.main===module)migrate().catch(error=>{console.error(error.message);process.exitCode=1;});
 module.exports={migrate};
