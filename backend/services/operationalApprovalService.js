@@ -432,6 +432,15 @@ async function userCanAccessBranch(connection, user, branchId) {
   return rows.length > 0;
 }
 
+// Use only the authenticated, server-validated MFA session for master-price decisions.
+async function priceReviewSessionVerified(connection,req,approvalKind){
+  if(approvalKind!=="product_price_change"||!getUserId(req)||!req.user?.session_id||!["authenticator","passkey"].includes(req.user.login_method)||req.user.workspace_code!=="spare_parts")return false;
+  const [rows]=await connection.query(
+    "SELECT login_method FROM auth_sessions WHERE session_id=? AND user_id=? AND workspace_code='spare_parts' AND revoked_at IS NULL AND expires_at>UTC_TIMESTAMP() LIMIT 1",
+    [req.user.session_id,getUserId(req)]);
+  return rows.length===1&&rows[0].login_method===req.user.login_method;
+}
+
 async function verifyAdminReviewer(connection, req, password, branchId, approvalKind = "", authenticatorVerified = false) {
   const reviewerId = getUserId(req);
   const activeRole = getRole(req);
@@ -475,17 +484,18 @@ async function verifyAdminReviewer(connection, req, password, branchId, approval
     throw error;
   }
 
-  if(!authenticatorVerified&&process.env.STAFF_PASSWORDLESS_PILOT==="true"&&await legacyStaffLoginRetired(connection,reviewerId)){
+  const sessionVerified=await priceReviewSessionVerified(connection,req,approvalKind);
+  if(!sessionVerified&&!authenticatorVerified&&process.env.STAFF_PASSWORDLESS_PILOT==="true"&&await legacyStaffLoginRetired(connection,reviewerId)){
     throw Object.assign(new Error("Confirm with your current Authenticator code."),{statusCode:403,code:"AUTHENTICATOR_CODE_REQUIRED"});
   }
-  if (!authenticatorVerified && (!password || !(await bcrypt.compare(String(password), reviewer.password_hash)))) {
+  if (!sessionVerified && !authenticatorVerified && (!password || !(await bcrypt.compare(String(password), reviewer.password_hash)))) {
     const error = new Error("Your account password is incorrect.");
     error.statusCode = 401;
     error.code = "ADMIN_PASSWORD_INVALID";
     throw error;
   }
 
-  return reviewer;
+  return {...reviewer,review_verification:sessionVerified?"authenticated_session":authenticatorVerified?"authenticator":"password"};
 }
 
 async function lockOperationalRequest(connection, id) {
@@ -663,7 +673,7 @@ async function claimOperationalRequest({ req, requestId, password, reviewNote, a
       request: { ...request, execution_status: "executing" },
       details: `${request.request_code} approved by ${reviewer.username}${
         adminReturnSelfApproval ? " (administrator self-approved return/refund)" : ""
-      }; protected action execution started.`,
+      }; protected action execution started (verification: ${reviewer.review_verification}).`,
       userId: reviewer.id,
     });
 
@@ -906,6 +916,7 @@ module.exports = {
   normalizeRequestRow,
   parseJson,
   positiveInteger,
+  priceReviewSessionVerified,
   rejectOperationalRequest,
   stableStringify,
   userCanAccessBranch,
