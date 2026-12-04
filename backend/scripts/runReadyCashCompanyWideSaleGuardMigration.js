@@ -9,7 +9,9 @@ require("dotenv").config();
 const MIGRATION="20261119_ready_cash_company_wide_sale_guard";
 const LOCK="chalin03:ready-cash:company-wide-sale-guard-20261119";
 const MARKER="(fa.hire_location_id IS NULL OR fa.hire_location_id = NEW.hire_location_id)";
-const CORRECTED="(fa.hire_location_id IS NULL OR fa.hire_location_id = NEW.hire_location_id OR (NEW.hire_location_id IS NULL AND NEW.sale_type = 'cash' AND NEW.agreement_notes LIKE 'READY_CASH:%'))";
+const READY_CASH_CORRECTED="(fa.hire_location_id IS NULL OR fa.hire_location_id = NEW.hire_location_id OR (NEW.hire_location_id IS NULL AND NEW.sale_type = 'cash' AND NEW.agreement_notes LIKE 'READY_CASH:%'))";
+const CORRECTED="(fa.hire_location_id IS NULL OR fa.hire_location_id = NEW.hire_location_id OR (NEW.hire_location_id IS NULL AND NEW.sale_type = 'cash' AND NEW.agreement_notes LIKE 'READY_CASH:%') OR (NEW.hire_location_id IS NULL AND NEW.sale_type = 'installment' AND NEW.credit_application_id IS NOT NULL AND NEW.activation_source = 'approved_credit_application'))";
+const FINANCE_MIGRATION="20261204_company_wide_installment_sale_guard";
 const TRIGGERS=Object.freeze([
  {name:"trg_equipment_sale_agreement_hire_guard_before_insert",event:"INSERT",shadow:"trg_ready_cash_guard_migration_insert"},
  {name:"trg_equipment_sale_agreement_hire_guard_before_update",event:"UPDATE",shadow:"trg_ready_cash_guard_migration_update"}
@@ -23,6 +25,7 @@ function correctedBody(action){
   throw Error("Legacy asset-sale guard differs from the reviewed contract; no automatic replacement is safe.");
  }
  if(source.includes(CORRECTED))return source;
+ if(source.includes(READY_CASH_CORRECTED))return source.replace(READY_CASH_CORRECTED,CORRECTED);
  if(!source.includes(MARKER))throw Error("Unexpected location guard; no automatic replacement is safe.");
  return source.replace(MARKER,CORRECTED);
 }
@@ -113,6 +116,12 @@ async function main(){
       throw Error("Signed production backup confirmation and SHA-256 required before changing sale guards.");
     }
   }
+  // The location exemption is only safe alongside the independent approved-credit gate.
+  const [creditGuards]=await connection.query("SELECT TRIGGER_NAME,ACTION_STATEMENT FROM information_schema.TRIGGERS WHERE TRIGGER_SCHEMA=DATABASE() AND EVENT_OBJECT_TABLE='equipment_sale_agreements' AND TRIGGER_NAME IN ('trg_equipment_installment_credit_gate_before_insert','trg_equipment_installment_credit_gate_before_update')");
+  for(const suffix of ["insert","update"]){
+   const body=creditGuards.find(t=>t.TRIGGER_NAME==="trg_equipment_installment_credit_gate_before_"+suffix)?.ACTION_STATEMENT||"";
+   if(!/application\.application_status\s*=\s*'approved'/i.test(body)||!body.includes("NEW.credit_application_id")||!body.includes("NEW.asset_id")||!body.includes("NEW.customer_id")||!body.includes("NEW.quotation_id")||!body.includes("SIGNAL SQLSTATE"))throw Error("Approved installment credit gate must be verified before company-wide sale guard repair: "+suffix);
+  }
   const result=[];
   for(const definition of TRIGGERS)result.push({name:definition.name,action:await applyTrigger(connection,definition)});
   const actual=await readTriggers(connection);
@@ -125,7 +134,8 @@ async function main(){
    "ON DUPLICATE KEY UPDATE description=VALUES(description)",
    [MIGRATION,"Only explicit company-wide Ready Cash cash sales can pass the legacy physical-yard comparison; existing active-Hire and unavailable-asset guards unchanged."]
   );
-  console.log("Ready Cash company-wide physical-yard sale guards verified",JSON.stringify(result));
+  await connection.query("INSERT INTO schema_migrations (migration_name,description) VALUES (?,?) ON DUPLICATE KEY UPDATE description=VALUES(description)",[FINANCE_MIGRATION,"Allow approved company-wide installment agreements without physical-yard equality; preserve active Hire, sale availability and separate approved-credit safeguards."]);
+  console.log("Company-wide Ready Cash and approved installment physical-yard sale guards verified",JSON.stringify(result));
  }finally{
   if(held)await connection.query("SELECT RELEASE_LOCK(?)",[LOCK]).catch(()=>{});
   await connection.end();
@@ -134,4 +144,4 @@ async function main(){
 if(require.main===module){
  main().catch(error=>{console.error("Ready Cash approved physical-yard guard repair failed:",error.code||error.name||"ERROR",error.message||"No additional error message");process.exitCode=1;});
 }
-module.exports={correctedBody,TRIGGERS,CORRECTED,MARKER,applyTrigger};
+module.exports={correctedBody,TRIGGERS,CORRECTED,READY_CASH_CORRECTED,MARKER,applyTrigger};
