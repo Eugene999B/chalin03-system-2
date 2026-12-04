@@ -50,7 +50,8 @@ async function queuePriceRequest(req, connection, product, after, reason){
   return createOperationalRequest({
     req,connection,branchId,
     approvalKind:"product_price_change",entityType:"product",entityId:product.id,
-    requestArea:"product_price",periodLabel:"Master price approval — "+product.name,
+    // The legacy request_area enum groups stock operations; approval_kind remains authoritative.
+    requestArea:"stock",periodLabel:"Master price approval — "+product.name,
     requestedAction:"Change "+product.name+": "+changeSummary(before,after),
     reason:cleanReason,amount:Number(after.selling_price),
     payload:{product_id:Number(product.id),product_name:product.name,before,after,price_fields:changed},
@@ -86,7 +87,8 @@ async function sendRequest(req,res){
     });
   }catch(e){
     await connection.rollback().catch(()=>{});
-    return errorResponse(res,e.statusCode||500,e.code||"PRICE_REQUEST_FAILED",
+    if(!e.statusCode)console.error("Product price request failed",{code:e.code||"UNKNOWN",errno:e.errno||null});
+    return errorResponse(res,e.statusCode||500,e.statusCode?e.code:"PRICE_REQUEST_FAILED",
       e.statusCode?e.message:"Could not send price change for approval.");
   }finally{connection.release();}
 }
