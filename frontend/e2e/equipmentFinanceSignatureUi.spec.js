@@ -217,3 +217,30 @@ test("mobile customer details and edit use one scroll surface and save GPS witho
   expect(missingPhotoRequests).toEqual([]);
   await expectNoDocumentOverflow(page);
 });
+
+
+test("mobile agreement confirmation and manual rows fit the dialog",async ({page})=>{
+ await page.setViewportSize({width:375,height:667});
+ await prepareFinance(page);
+ await page.route("**/api/equipment-catalogue/sales/agreement-activations/**",async route=>{
+  const path=new URL(route.request().url()).pathname;
+  if(path.endsWith("/readiness"))return json(route,{status:"success",readiness:{ready:true}});
+  if(path.endsWith("/candidates"))return json(route,{status:"success",candidates:[{id:30,application_number:"ECAPP-TEST",customer_name:"Test customer",asset_code:"EX-001",asset_name:"Excavator",activation_ready:true,activation_blockers:[],activation_advisories:[],payment_frequency:"manual",financed_amount:1500000,quoted_total:1500000,approved_deposit:0,installment_count:2,proposed_first_due_date:"2027-01-01",final_due_date:"2027-02-01",approved_schedule:[{sequence_number:1,due_date:"2027-01-01",scheduled_amount:700000},{sequence_number:2,due_date:"2027-02-01",scheduled_amount:800000}]}]});
+  return json(route,{status:"error"},404);
+ });
+ await page.goto("/equipment-installment-finance/applications?stage=activation");
+ await page.getByRole("button",{name:"Review & Create"}).click();
+ const dialog=page.getByRole("dialog",{name:"Activate Finance agreement"});
+ const checkbox=dialog.getByRole("checkbox",{name:/Approved terms confirmed/});
+ await checkbox.scrollIntoViewIfNeeded();
+ const box=await checkbox.boundingBox();
+ expect(box.width).toBeLessThanOrEqual(26);
+ const textBox=await dialog.locator(".finance-simple__check>span").boundingBox();
+ expect(textBox.width).toBeGreaterThan(150);
+ expect(textBox.height).toBeLessThan(180);
+ await checkbox.check();
+ await expect(dialog.getByRole("button",{name:"Create Agreement"})).toBeEnabled();
+ const row=dialog.locator(".finance-simple__schedule-list>article").first();
+ expect(await row.evaluate(node=>node.scrollWidth-node.clientWidth)).toBeLessThanOrEqual(1);
+ await expectNoDocumentOverflow(page);
+});

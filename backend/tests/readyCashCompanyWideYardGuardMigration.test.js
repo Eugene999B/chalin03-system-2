@@ -3,7 +3,7 @@ const assert=require("node:assert/strict");
 const test=require("node:test");
 const fs=require("node:fs");
 const path=require("node:path");
-const {correctedBody,MARKER,CORRECTED,TRIGGERS,applyTrigger}=
+const {correctedBody,MARKER,CORRECTED,READY_CASH_CORRECTED,TRIGGERS,applyTrigger}=
   require("../scripts/runReadyCashCompanyWideSaleGuardMigration");
 
 const legacyBody=[
@@ -98,4 +98,12 @@ test("hotfix is pre-deploy DDL only, not request-time mutation",()=>{
  assert.match(route,/READY_CASH_PHYSICAL_YARD_GUARD/);
  assert.match(route,/trigger_reason: error\.code === "ER_SIGNAL_EXCEPTION"/);
  assert.doesNotMatch(server,/runReadyCashCompanyWideSaleGuardMigration/);
+});
+
+ test("company-wide approved installment repair upgrades the existing cash-only guard without changing other predicates",()=>{
+ const existing=legacyBody.replace(MARKER,READY_CASH_CORRECTED);
+ const patched=correctedBody(existing);
+ assert.ok(patched.includes("NEW.hire_location_id IS NULL AND NEW.sale_type = 'installment' AND NEW.credit_application_id IS NOT NULL AND NEW.activation_source = 'approved_credit_application'"));
+ assert.equal(patched.replace(CORRECTED,READY_CASH_CORRECTED),existing);
+ assert.equal(correctedBody(patched),patched);
 });
