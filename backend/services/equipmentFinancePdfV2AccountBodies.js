@@ -207,7 +207,7 @@ function renderLegalAgreement(doc, document) {
   sectionTitle(doc, document, "Official installment schedule");
   if (document.snapshot?.document_revision?.reference) {
     drawFactGrid(doc, document, [
-      ["Document status", "Corrected schedule - fresh signatures required"],
+      ["Document status", document.snapshot.document_revision.kind === "party_names" ? "Corrected party names - fresh signatures required" : "Corrected schedule - fresh signatures required"],
       ["Previous issued document", document.snapshot.document_revision.original_document_number],
     ], { columns: 2 });
   }
