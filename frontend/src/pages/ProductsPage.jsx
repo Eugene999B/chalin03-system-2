@@ -1151,7 +1151,7 @@ export default function ProductsPage() {
                 Editing product details does not change stock.
                 <strong> {canChangePriceDirectly
                   ? "Boss, Administrator and Auditor price changes are direct and audited."
-                  : "Changes to existing cost or selling prices require Boss, Administrator or Auditor approval."}</strong>
+                  : role === "manager" ? "Manager price changes take effect immediately and notify the Boss; other product details must be saved separately." : "Changes to existing cost or selling prices require Boss, Administrator or Auditor approval."}</strong>
                 Stock remains {form.quantity || 0}. Use Receive / Restock or Adjust / Correct for verified stock movement.
               </div>
             )}
@@ -1225,7 +1225,7 @@ export default function ProductsPage() {
                   placeholder="Explain the cost, margin or market reason; leave blank if prices are unchanged." />
                 <small>{canChangePriceDirectly
                   ? "Approved roles change prices directly; every change is audit-recorded."
-                  : "A proposed price edit creates a pending approval; the current prices remain live."}</small>
+                  : role === "manager" ? "Changes apply immediately; the Boss receives an alert." : "A proposed price edit creates a pending approval; the current prices remain live."}</small>
               </label>
             )}
 
@@ -1432,6 +1432,7 @@ export default function ProductsPage() {
                 canAddOrEdit={canAddOrEdit}
                 canDelete={canDelete}
                 canRequestPrice={!canChangePriceDirectly}
+                directManager={role === "manager"}
                 openPriceRequest={setPriceRequestProduct}
                 formatMoney={formatMoney}
                 getProductStockStatus={getProductStockStatus}
@@ -1448,9 +1449,9 @@ export default function ProductsPage() {
       </section>
 
       {priceRequestProduct && (
-        <ProductPriceRequestModal product={priceRequestProduct}
+        <ProductPriceRequestModal product={priceRequestProduct} directManager={role === "manager"}
           onClose={()=>setPriceRequestProduct(null)}
-          onSubmitted={data=>setMessage(data.message||"Price change sent for approval.")} />
+          onSubmitted={data=>{if(data.pending_approval===false&&data.new_prices){setProducts(current=>current.map(item=>Number(item.id)===Number(data.product_id)?{...item,...data.new_prices}:item));}setMessage(data.message||"Price change submitted.");}} />
       )}
 
       {canAddOrEdit && (
@@ -2114,6 +2115,7 @@ function ProductCard({
   canAddOrEdit,
   canDelete,
   canRequestPrice,
+  directManager,
   openPriceRequest,
   formatMoney,
   getProductStockStatus,
@@ -2179,7 +2181,7 @@ function ProductCard({
           {canRequestPrice && (
             <button type="button" style={styles.smallPrimaryButton}
               onClick={()=>openPriceRequest(product)}>
-              Request Price Change
+              {directManager?"Change Price":"Request Price Change"}
             </button>
           )}
           {canAddOrEdit && (
