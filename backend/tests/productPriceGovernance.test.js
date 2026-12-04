@@ -73,3 +73,33 @@ test("auditor review is restricted to price changes; all staff can track their r
  assert.match(service,/SELF_APPROVAL_FORBIDDEN/);
  assert.match(service,/bcrypt\.compare/);
 });
+
+
+test("spare parts price requests use a legacy-compatible area and retain the exact independent approval payload",async()=>{
+ const {queuePriceRequest}=require("../routes/productPriceApprovalRoutes");
+ const schema=read("database/schema.sql");
+ const areaDefinition=/request_area ENUM\(([\s\S]*?)\) NOT NULL/.exec(schema)[1];
+ const areas=[...areaDefinition.matchAll(/'([^']+)'/g)].map(m=>m[1]);
+ let inserted,updatedProduct=false;
+ const connection={query:async(sql,args)=>{
+   if(sql.includes("information_schema.COLUMNS"))return [[{ready:6}]];
+   if(sql.includes("SELECT id FROM audit_unlock_requests")||sql.includes("SELECT *")&&sql.includes("audit_unlock_requests"))return [[]];
+   if(sql.includes("INSERT INTO audit_unlock_requests")){
+     assert.ok(areas.includes(args[2]),"request area must exist in base schema");
+     inserted=args;
+     return [{insertId:901}];
+   }
+   if(sql.includes("UPDATE products"))updatedProduct=true;
+   return [{insertId:0,affectedRows:1}];
+ }};
+ const product={id:82,branch_id:1,name:"Tread Locker",cost_price:"22.00",selling_price:"50.00"};
+ const after=validatePriceChange({product,values:{cost_price:"22.00",selling_price:"25.00"}}).after;
+ const result=await queuePriceRequest({user:{id:17,branch_id:1,role:"manager",full_name:"Test Manager"}},connection,product,after,"HUGE SELLING PRICE MARGIN");
+ assert.equal(result.request.id,901);
+ assert.equal(inserted[2],"stock");
+ assert.equal(inserted[6],"product_price_change");
+ assert.equal(inserted[7],"product");
+ assert.equal(inserted[8],82);
+ assert.deepEqual(JSON.parse(inserted[10]).after,{cost_price:"22.00",selling_price:"25.00"});
+ assert.equal(updatedProduct,false);
+});
