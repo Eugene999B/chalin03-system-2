@@ -23,11 +23,13 @@ function nameForRole(snapshot, role, signedRecord = null) {
       ""
     );
   }
+  if (role === "buyer_witness") return text(signedRecord?.signer_name || snapshot?.document_party_names?.buyer_witness || "");
   if (role === "guarantor") {
     return text(
       agreement.kyc_guarantor_name ||
       agreement.guarantor_name ||
       signedRecord?.signer_name ||
+      snapshot?.document_party_names?.guarantor ||
       ""
     );
   }
@@ -37,9 +39,9 @@ function nameForRole(snapshot, role, signedRecord = null) {
 /** Preserve genuine signing evidence; do not attribute somebody else's
  * recorded signature to the prefilled seller or buyer printed name. */
 function signatureMatchesPrintedName(snapshot, role, signedRecord) {
-  if (!signedRecord?.signature_data_url || !["seller", "buyer"].includes(role)) return true;
+  if (!signedRecord?.signature_data_url || !["seller", "buyer", "buyer_witness", "guarantor"].includes(role)) return true;
   const recorded = text(signedRecord.signer_name).toLocaleLowerCase("en");
-  const shown = nameForRole(snapshot, role).toLocaleLowerCase("en");
+  const shown = nameForRole(snapshot, role, signedRecord).toLocaleLowerCase("en");
   return Boolean(recorded && shown && recorded === shown);
 }
 

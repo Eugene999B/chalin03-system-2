@@ -7,6 +7,7 @@ const MIGRATIONS=Object.freeze([
  "runReadyCashCompanyWideSaleGuardMigration.js",
  "migratePublicCommerceSchema.js",
  "runFinanceGpsManualScheduleMigration.js",
+ "applyCudjoeAgreementPartyCorrection20261204.js",
 ]);
 function run(){
  const migrations=[...MIGRATIONS];
