@@ -103,3 +103,47 @@ test("spare parts price requests use a legacy-compatible area and retain the exa
  assert.deepEqual(JSON.parse(inserted[10]).after,{cost_price:"22.00",selling_price:"25.00"});
  assert.equal(updatedProduct,false);
 });
+
+
+test("only a matching active MFA session can replace repeated verification for price decisions",async()=>{
+ const {priceReviewSessionVerified}=require("../services/operationalApprovalService");
+ const req={user:{id:17,session_id:"verified-session",login_method:"authenticator",workspace_code:"spare_parts"}};
+ let calls=0;
+ const db={query:async(sql,args)=>{calls++;assert.match(sql,/revoked_at IS NULL AND expires_at>UTC_TIMESTAMP/);assert.deepEqual(args,["verified-session",17]);return [[{login_method:"authenticator"}]];}};
+ assert.equal(await priceReviewSessionVerified(db,req,"product_price_change"),true);
+ assert.equal(await priceReviewSessionVerified(db,req,"sale_void"),false);
+ assert.equal(await priceReviewSessionVerified(db,{user:{...req.user,login_method:"username"}},"product_price_change"),false);
+ assert.equal(await priceReviewSessionVerified(db,{user:{...req.user,workspace_code:"equipment_finance"}},"product_price_change"),false);
+ assert.equal(calls,1);
+ assert.equal(await priceReviewSessionVerified({query:async()=>[[]]},req,"product_price_change"),false);
+ assert.equal(await priceReviewSessionVerified({query:async()=>[[{login_method:"passkey"}]]},req,"product_price_change"),false);
+});
+
+test("price execution runs server-side with exact stored payload and single-use token, without loopback",async()=>{
+ const {executeApprovedPrice}=require("../routes/productPriceApprovalRoutes");
+ const {hashPayload}=require("../services/operationalApprovalService");
+ const crypto=require("node:crypto");
+ const token="a".repeat(64);
+ const payload={product_id:82,before:{cost_price:"22.00",selling_price:"50.00"},after:{cost_price:"22.00",selling_price:"25.00"}};
+ const approval={id:88,branch_id:1,entity_id:82,requested_by:17,reviewed_by:1,status:"approved",execution_status:"executing",approval_kind:"product_price_change",approval_payload_json:JSON.stringify(payload),approval_payload_hash:hashPayload(payload),execution_token_hash:crypto.createHash("sha256").update(token).digest("hex")};
+ let writes=0,commits=0;
+ const connection={beginTransaction:async()=>{},commit:async()=>{commits++;},rollback:async()=>{},release:()=>{},query:async(sql,args)=>{
+   if(sql.includes("FROM audit_unlock_requests"))return [[approval]];
+   if(sql.includes("FROM products"))return [[{id:82,branch_id:1,name:"Tread Locker",...payload.before}]];
+   if(sql.startsWith("UPDATE products")){assert.deepEqual(args,["22.00","25.00",82,1]);writes++;}
+   if(sql.includes("SET execution_status='executed'"))approval.execution_status="executed";
+   return [{insertId:1,affectedRows:1}];
+ }};
+ const input={req:{user:{id:1},headers:{}},branchId:1,productId:82,approvalId:88,approvedBy:1,executionToken:token,dbPool:{getConnection:async()=>connection}};
+ await assert.rejects(executeApprovedPrice({...input,executionToken:"b".repeat(64)}),{code:"INVALID_PRICE_APPROVAL"});
+ assert.equal(writes,0);
+ const result=await executeApprovedPrice(input);
+ assert.deepEqual(result.new_prices,payload.after);
+ assert.equal(writes,1);
+ assert.equal(commits,1);
+ await assert.rejects(executeApprovedPrice(input),{code:"INVALID_PRICE_APPROVAL"});
+ assert.equal(writes,1);
+ const route=read("backend/routes/operationalApprovalRoutes.js");
+ assert.match(route,/if\(claimed.request.approval_kind==="product_price_change"\)[\s\S]*?await executeApprovedPrice/);
+ assert.ok(route.indexOf("await executeApprovedPrice")<route.indexOf("await fetch(url"));
+});
