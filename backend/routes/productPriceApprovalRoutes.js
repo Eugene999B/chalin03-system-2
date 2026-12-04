@@ -1,6 +1,7 @@
 "use strict";
 
 const express = require("express");
+const crypto = require("node:crypto");
 const {pool} = require("../config/db");
 const {writeAuditEvent} = require("../services/auditTrailService");
 const {operationalApprovalExecutionMiddleware} = require("../middleware/operationalApprovalExecutionMiddleware");
@@ -142,20 +143,34 @@ async function applyApprovedPrice(req,res){
     return errorResponse(res,403,"PRICE_APPROVAL_EXECUTION_REQUIRED",
       "Master prices can only be applied through a protected approved request.");
   }
-  const branchId=branchIdOf(req),productId=idValue(req.params.id),approvalId=idValue(req.approvalExecution.request_id);
-  if(!branchId||!productId||!approvalId)return errorResponse(res,400,"INVALID_APPROVAL_CONTEXT","Invalid price approval context.");
-  const connection=await pool.getConnection();
+  try{
+    return res.json(await executeApprovedPrice({req,branchId:branchIdOf(req),productId:req.params.id,approvalId:req.approvalExecution.request_id,approvedBy:req.approvalExecution.approved_by,executionToken:req.get("x-chalin-approval-execution")}));
+  }catch(e){
+    return errorResponse(res,e.statusCode||500,e.statusCode?e.code:"PRICE_EXECUTION_FAILED",e.statusCode?e.message:"Could not apply the approved price safely.");
+  }
+}
+
+// Both the legacy protected endpoint and the server-side approval use this transaction.
+async function executeApprovedPrice({req,branchId,productId,approvalId,approvedBy,executionToken,dbPool=pool}){
+  branchId=idValue(branchId);productId=idValue(productId);approvalId=idValue(approvalId);approvedBy=idValue(approvedBy);
+  if(!branchId||!productId||!approvalId||!approvedBy||!(/^[a-f0-9]{64}$/i.test(String(executionToken||"")))){
+    throw Object.assign(new Error("Invalid price approval context."),{statusCode:403,code:"INVALID_APPROVAL_CONTEXT"});
+  }
+  const tokenHash=crypto.createHash("sha256").update(executionToken).digest("hex");
+  const connection=await dbPool.getConnection();
   try{
     await connection.beginTransaction();
     const [requests]=await connection.query(
       "SELECT id,branch_id,entity_id,requested_by,reviewed_by,status,execution_status,"+
-      "approval_kind,approval_payload_json,approval_payload_hash FROM audit_unlock_requests "+
+      "approval_kind,approval_payload_json,approval_payload_hash,execution_token_hash FROM audit_unlock_requests "+
       "WHERE id=? LIMIT 1 FOR UPDATE",[approvalId]);
     const approval=requests[0];
     if(!approval||approval.approval_kind!=="product_price_change"||
       approval.status!=="approved"||approval.execution_status!=="executing"||
       Number(approval.branch_id)!==branchId||Number(approval.entity_id)!==productId||
-      Number(approval.reviewed_by)!==Number(req.approvalExecution.approved_by)||
+      Number(approval.reviewed_by)!==approvedBy||
+      !/^[a-f0-9]{64}$/i.test(String(approval.execution_token_hash||""))||
+      !crypto.timingSafeEqual(Buffer.from(tokenHash,"hex"),Buffer.from(approval.execution_token_hash,"hex"))||
       Number(approval.requested_by)===Number(approval.reviewed_by)){
       const e=new Error("The approval is invalid, already executed or belongs to a different product/store.");
       e.statusCode=409;e.code="INVALID_PRICE_APPROVAL";throw e;
@@ -188,11 +203,11 @@ async function applyApprovedPrice(req,res){
       [after.cost_price,after.selling_price,productId,branchId]
     );
     await writeAuditEvent({
-      req,connection,branchId,userId:req.approvalExecution.approved_by,
+      req,connection,branchId,userId:approvedBy,
       action:"APPROVED_PRODUCT_MASTER_PRICE_CHANGE",
       details:product.name+" — "+changeSummary(current,after)+
         "; requested by "+approval.requested_by+
-        ", approved by "+req.approvalExecution.approved_by,
+        ", approved by "+approvedBy,
       workspaceCode:"spare_parts",entityType:"product",entityId:String(productId),
       actionType:"product_price_approved",outcome:"success",severity:"high",
       metadata:{approval_id:approvalId,before:current,after,
@@ -205,12 +220,11 @@ async function applyApprovedPrice(req,res){
       [JSON.stringify({product_id:productId,old_prices:current,new_prices:after}),approvalId]
     );
     await connection.commit();
-    return res.json({status:"success",message:"Approved price change is now active. Historical receipts remain untouched.",
-      product_id:productId,old_prices:current,new_prices:after});
+    return {status:"success",message:"Approved price change is now active. Historical receipts remain untouched.",
+      product_id:productId,old_prices:current,new_prices:after};
   }catch(e){
     await connection.rollback().catch(()=>{});
-    return errorResponse(res,e.statusCode||500,e.code||"PRICE_EXECUTION_FAILED",
-      e.statusCode?e.message:"Could not apply the approved price safely.");
+    throw e;
   }finally{connection.release();}
 }
 
@@ -218,4 +232,4 @@ router.post("/:id/price-change-request",sendRequest);
 router.post("/:id/approved-price",operationalApprovalExecutionMiddleware,applyApprovedPrice);
 router.put("/:id",interceptUnapprovedPut);
 
-module.exports={router,queuePriceRequest,interceptUnapprovedPut,applyApprovedPrice};
+module.exports={router,queuePriceRequest,interceptUnapprovedPut,applyApprovedPrice,executeApprovedPrice};
