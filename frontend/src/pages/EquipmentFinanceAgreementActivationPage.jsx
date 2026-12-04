@@ -250,10 +250,10 @@ export default function EquipmentFinanceAgreementActivationPage() {
                     </details>
                   ) : null}
                   {blocked && !candidate.agreement_id ? (
-                    <details className="finance-lifecycle__warnings is-blocked" open>
-                      <summary>Agreement blocked — resolve these items</summary>
-                      <ul>{(candidate.activation_blockers || ["This agreement is not yet ready."]).map((reason, index) => <li key={`${candidate.id}-${index}`}>{reason}</li>)}</ul>
-                    </details>
+                    <section className="finance-lifecycle__warnings is-blocked" role="status">
+                      <strong>Agreement blocked — resolve these items</strong>
+                      <ul>{(candidate.activation_blockers?.length ? candidate.activation_blockers : ["Readiness could not be confirmed. Refresh the register and review the approved application."]).map((reason, index) => <li key={`${candidate.id}-${index}`}>{reason}</li>)}</ul>
+                    </section>
                   ) : null}
                   <div className="finance-simplified__compact-record-actions">
                     {candidate.correction_required && !candidate.agreement_id ? (
@@ -295,13 +295,16 @@ export default function EquipmentFinanceAgreementActivationPage() {
               <article><span>Deposit</span><strong>{money(selected.approved_deposit)}</strong></article>
               <article><span>Financed amount</span><strong>{money(selected.financed_amount)}</strong></article>
               <article><span>Payments</span><strong>{selected.installment_count} · {label(selected.payment_frequency)}</strong></article>
-              <article><span>Periodic payment</span><strong>{money(selected.periodic_amount)}</strong></article>
+              <article><span>{selected.payment_frequency === "manual" ? "Payment amounts" : "Periodic payment"}</span><strong>{selected.payment_frequency === "manual" ? "See exact schedule" : money(selected.periodic_amount)}</strong></article>
               <article><span>First due</span><strong>{dateValue(selected.proposed_first_due_date, "Incomplete approved terms")}</strong></article>
               <article><span>Final due</span><strong>{dateValue(selected.final_due_date, "Incomplete approved terms")}</strong></article>
               <article><span>KYC advisory</span><strong>{label(selected.kyc_status || "not recorded")}</strong></article>
               <article><span>Affordability advisory</span><strong>{label(selected.affordability_status || "not recorded")}</strong></article>
             </div>
 
+            {selected.payment_frequency === "manual" && selected.approved_schedule?.length > 0 && (
+              <section className="finance-simple__section"><h3>Approved manual payment schedule</h3><div className="finance-simple__schedule-list">{selected.approved_schedule.map(row => <article key={row.sequence_number}><span>Payment {row.sequence_number}</span><strong>{dateValue(row.due_date)}</strong><b>{money(row.scheduled_amount)}</b></article>)}</div></section>
+            )}
             {selected.activation_blockers?.length ? (
               <div className="finance-simple__notice is-error">{selected.activation_blockers.join(" ")}</div>
             ) : null}

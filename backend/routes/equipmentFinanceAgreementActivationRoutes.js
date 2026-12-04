@@ -568,6 +568,7 @@ function activationCandidate(application) {
     periodic_amount:
       schedule?.periodic_amount ||
       Number(application.proposed_periodic_amount || 0),
+    approved_schedule: schedule?.schedule || [],
     final_payment_amount: schedule?.final_payment_amount || null,
     final_due_date: schedule?.final_due_date || null,
     agreement_id: application.agreement_id || null,
@@ -625,6 +626,7 @@ router.get(
            quotation.status AS quotation_status,
            quotation.total_amount,
            quotation.proposed_first_due_date AS quotation_first_due_date,
+           quotation.manual_schedule_json AS quotation_manual_schedule_json,
            item.id AS quotation_item_id,
            item.asset_code_snapshot,
            item.asset_name_snapshot,

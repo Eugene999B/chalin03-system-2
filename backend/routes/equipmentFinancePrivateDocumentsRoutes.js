@@ -1,5 +1,6 @@
 const express = require("express");
 const rateLimit = require("express-rate-limit");
+const { pool } = require("../config/db");
 
 const { requirePermission } = require("../middleware/permissionMiddleware");
 const { isOriginalSystemAdministrator } = require("../security/systemAdminIdentity");
@@ -282,6 +283,39 @@ router.post(
       message: "Private document encrypted and stored with an audit record.",
       document,
     });
+  })
+);
+
+// A portrait is read from the selected customer's existing private case evidence.
+router.get(
+  "/customers/:customerId/portrait",
+  privateDocumentReadLimiter,
+  requirePermission("fleet.assets.view"),
+  asyncHandler(async (req, res) => {
+    assertRole(req, PRIVATE_DOCUMENT_VIEW_ROLES, "This staff account cannot view private customer portraits.");
+    const customerId = Number(req.params.customerId);
+    if (!Number.isSafeInteger(customerId) || customerId <= 0) {
+      throw new FinancePrivateDocumentError(400, "Choose a valid customer.");
+    }
+    res.setHeader("Cache-Control", "private, no-store, max-age=0");
+    const [rows] = await pool.query(
+      `SELECT document.id
+         FROM equipment_finance_private_documents document
+         INNER JOIN equipment_credit_applications application ON application.id = document.application_id
+        WHERE application.customer_id = ?
+          AND document.document_category = 'kyc_identity'
+          AND document.document_type = 'customer_passport_photo'
+          AND document.document_status = 'active'
+          AND document.mime_type IN ('image/jpeg','image/png','image/webp')
+        ORDER BY document.uploaded_at DESC, document.id DESC
+        LIMIT 1`, [customerId]
+    );
+    if (!rows.length) return res.status(204).end();
+    const content = await getDocumentContent({documentId: rows[0].id, actor: actor(req), req});
+    if (!["image/jpeg","image/png","image/webp"].includes(content.mimeType)) return res.status(204).end();
+    res.setHeader("Content-Type", content.mimeType);
+    res.setHeader("X-Content-Type-Options", "nosniff");
+    return res.send(content.buffer);
   })
 );
 

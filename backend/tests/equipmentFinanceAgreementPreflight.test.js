@@ -131,3 +131,24 @@ test("MySQL DATETIME objects flag genuinely earlier first due dates", () => {
   });
   assert.equal(result.activation_advisories.some((warning) => /predates the application/.test(warning)), true);
 });
+
+
+test("approved unequal manual installments remain ready despite optional affordability warning", () => {
+  const dates = Array.from({length: 3}, (_, index) => new Date(Date.now() + (14 + index * 30) * 86400000).toISOString().slice(0,10));
+  const rows = [100, 300, 400].map((scheduled_amount, index) => ({due_date: dates[index], scheduled_amount}));
+  const manual = {...baseCandidate, proposed_frequency: "manual", proposed_installment_count: 3, proposed_first_due_date: dates[0], quotation_first_due_date: dates[0], proposed_periodic_amount: 100, manual_schedule_json: JSON.stringify(rows), quotation_manual_schedule_json: JSON.stringify(rows), affordability_status: "not_assessed"};
+  const result = activationCandidate(manual);
+  assert.equal(result.activation_ready, true);
+  assert.deepEqual(result.activation_blockers, []);
+  assert.equal(result.activation_advisories.length, 1);
+  assert.deepEqual(result.approved_schedule.map(row => row.scheduled_amount), [100,300,400]);
+  const mismatch = activationCandidate({...manual, quotation_manual_schedule_json: JSON.stringify(rows.map((row,i)=>({...row, scheduled_amount: [200,200,400][i]})))});
+  assert.equal(mismatch.activation_ready,false);
+  assert.match(mismatch.activation_blockers.join(" "), /manual schedules do not match/);
+});
+
+test("candidate listing selects the same manual quotation evidence as agreement detail", () => {
+  const route=fs.readFileSync(path.join(__dirname,"../routes/equipmentFinanceAgreementActivationRoutes.js"),"utf8");
+  const candidateRoute=route.slice(route.indexOf('"/candidates"'),route.indexOf('"/:applicationId"'));
+  assert.match(candidateRoute,/quotation\.manual_schedule_json AS quotation_manual_schedule_json/);
+});

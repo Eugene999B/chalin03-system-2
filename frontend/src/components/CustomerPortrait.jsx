@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import axiosClient from "../api/axiosClient";
 import "../styles/customerProfilePortrait.css";
 
-const PHOTO_API = "/equipment-catalogue/sales/phase-one/customers";
+const PHOTO_API = "/equipment-catalogue/sales/private-documents/customers";
 const MAX_BYTES = 120 * 1024;
 const TARGET_WIDTH = 413;
 const TARGET_HEIGHT = 531;
@@ -62,10 +62,15 @@ export function CustomerPortrait({ customerId, src = "", name = "Customer", size
     setRemoteSource(src || "");
     if (!customerId || src) return undefined;
     let active = true;
-    axiosClient.get(`${PHOTO_API}/${customerId}/photo`).then((response) => {
-      if (active) setRemoteSource(response.data?.photo || "");
+    let objectUrl = "";
+    const controller = new AbortController();
+    axiosClient.get(`${PHOTO_API}/${customerId}/portrait`, { responseType: "blob", signal: controller.signal }).then((response) => {
+      if (!active || response.status === 204 || !response.data?.size) return;
+      if (!["image/jpeg","image/png","image/webp"].includes(response.data.type)) return;
+      objectUrl = URL.createObjectURL(response.data);
+      setRemoteSource(objectUrl);
     }).catch(() => { if (active) setRemoteSource(""); });
-    return () => { active = false; };
+    return () => { active = false; controller.abort(); if (objectUrl) URL.revokeObjectURL(objectUrl); };
   }, [customerId, src]);
   return <div className={`customer-portrait customer-portrait--${size} ${className}`.trim()} aria-label={`${name} photo`}>
     {remoteSource ? <img src={remoteSource} alt={`${name} profile`} /> : <span>{initials(name)}</span>}

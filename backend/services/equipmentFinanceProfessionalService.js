@@ -1161,7 +1161,7 @@ function renderAgreementWord(snapshot, documentNumberValue) {
       `${agreement.id_type || ""} ${agreement.id_number || ""}`
     )}</p><p><strong>Address:</strong> ${htmlEscape(
       agreement.residential_address || agreement.customer_address_snapshot || agreement.customer_address
-    )}</p><p><strong>Guarantor:</strong> ${htmlEscape(
+    )}</p><p><strong>GhanaPost GPS:</strong> ${htmlEscape(agreement.customer_gps_address_snapshot || "Not recorded")}</p><p><strong>Guarantor:</strong> ${htmlEscape(
       agreement.kyc_guarantor_name || agreement.guarantor_name || "Not recorded"
     )}</p><p><strong>Guarantor phone:</strong> ${htmlEscape(
       agreement.kyc_guarantor_phone || agreement.guarantor_phone || ""
