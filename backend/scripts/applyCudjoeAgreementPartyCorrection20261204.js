@@ -8,6 +8,7 @@ const TARGET={agreement:"ESA-20261204062744-5403",original:"EFA-20261204062949-6
 const sha=s=>crypto.createHash("sha256").update(s).digest("hex");
 function requireExact(condition,message){if(!condition)throw Error("Scoped party correction refused: "+message);}
 async function run(){
+ if(process.env.NODE_ENV!=="production"){console.log("Party correction skipped outside production.");return;}
  const db=await pool.getConnection();let locked=false;
  try{
   const [[lock]]=await db.query("SELECT GET_LOCK(?,20) AS acquired",["chalin03:cudjoe:party-names:20261204"]);
@@ -18,10 +19,10 @@ async function run(){
   const row=rows[0],raw=String(row.snapshot_json);
   requireExact(row.customer_name_snapshot.trim().toUpperCase()===TARGET.buyer&&row.asset_code===TARGET.asset,"buyer or machine mismatch");
   requireExact(row.snapshot_checksum===TARGET.checksum&&sha(raw)===TARGET.checksum,"original document integrity mismatch");
-  requireExact(Number(row.total_amount)===2300000&&Number(row.deposit_required)===800000&&Number(row.financed_amount)===1500000,"financial terms changed");
   const [existing]=await db.query("SELECT id,document_number,snapshot_json,snapshot_checksum FROM equipment_finance_issued_documents WHERE agreement_id=? AND JSON_UNQUOTE(JSON_EXTRACT(snapshot_json,'$.document_revision.reference'))=? AND archived_at IS NULL FOR UPDATE",[row.id,TARGET.reference]);
   requireExact(existing.length<=1,"multiple prior corrections");
   if(existing.length){const prior=JSON.parse(existing[0].snapshot_json);requireExact(sha(String(existing[0].snapshot_json))===existing[0].snapshot_checksum&&prior.document_party_names?.buyer_witness===TARGET.names.buyer_witness&&prior.document_party_names?.guarantor===TARGET.names.guarantor,"existing correction differs");await db.commit();console.log("PARTY_CORRECTION_VERIFIED "+existing[0].document_number);return;}
+  requireExact(Number(row.total_amount)===2300000&&Number(row.deposit_required)===800000&&Number(row.financed_amount)===1500000,"financial terms changed");
   const snapshot=JSON.parse(raw);
   requireExact(snapshot.reconciliation?.consistent&&snapshot.policy?.legal_review_status==="approved","original document not approved and reconciled");
   requireExact(!nameForRole(snapshot,"buyer_witness",snapshot.signatures?.find(s=>s.signer_role==="buyer_witness"))&&!nameForRole(snapshot,"guarantor",snapshot.signatures?.find(s=>s.signer_role==="guarantor")),"original names not blank");
