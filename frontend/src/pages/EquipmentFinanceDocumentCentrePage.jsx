@@ -343,7 +343,7 @@ export default function EquipmentFinanceDocumentCentrePage() {
     let response;
     for(let attempt=0;attempt<2;attempt++){
       try {
-        response=await axiosClient.get(`${COMPLETION_API}/${documentId}/download`,{params:{format},responseType:"blob",timeout:90000});
+        response=await axiosClient.get(`${COMPLETION_API}/${documentId}/download`,{params:{format},responseType: "blob", timeout: 90000});
         break;
       } catch(error) {
         if(attempt===1 || (error.response && ![502,503,504].includes(error.response.status)) || error.code==="ERR_CANCELED")throw error;
