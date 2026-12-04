@@ -101,3 +101,12 @@ test("every PDF finance signature renderer shares the same prefill rule", () => 
     assert.match(code, /signatureImageForRole\(/, file);
   }
 });
+
+test("corrected printed witness and guarantor names do not create signatures",()=>{
+ const source={...snapshot({guarantor_name:""}),document_party_names:{buyer_witness:"Example Witness",guarantor:"Example Guarantor"}};
+ assert.equal(nameForRole(source,"buyer_witness"),"Example Witness");
+ assert.equal(nameForRole(source,"guarantor"),"Example Guarantor");
+ assert.equal(signatureImageForRole(source,"buyer_witness"),null);
+ assert.equal(signatureImageForRole(source,"guarantor"),null);
+ assert.equal(signatureImageForRole({...source,agreement:{guarantor_name:"Example Guarantor"}},"guarantor",{signer_name:"Different Person",signature_data_url:"image"}),null);
+});

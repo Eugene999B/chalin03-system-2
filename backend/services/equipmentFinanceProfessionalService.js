@@ -782,7 +782,26 @@ async function loadAgreementSnapshot(agreementId, connection = pool) {
     ),
   ]);
   const settings = await getProfessionalSettings(connection, { includeSignature: true });
+  // Read the verified one-account printed-name correction, not fabricated signature records.
+  let partyNames = {};
+  if (agreement.agreement_number === "ESA-20261204062744-5403") {
+    const [corrections] = await connection.query(
+      `SELECT snapshot_json,snapshot_checksum FROM equipment_finance_issued_documents
+       WHERE agreement_id=? AND archived_at IS NULL AND document_type='installment_agreement'
+         AND JSON_UNQUOTE(JSON_EXTRACT(snapshot_json,'$.document_revision.reference'))='CUDJOE-PARTY-NAMES-20261204'
+       ORDER BY id ASC LIMIT 1`,[id]);
+    const corrected=corrections[0];
+    if(corrected) {
+      if(crypto.createHash("sha256").update(String(corrected.snapshot_json)).digest("hex")!==corrected.snapshot_checksum)throw new ProfessionalFinanceError(409,"Printed party correction failed integrity validation.");
+      partyNames=parseJson(corrected.snapshot_json)?.document_party_names || {};
+      if(!agreement.kyc_guarantor_name&&!agreement.guarantor_name) {
+        agreement.kyc_guarantor_name=partyNames.guarantor || null;
+        agreement.guarantor_name=partyNames.guarantor || null;
+      }
+    }
+  }
   return {
+    document_party_names: partyNames,
     generated_at: new Date().toISOString(),
     template_version: settings.terms_version,
     company: {
@@ -1047,6 +1066,8 @@ async function listIssuedDocuments({ agreementId = null, limit = 200 } = {}) {
     `SELECT document.id, document.document_number, document.agreement_id,
             document.document_type, document.document_format,
             document.template_version, document.snapshot_checksum,
+            JSON_UNQUOTE(JSON_EXTRACT(document.snapshot_json,\'$.document_revision.kind\')) AS revision_kind,
+            JSON_UNQUOTE(JSON_EXTRACT(document.snapshot_json,\'$.document_revision.original_document_number\')) AS original_document_number,
             document.issued_at, user.full_name AS issued_by_name,
             agreement.agreement_number, agreement.customer_name_snapshot,
             agreement.asset_name_snapshot
