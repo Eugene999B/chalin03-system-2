@@ -11,7 +11,7 @@ function priceDelta(before,after){
   return (change>0?"+":"")+change.toFixed(1)+"%";
 }
 
-export default function ProductPriceRequestModal({product,onClose,onSubmitted}){
+export default function ProductPriceRequestModal({product,onClose,onSubmitted,directManager=false}){
   const [cost,setCost]=useState("");
   const [selling,setSelling]=useState("");
   const [reason,setReason]=useState("");
@@ -35,7 +35,7 @@ export default function ProductPriceRequestModal({product,onClose,onSubmitted}){
     if(!Number.isFinite(Number(cost))||Number(cost)<0||!Number.isFinite(Number(selling))||Number(selling)<0)
       return setError("Enter valid, non-negative prices.");
     if(reason.trim().length<12)return setError("Explain the price change in at least 12 characters.");
-    if(!window.confirm("Submit the proposed prices for independent approval? The current prices will not change yet."))return;
+    if(!window.confirm(directManager?"Apply these prices now and notify the Boss?":"Submit the proposed prices for independent approval? The current prices will not change yet."))return;
     setBusy(true);
     try{
       const response=await axiosClient.post("/products/"+product.id+"/price-change-request",{
@@ -52,17 +52,17 @@ export default function ProductPriceRequestModal({product,onClose,onSubmitted}){
       <header className="ppr-header">
         <div>
           <span>CHALIN03 · CONTROLLED PRICING</span>
-          <h2 id="ppr-title">Request Price Change</h2>
+          <h2 id="ppr-title">{directManager?"Change Price":"Request Price Change"}</h2>
           <p>{product.name} · Store {product.branch_id}</p>
         </div>
         <button type="button" className="ppr-close" disabled={busy} onClick={onClose} aria-label="Close price change">×</button>
       </header>
       {success?<div className="ppr-success" role="status">
-        <strong>Request awaiting approval</strong><p>{success}</p>
-        <p>Boss, System Administrator or Auditor can review this in Approval Centre.</p>
+        <strong>{directManager?"Price updated":"Request awaiting approval"}</strong><p>{success}</p>
+        <p>{directManager?"The Boss alert is recorded. Check the SMS status above.":"Boss, System Administrator or Auditor can review this in Approval Centre."}</p>
         <button type="button" onClick={onClose}>Done</button>
       </div>:<form className="ppr-body" onSubmit={submit}>
-        <p className="ppr-explainer">Your request will be reviewed before the product price changes. Current stock, completed receipts and customer balances are not altered.</p>
+        <p className="ppr-explainer">{directManager?"Prices take effect immediately and the Boss is notified. Current stock, completed receipts and customer balances are not altered.":"Your request will be reviewed before the product price changes. Current stock, completed receipts and customer balances are not altered."}</p>
         <div className="ppr-prices">
           <label>Proposed cost price (GHS)
             <small>Current: {money(product.cost_price)}</small>
@@ -86,7 +86,7 @@ export default function ProductPriceRequestModal({product,onClose,onSubmitted}){
         <div className="ppr-footer">
           <button type="button" className="ppr-secondary" onClick={onClose} disabled={busy}>Cancel</button>
           <button type="submit" disabled={busy||!change||reason.trim().length<12}>
-            {busy?"Submitting...":"Send for Approval"}
+            {busy?"Saving...":directManager?"Save Price & Notify Boss":"Send for Approval"}
           </button>
         </div>
       </form>}
