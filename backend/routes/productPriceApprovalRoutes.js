@@ -4,6 +4,8 @@ const express = require("express");
 const crypto = require("node:crypto");
 const {pool} = require("../config/db");
 const {writeAuditEvent} = require("../services/auditTrailService");
+const {BOSS_NAME,hasVerifiedBossIdentity}=require("../services/saleDiscountAuthorizationService");
+const {sendOwnerSmsAlert}=require("../services/smsAlertService");
 const {operationalApprovalExecutionMiddleware} = require("../middleware/operationalApprovalExecutionMiddleware");
 const {createOperationalRequest,hashPayload} = require("../services/operationalApprovalService");
 const {
@@ -62,6 +64,40 @@ async function queuePriceRequest(req, connection, product, after, reason){
   });
 }
 
+// Explicit manager price changes only; no permission expansion for purchases,
+ // restocking, discounts, refunds or approval of another employee's request.
+async function applyManagerPrice({req,connection,product,after,reason}){
+  const branchId=branchIdOf(req), actorId=idValue(req.user?.id);
+  if(req.user?.role!=="manager"||!actorId||!branchId||Number(product.branch_id)!==branchId)throw Object.assign(new Error("Manager price change is restricted to your assigned store."),{statusCode:403,code:"MANAGER_PRICE_SCOPE"});
+  const before=priceSnapshot(product), cleanReason=reasonText(reason);
+  if(cleanReason.length<12)throw Object.assign(new Error("Explain the price change in at least 12 characters."),{statusCode:400,code:"PRICE_CHANGE_REASON_REQUIRED"});
+  const [bosses]=await connection.query("SELECT id,full_name,role,is_active FROM users WHERE LOWER(TRIM(full_name))=? AND is_active=1 LIMIT 2",[BOSS_NAME]);
+  const boss=bosses[0];
+  if(!hasVerifiedBossIdentity(boss,bosses))throw Object.assign(new Error("The Boss notification account could not be verified. Contact the administrator."),{statusCode:409,code:"PRICE_ALERT_OWNER_UNVERIFIED"});
+  const reference="manager-price-"+crypto.randomUUID();
+  const actor=String(req.user.full_name||req.user.username||"Manager").slice(0,100);
+  const store=String(req.user.branch_name||"Store "+branchId).slice(0,100);
+  const summary=changeSummary(before,after);
+  const message=actor+" changed "+product.name+" at "+store+": "+summary+". Reason: "+cleanReason;
+  await connection.query("UPDATE products SET cost_price=?,selling_price=? WHERE id=? AND branch_id=?",[after.cost_price,after.selling_price,product.id,branchId]);
+  await writeAuditEvent({req,connection,branchId,userId:actorId,action:"MANAGER_PRODUCT_MASTER_PRICE_CHANGE",details:message,workspaceCode:"spare_parts",entityType:"product",entityId:String(product.id),actionType:"product_price_direct",outcome:"success",severity:"high",metadata:{reference,before,after,reason:cleanReason,boss_user_id:boss.id}});
+  // The in-app alert and price change are committed together. No silent changes.
+  await connection.query("INSERT INTO notifications (notification_key,workspace_code,branch_id,target_user_id,category,notification_type,severity,title,message,action_path,source_type,source_reference,status,auto_generated,occurred_at,metadata_json,created_by) VALUES (?,'spare_parts',?,?,'approval','approval_request','high',?,?,'/products','product_price_change',?,'active',TRUE,NOW(),?,?)",[reference,branchId,boss.id,"Manager changed product price",message.slice(0,1200),reference,JSON.stringify({product_id:product.id,before,after,reason:cleanReason,manager_id:actorId}),actorId]);
+  return {reference,branchId,actorId,before,after,message};
+}
+async function notifyManagerPriceOwner(change,send=sendOwnerSmsAlert){
+  try{
+    const result=await send({branchId:change.branchId,message:"CHALIN03: "+change.message,smsType:"security_alert",sentBy:change.actorId,sourceReference:change.reference,ownerOnly:true});
+    return {in_app:"recorded",sms:result.status||"unknown"};
+  }catch{return {in_app:"recorded",sms:"unknown"};}
+}
+async function managerPriceResponse(req,res,connection,product,after,reason){
+  const change=await applyManagerPrice({req,connection,product,after,reason});
+  await connection.commit();
+  const notification=await notifyManagerPriceOwner(change);
+  return res.json({status:"success",pending_approval:false,product_id:product.id,old_prices:change.before,new_prices:change.after,notification,message:"Price updated immediately. Boss notification recorded; SMS status: "+notification.sms+". Other product details were not changed."});
+}
+
 async function sendRequest(req,res){
   const branchId=branchIdOf(req),productId=idValue(req.params.id);
   if(!branchId||!productId)return errorResponse(res,400,"STORE_OR_PRODUCT_REQUIRED","Choose a product in your signed-in store.");
@@ -78,6 +114,7 @@ async function sendRequest(req,res){
       await connection.rollback();
       return errorResponse(res,400,proposed.code,proposed.message);
     }
+    if(req.user?.role==="manager")return await managerPriceResponse(req,res,connection,product,proposed.after,req.body?.reason);
     const result=await queuePriceRequest(req,connection,product,proposed.after,req.body?.reason);
     await connection.commit();
     return res.status(result.duplicate?200:201).json({
@@ -120,6 +157,7 @@ async function interceptUnapprovedPut(req,res,next){
       await connection.commit();
       return next();
     }
+    if(req.user?.role==="manager")return await managerPriceResponse(req,res,connection,product,nextPrice,req.body?.price_change_reason);
     const created=await queuePriceRequest(req,connection,product,nextPrice,req.body?.price_change_reason);
     await connection.commit();
     return res.status(202).json({
@@ -188,8 +226,15 @@ async function executeApprovedPrice({req,branchId,productId,approvalId,approvedB
       e.statusCode=409;e.code="PRICE_PRODUCT_NO_LONGER_ACTIVE";throw e;
     }
     const current=priceSnapshot(product),before=payload.before,after=payload.after;
+    // A duplicate request for prices already in force must not rewrite the product.
+    if(current.cost_price===after?.cost_price&&current.selling_price===after?.selling_price){
+      const result={status:"success",message:"These exact prices are already active. No further price change was made.",product_id:productId,old_prices:current,new_prices:current,already_applied:true};
+      await writeAuditEvent({req,connection,branchId,userId:approvedBy,action:"PRODUCT_PRICE_APPROVAL_ALREADY_APPLIED",details:result.message,workspaceCode:"spare_parts",entityType:"product",entityId:String(productId),outcome:"success",severity:"notice",metadata:{approval_id:approvalId,already_applied:true,prices:current}});
+      await connection.query("UPDATE audit_unlock_requests SET execution_status='executed',executed_at=NOW(),execution_result_json=?,execution_error=NULL,execution_token_hash=NULL WHERE id=? AND execution_status='executing'",[JSON.stringify(result),approvalId]);
+      await connection.commit();return result;
+    }
     if(current.cost_price!==before?.cost_price||current.selling_price!==before?.selling_price){
-      const e=new Error("Prices changed since this request was submitted. Reject the outdated request and submit a new one.");
+      const e=new Error("Current prices are GHS "+current.cost_price+" cost and GHS "+current.selling_price+" selling. This request is outdated; reject it rather than overwrite newer prices.");
       e.statusCode=409;e.code="STALE_PRICE_APPROVAL";throw e;
     }
     if(normalizePrice(after?.cost_price)!==after?.cost_price||
@@ -232,4 +277,4 @@ router.post("/:id/price-change-request",sendRequest);
 router.post("/:id/approved-price",operationalApprovalExecutionMiddleware,applyApprovedPrice);
 router.put("/:id",interceptUnapprovedPut);
 
-module.exports={router,queuePriceRequest,interceptUnapprovedPut,applyApprovedPrice,executeApprovedPrice};
+module.exports={router,queuePriceRequest,interceptUnapprovedPut,applyApprovedPrice,executeApprovedPrice,applyManagerPrice,notifyManagerPriceOwner};
