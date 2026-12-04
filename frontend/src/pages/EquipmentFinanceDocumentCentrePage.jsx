@@ -340,7 +340,16 @@ export default function EquipmentFinanceDocumentCentrePage() {
   }
 
   async function downloadDocument(documentId, format, fallbackName) {
-    const response = await axiosClient.get(`${COMPLETION_API}/${documentId}/download`, { params: { format }, responseType: "blob" });
+    let response;
+    for(let attempt=0;attempt<2;attempt++){
+      try {
+        response=await axiosClient.get(`${COMPLETION_API}/${documentId}/download`,{params:{format},responseType:"blob",timeout:90000});
+        break;
+      } catch(error) {
+        if(attempt===1 || (error.response && ![502,503,504].includes(error.response.status)) || error.code==="ERR_CANCELED")throw error;
+      }
+    }
+    if(!response?.data?.size)throw new Error("The server returned an empty document. Download the issued document again.");
     const fileName = safeFileNameFromDisposition(response.headers?.["content-disposition"], fallbackName);
     const url = URL.createObjectURL(response.data);
     if (format === "print") {
@@ -359,7 +368,7 @@ export default function EquipmentFinanceDocumentCentrePage() {
     document.body.appendChild(anchor);
     anchor.click();
     anchor.remove();
-    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+    window.setTimeout(() => URL.revokeObjectURL(url), 120000);
   }
 
   async function issueDocument(documentType, format) {
@@ -386,9 +395,19 @@ export default function EquipmentFinanceDocumentCentrePage() {
       const issued = response.data?.document;
       setNotice(response.data?.message || "Professional Finance document issued.");
       if (issued?.id) {
-        await downloadDocument(issued.id, format, `${issued.document_number}.${format === "word" ? "doc" : "pdf"}`);
+        setDocuments(current=>[issued,...current.filter(item=>item.id!==issued.id)]);
+        try {
+          await downloadDocument(issued.id,format,`${issued.document_number}.${format==="word"?"doc":"pdf"}`);
+          setNotice(`${issued.document_number} issued and download started.`);
+        }catch(error){
+          setProblem("The document was issued successfully. Download the same document from Issued documents below instead of issuing another copy. "+errorMessage(error,"Download interrupted."));
+        }
       }
-      await loadAgreement(agreementId);
+      // Refresh only the register; a failed background refresh is not a failed issuance.
+      try {
+        const refreshed=await axiosClient.get(DOCUMENTS_API,{params:{agreement_id:agreementId,limit:500},timeout:60000});
+        setDocuments(refreshed.data?.documents||[]);
+      }catch { /* Preserve the locally recorded issued document and success message. */ }
     } catch (error) {
       const message = errorMessage(error, "Could not issue the selected Finance document.");
       setProblem(message);
@@ -601,8 +620,8 @@ export default function EquipmentFinanceDocumentCentrePage() {
                 return (
                   <article key={item.id}>
                     <div>
-                      <small>{definition?.short_title || label(item.document_type)}</small>
-                      <h3>{item.document_number}</h3>
+                      <small>{item.revision_kind==="party_names"?"Corrected agreement · fresh signatures required":definition?.short_title || label(item.document_type)}</small>
+                      <h3>{item.document_number}</h3>{item.revision_kind==="party_names"&&<p>Corrects {item.original_document_number} — original preserved.</p>}
                       <p>{item.customer_name_snapshot} · {item.asset_name_snapshot}</p>
                       <span>Issued {dateLabel(item.issued_at)} · Terms {item.template_version}</span>
                       <code>{String(item.snapshot_checksum || "").slice(0, 20)}…</code>
