@@ -1,6 +1,7 @@
 const express = require("express");
 
 const { pool } = require("../config/db");
+const {executeApprovedPrice}=require("./productPriceApprovalRoutes");
 const {canReviewOperationalKind,managerCanReviewRequest}=require("../services/operationalReviewerPolicy");
 const {verifyStaffProtectedAction}=require("../services/staffProtectedActionService");
 const {legacyStaffLoginRetired}=require("../services/staffRecoveryPolicy");
@@ -21,6 +22,7 @@ const {
   listActiveReturnReservations,
   money,
   positiveInteger,
+  priceReviewSessionVerified,
   rejectOperationalRequest,
 } = require("../services/operationalApprovalService");
 
@@ -638,10 +640,10 @@ async function executeApprovedRequest(req, res) {
   const reviewNote = cleanText(req.body?.review_note, 5000) ||
     "Approved after reviewing the protected request details.";
 
-  if (!requestId || (!password&&!req.body?.authenticator_code)) {
+  if (!requestId) {
     return res.status(400).json({
       status: "error",
-      message: "Confirm with your own account security credential to approve this request.",
+      message: "Select a valid approval request.",
     });
   }
 
@@ -658,6 +660,21 @@ async function executeApprovedRequest(req, res) {
     return sendError(res, error, "The request could not be approved.");
   }
 
+  // The price transaction already validates the stored approval, one-time token,
+  // signed payload, old prices and independent reviewer. Avoid a loopback HTTP
+  // call: it cannot use the staff browser's official-domain cookie transport.
+  if(claimed.request.approval_kind==="product_price_change"){
+    try {
+      const result=await executeApprovedPrice({req,branchId:claimed.request.branch_id,productId:claimed.request.entity_id,approvalId:requestId,approvedBy:claimed.reviewer.id,executionToken:claimed.executionToken});
+      await finishOperationalExecution({requestId,success:true,result});
+      return res.json({status:"success",message:result.message,request_id:requestId,action_result:result});
+    }catch(error){
+      const message=error.statusCode?error.message:"Could not apply the approved price safely.";
+      const finalized=await finishOperationalExecution({requestId,success:false,errorMessage:message}).catch(()=>null);
+      if(finalized?.execution_status==="executed")return res.json({status:"success",message:"Approved price change is now active.",request_id:requestId});
+      return res.status(error.statusCode||500).json({status:"error",code:"APPROVED_ACTION_FAILED",message:"Approval was recorded, but the action could not be executed: "+message,request_id:requestId});
+    }
+  }
   const route = actionRoute(claimed.request);
   if (!route) {
     await finishOperationalExecution({
@@ -780,6 +797,7 @@ router.get(
         count: requests.length,
         summary,
         requests,
+        price_review_session:await priceReviewSessionVerified(pool,req,"product_price_change"),
         review_auth_method:process.env.STAFF_PASSWORDLESS_PILOT==="true"&&await legacyStaffLoginRetired(pool,getUserId(req))?"authenticator":"password",
       });
     } catch (error) {
@@ -815,10 +833,10 @@ router.post(
     const requestId = positiveInteger(req.params.id);
     const password = String(req.body?.password || "");
     const reviewNote = cleanText(req.body?.review_note, 5000);
-    if (!requestId || (!password&&!req.body?.authenticator_code) || !reviewNote) {
+    if (!requestId || !reviewNote) {
       return res.status(400).json({
         status: "error",
-        message: "Your own account security credential and rejection reason are required.",
+        message: "Select a valid request and enter a rejection reason.",
       });
     }
 

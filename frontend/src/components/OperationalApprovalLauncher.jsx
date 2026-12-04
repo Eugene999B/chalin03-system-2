@@ -108,6 +108,7 @@ export default function OperationalApprovalLauncher() {
   const [reviewDecision, setReviewDecision] = useState("approve");
   const [reviewPassword, setReviewPassword] = useState("");
   const [reviewAuthMethod,setReviewAuthMethod]=useState(null);
+  const [priceReviewSession,setPriceReviewSession]=useState(false);
   const [reviewNote, setReviewNote] = useState("");
   const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -135,6 +136,7 @@ export default function OperationalApprovalLauncher() {
     if(request.approval_kind==="product_delete")return isAdmin&&Boolean(user?.is_original_system_administrator||Number(user?.id)===1&&user?.username==="admin");
     return isAdmin||(role==="manager"&&Number(request.requested_by)>0&&["return_refund","sale_edit","sale_void"].includes(request.approval_kind));
   };
+  const useSessionReview=reviewTarget?.approval_kind==="product_price_change"&&priceReviewSession;
   const useAuthenticator=reviewTarget?.approval_kind!=="product_delete"&&(reviewAuthMethod==="authenticator"||["authenticator","passkey"].includes(user?.login_method));
 
   const pendingCount = useMemo(
@@ -187,6 +189,7 @@ export default function OperationalApprovalLauncher() {
       setRequests(response.data.requests || []);
       setSummary(response.data.summary || {});
       setReviewAuthMethod(response.data.review_auth_method||null);
+      setPriceReviewSession(response.data.price_review_session === true);
       if (!silent) setError("");
     } catch (requestError) {
       if (!silent) {
@@ -468,7 +471,7 @@ export default function OperationalApprovalLauncher() {
 
   async function submitReview(event) {
     event.preventDefault();
-    if (!reviewTarget || !reviewPassword) {
+    if (!reviewTarget || (!useSessionReview && !reviewPassword)) {
       setError(useAuthenticator?"Enter your own current Authenticator code.":"Enter your own account password.");
       return;
     }
@@ -493,7 +496,7 @@ export default function OperationalApprovalLauncher() {
       const response = await axiosClient.post(
         `/audit-unlock-requests/operational/${reviewTarget.id}/${reviewDecision}`,
         {
-          ...(useAuthenticator?{authenticator_code:reviewPassword}:{password:reviewPassword}),
+          ...(useSessionReview?{}:useAuthenticator?{authenticator_code:reviewPassword}:{password:reviewPassword}),
           review_note: reviewNote.trim(),
         }
       );
@@ -883,13 +886,14 @@ export default function OperationalApprovalLauncher() {
               {reviewDecision === "approve" ? "Approval note" : "Rejection reason"}
               <textarea style={{ width: "100%", marginTop: 5, padding: 10, borderRadius: 11, border: "1px solid #cbd5e1" }} rows="4" value={reviewNote} onChange={(event) => setReviewNote(event.target.value)} required />
             </label>
-            <label style={{ display: "block", fontWeight: 850, marginTop: 12 }}>
+            {!useSessionReview && <><label style={{ display: "block", fontWeight: 850, marginTop: 12 }}>
               {useAuthenticator?"Your Authenticator code":"Your account password"}
               <input style={{ width: "100%", marginTop: 5, padding: 10, borderRadius: 11, border: "1px solid #cbd5e1" }} type={useAuthenticator?"text":"password"} inputMode={useAuthenticator?"numeric":undefined} maxLength={useAuthenticator?6:undefined} value={reviewPassword} onChange={(event) => setReviewPassword(useAuthenticator?event.target.value.replace(/\D/g,"").slice(0,6):event.target.value)} autoComplete={useAuthenticator?"one-time-code":"current-password"} required />
             </label>
             <p style={{ color: "#64748b", fontSize: 12 }}>
               Your own verification credential is used only for this decision and is never saved in the approval request.
-            </p>
+            </p></>}
+            {useSessionReview && <p style={{color:"#475569",fontSize:13}}>This decision uses your verified sign-in session and is recorded under your account.</p>}
             {error&&<div role="alert" className="approval-alert" style={{color:"#991b1b",background:"#fef2f2"}}>{error}</div>}
             <div className="approval-actions">
               <button type="submit" className={reviewDecision === "approve" ? "approval-primary" : "approval-danger"} disabled={saving}>
