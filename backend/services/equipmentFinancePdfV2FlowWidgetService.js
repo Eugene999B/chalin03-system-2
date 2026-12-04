@@ -256,7 +256,7 @@ function drawIdentityAnnex(doc, document, photo) {
     ["Customer / buyer", customerName(document)],
     ["Phone", agreement.kyc_customer_phone || agreement.customer_phone_snapshot],
     ["Official identification", `${clean(agreement.id_type, "ID")} — ${clean(agreement.id_number)}`],
-    ["Address", agreement.residential_address || agreement.customer_address_snapshot],
+    ["Address", [agreement.residential_address || agreement.customer_address_snapshot, agreement.customer_gps_address_snapshot ? "GPS: "+agreement.customer_gps_address_snapshot : ""].filter(Boolean).join("\n")],
     ["Agreement", agreement.agreement_number],
   ].forEach(([name, value], index) => {
     const factY = y + 18 + index * 49;

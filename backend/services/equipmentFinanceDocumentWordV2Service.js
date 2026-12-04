@@ -84,6 +84,7 @@ function body(document) {
 
   return `${summary}${facts([
     ["Customer", customerName(document)],
+    ["GhanaPost GPS", agreement.customer_gps_address_snapshot || "Not recorded"],
     ["Agreement", agreement.agreement_number],
     ["Equipment", machineName(document)],
     ["Classification", document.snapshot?.document_revision ? "Corrected schedule - new signatures required" : template.classification],

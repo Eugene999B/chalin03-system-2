@@ -144,8 +144,8 @@ function renderLegalAgreement(doc, document) {
     ["Financed amount", money(agreement.financed_amount)],
     ["Payment plan", `${agreement.installment_count || 0} ${label(agreement.payment_frequency)}`],
     [
-      "Periodic payment",
-      money(periodicPrincipalDue),
+      agreement.payment_frequency === "manual" ? "Payment amounts" : "Periodic payment",
+      agreement.payment_frequency === "manual" ? "See exact schedule" : money(periodicPrincipalDue),
     ],
   ];
   facts.forEach(([name, value], index) => {
@@ -188,6 +188,10 @@ function renderLegalAgreement(doc, document) {
     { width: 26, align: "center", lineBreak: false }
   );
   doc.y = partyY + 90;
+  drawFactGrid(doc, document, [
+    ["Buyer address", agreement.residential_address || agreement.customer_address_snapshot || agreement.customer_address],
+    ["GhanaPost GPS", agreement.customer_gps_address_snapshot || "Not recorded"],
+  ], { columns: 2 });
 
   drawStatusRibbon(doc, document, [
     ["KYC", label(agreement.kyc_status, "Complete")],
@@ -248,6 +252,7 @@ function renderExecutivePack(doc, document) {
   ]);
   drawFactGrid(doc, document, [
     ["Applicant", customerName(document)],
+    ["GhanaPost GPS", agreement.customer_gps_address_snapshot || "Not recorded"],
     ["Equipment", machineName(document)],
     ["Agreement", agreement.agreement_number],
     ["Installment structure", `${agreement.installment_count || 0} ${label(agreement.payment_frequency)}`],
