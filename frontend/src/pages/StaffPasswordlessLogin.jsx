@@ -102,23 +102,44 @@ export default function StaffPasswordlessLogin({ allowSignedInSetup = false, tur
     () => branches.find((item) => branchId(item) === Number(selectedBranchId)),
     [branches, selectedBranchId]
   );
+  const [branchReload, setBranchReload] = useState(0);
   useEffect(() => {
     if (!isSpareParts) { setBranchesLoading(false); setBranchesError(""); return; }
     let active = true;
+    const controller = new AbortController();
+    let retryTimer;
     setBranchesLoading(true);
-    axiosClient.get("/branches/public")
-      .then((response) => {
+    setBranchesError("");
+    async function load(attempt = 0) {
+      try {
+        const response = await axiosClient.get("/branches/public", {signal: controller.signal, timeout: 12000});
         if (!active) return;
         const entries = branchesFrom(response.data);
+        if (!entries.length) throw new Error("No active stores were returned.");
         setBranches(entries);
-        setSelectedBranchId((current) => entries.some((item) => branchId(item) === Number(current))
-          ? current : String(branchId(entries[0]) || ""));
+        setSelectedBranchId(current => entries.some(item => branchId(item) === Number(current)) ? current : String(branchId(entries[0]) || ""));
         setBranchesError("");
-      })
-      .catch((e) => { if (active) setBranchesError(e.response?.data?.message || "Could not load the stores. Please retry."); })
-      .finally(() => { if (active) setBranchesLoading(false); });
-    return () => { active = false; };
-  }, [isSpareParts]);
+        setBranchesLoading(false);
+      } catch (error) {
+        if (!active || controller.signal.aborted) return;
+        if (attempt < 2 && (!error.response || [502,503,504].includes(error.response.status))) {
+          retryTimer = setTimeout(() => load(attempt + 1), 1000 * (attempt + 1));
+          return;
+        }
+        setBranches([]);
+        setSelectedBranchId("");
+        setBranchesError(error.response?.data?.message || "Could not load the stores. Retry connection.");
+        setBranchesLoading(false);
+      }
+    }
+    load();
+    return () => { active = false; controller.abort(); clearTimeout(retryTimer); };
+  }, [isSpareParts, branchReload]);
+  useEffect(() => {
+    const reconnect = () => { if (isSpareParts && branchesError) setBranchReload(value => value + 1); };
+    window.addEventListener("online", reconnect);
+    return () => window.removeEventListener("online", reconnect);
+  }, [isSpareParts, branchesError]);
 
   function switchWorkspace(value) {
     if (step !== "identify" || !getBusinessWorkspace(value)) return;
@@ -324,7 +345,7 @@ export default function StaffPasswordlessLogin({ allowSignedInSetup = false, tur
                 </select>
               </label>
             )}
-            {branchesError && step === "identify" && <div className="gate4__alert gate4__alert--error">{branchesError}</div>}
+            {branchesError && step === "identify" && <div className="gate4__alert gate4__alert--error" role="alert">{branchesError} <button type="button" onClick={() => setBranchReload(value => value + 1)} disabled={branchesLoading || busy}>Retry connection</button></div>}
 
             <div className="gate4__divider"><span>{
               step === "identify" ? "Sign in" : step === "backup" ? "Keep your account safe" : "Identity verification"
