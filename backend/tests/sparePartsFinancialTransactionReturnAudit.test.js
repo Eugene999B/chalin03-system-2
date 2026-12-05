@@ -226,3 +226,13 @@ test("CSV cell output cannot execute spreadsheet formula injection",async()=>{
  });
  assert.match(res.body,/"'=SUM\(1,1\)"/);
 });
+
+
+test("audit export summary reconciles gross profit after refunds before deducting expenses",()=>{
+ const sales=buildSales([sale({subtotal:100,discount_amount:0,tax_amount:0,total:100,line_total:100,quantity:1,cost_price_at_sale:60,amount_paid:100,balance:0})]);
+ const returned=buildReturns([ret({quantity:1,sold_quantity:1,historical_sale_cost:60,historical_sale_gross:100,refund_amount:100})]);
+ const s=summaryOf(sales,returned,[],[],[{amount:10}]).summary;
+ assert.equal(s.original_gross_profit,40);
+ assert.equal(s.refund_adjusted_gross_profit,0);
+ assert.equal(s.period_profit_bridge_estimate,-10);
+});

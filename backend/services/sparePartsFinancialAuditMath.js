@@ -280,6 +280,7 @@ function summaryOf(sales,returned,allocations=[],debts=[],expenses=[]) {
     cash_refunded:refundByChannel.cash,momo_refunded:refundByChannel.momo,
     bank_refunded:refundByChannel.bank,other_refunded:refundByChannel.other,
     sales_receipt_value_less_period_refunds:money(saleInvoice-cashReturnTotal),
+    refund_adjusted_gross_profit:money(bookedProfit-cashReturnTotal+returnsCost),
     period_profit_bridge_estimate:money(bookedProfit-cashReturnTotal+returnsCost-expenseAmount),
     active_operating_expenses:expenseAmount,
     receipts_missing_original_payment_allocations:missingOriginalAllocation,

@@ -9,15 +9,15 @@ function amount(value) {
 }
 
 function calculateSparePartsProfitSummary({ profit = {}, expenses = {}, refunds = {} } = {}) {
-  const grossProfit = amount(profit.gross_profit);
+  const grossProfitBeforeReturns = amount(profit.gross_profit);
   const totalExpenses = amount(expenses.total_expenses);
   const totalRefunds = amount(refunds.total_refunds);
   const recoveredReturnCost = amount(refunds.recovered_return_cost);
-  const netProfit = Math.round(
-    (grossProfit - totalExpenses - totalRefunds + recoveredReturnCost) * 100
-  ) / 100;
+  const grossProfit = amount(grossProfitBeforeReturns - totalRefunds + recoveredReturnCost);
+  const netProfit = amount(grossProfit - totalExpenses);
 
   return {
+    gross_profit_before_returns: grossProfitBeforeReturns,
     gross_profit: grossProfit,
     total_expenses: totalExpenses,
     total_refunds: totalRefunds,

@@ -429,9 +429,24 @@ export default function ReportsPage() {
       note: "All returned items deducted; stock-only returns do not automatically create a refund or debt credit",
     },
     {
+      label: "Gross Profit Before Returns",
+      value: summary?.gross_profit_before_returns,
+      note: "Original sales margin before refund adjustments",
+    },
+    {
+      label: "Refunds",
+      value: summary?.total_refunds,
+      note: "Deducted from gross profit on the return date",
+    },
+    {
+      label: "Returned Stock Cost",
+      value: summary?.recovered_return_cost,
+      note: "Original cost recovered, added back once",
+    },
+    {
       label: "Gross Profit",
       value: summary?.gross_profit,
-      note: "Profit before expenses",
+      note: "After financial refunds and recovered stock cost; before expenses",
     },
     {
       label: "Expenses",
@@ -439,19 +454,9 @@ export default function ReportsPage() {
       note: "Store costs",
     },
     {
-      label: "Refunds",
-      value: summary?.total_refunds,
-      note: "Deducted from profit; date of return",
-    },
-    {
-      label: "Returned Stock Cost",
-      value: summary?.recovered_return_cost,
-      note: "Recovered merchandise cost added back",
-    },
-    {
       label: "Net Profit",
       value: summary?.net_profit,
-      note: "Gross profit − expenses − refunds + returned stock cost",
+      note: "Adjusted gross profit minus expenses",
     },
   ];
 
@@ -581,7 +586,7 @@ export default function ReportsPage() {
           <h2>Profit Pipeline</h2>
           <p style={{ ...styles.panelSubtitle, marginTop: 6 }}>
             Sales, expenses and refunds all follow the selected date range. No transactions
-            means zero profit; refunds or expenses on a closed day still count.
+            means zero profit; refunds or expenses on a closed day still count. Stock-only debt credits and any refunded tax require separate reconciliation.
           </p>
 
           <div style={styles.pipeline}>

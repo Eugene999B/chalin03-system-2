@@ -80,5 +80,6 @@ test("boss view cannot show inventory markup as sales profit or truncate revenue
   assert.match(reports, /total_refunds: totalRefunds/);
   const profitCalculator = read("services/sparePartsProfitSummaryService.js");
   assert.match(reports, /calculateSparePartsProfitSummary\(\{/);
-  assert.match(profitCalculator, /grossProfit - totalExpenses - totalRefunds \+ recoveredReturnCost/);
+  assert.match(profitCalculator, /grossProfitBeforeReturns - totalRefunds \+ recoveredReturnCost/);
+  assert.match(profitCalculator, /grossProfit - totalExpenses/);
 });
