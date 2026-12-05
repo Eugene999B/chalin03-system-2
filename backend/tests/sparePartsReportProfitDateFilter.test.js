@@ -11,7 +11,7 @@ const page = fs.readFileSync(path.join(__dirname, "../../frontend/src/pages/Repo
 
 test("Sunday or any no-transaction date has zero net profit when all components are zero", () => {
   assert.deepEqual(calculateSparePartsProfitSummary(), {
-    gross_profit: 0, total_expenses: 0, total_refunds: 0,
+    gross_profit_before_returns: 0, gross_profit: 0, total_expenses: 0, total_refunds: 0,
     recovered_return_cost: 0, net_profit: 0,
   });
   assert.equal(calculateSparePartsProfitSummary({
@@ -25,6 +25,7 @@ test("a refund actually processed on a day without sales can legitimately create
   const result = calculateSparePartsProfitSummary({
     refunds: { total_refunds: 180, recovered_return_cost: 75 },
   });
+  assert.equal(result.gross_profit, -105);
   assert.equal(result.net_profit, -105);
 });
 
@@ -34,6 +35,8 @@ test("profit reconciles in cents with gross profit, expenses, refunds and cost r
     expenses: { total_expenses: 20.12 },
     refunds: { total_refunds: 40.01, recovered_return_cost: 10.00 },
   });
+  assert.equal(result.gross_profit_before_returns, 160.15);
+  assert.equal(result.gross_profit, 130.14);
   assert.equal(result.net_profit, 110.02);
 });
 
@@ -61,4 +64,13 @@ test("Profit Pipeline displays its refund and stock recovery components", () => 
   assert.match(page, /label: "Returned Stock Cost"/);
   assert.match(page, /value: summary\?\.recovered_return_cost/);
   assert.match(page, /Sales, expenses and refunds all follow the selected date range/);
+});
+
+test("verified December Main Store refund example reconciles without double deduction",()=>{
+ const result=calculateSparePartsProfitSummary({profit:{gross_profit:27499},expenses:{total_expenses:1150},refunds:{total_refunds:4000,recovered_return_cost:2370}});
+ assert.equal(result.gross_profit_before_returns,27499);
+ assert.equal(result.gross_profit,25869);
+ assert.equal(result.net_profit,24719);
+ assert.equal(result.gross_profit-result.total_expenses,result.net_profit);
+ assert.equal(calculateSparePartsProfitSummary({profit:{gross_profit:8234},expenses:{total_expenses:650}}).gross_profit,8234);
 });
