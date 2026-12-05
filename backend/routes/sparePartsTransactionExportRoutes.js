@@ -313,7 +313,7 @@ router.get("/transaction-history",requireRole("admin","manager","auditor"),async
       {measure:"COST BASIS",value:"Returned stock cost is estimated using the original sale's quantity-weighted historical item cost."},
       {measure:"PAID BASIS",value:"sales.amount_paid is lifetime, not initial collection. Payment allocations are initial sale receipts."},
       {measure:"MISSING LEGACY ALLOCATIONS",value:"A paid-lifetime receipt may have zero original tender and later debt repayments. Reconstruct original tender as current lifetime paid minus all recorded debt repayments; only a positive unallocated original tender is an investigation gap. Channel is UNKNOWN unless an actual allocation row exists."},
-      {measure:"PROFIT BASIS",value:"Indicative period bridge: sold-item pretax margin minus actual refunds plus estimated recovered cost minus effective expenses. Refund tax allocation may require manual accounting adjustment."},
+      {measure:"PROFIT BASIS",value:"Indicative period bridge: sold-item pretax margin minus actual refunds plus estimated recovered cost minus effective expenses. Stock-only debt credits and refund tax allocation require separate accounting reconciliation."},
       {measure:"PERIOD CUT-OFF",value:"Returns from an older sale still appear when returned during the selected date window. Sales from previous periods are not rebooked."},
       {measure:"REPORT LIMITS",value:"Read-only source evidence; other corrections, liabilities, credit adjustments, external payment confirmation and tax returns need independent reconciliation."}
     ];
