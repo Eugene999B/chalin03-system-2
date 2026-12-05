@@ -439,6 +439,7 @@ router.get(
       // All four components now share the same requested date window.
       // Refund and returned-cost adjustments are exposed to make the total auditable.
       const {
+        gross_profit_before_returns: grossProfitBeforeReturns,
         gross_profit: grossProfit,
         total_expenses: totalExpenses,
         total_refunds: totalRefunds,
@@ -481,12 +482,13 @@ router.get(
             profitSummary.net_sales_before_tax || 0
           ),
           total_cost: Number(profitSummary.total_cost || 0),
+          gross_profit_before_returns: grossProfitBeforeReturns,
           gross_profit: grossProfit,
           total_expenses: totalExpenses,
           net_profit: netProfit,
           total_refunds: totalRefunds,
           recovered_return_cost: recoveredReturnCost,
-          profit_basis: "Completed sales excluding voids; less historical sold-item cost, active non-voided expenses and dated financial refunds, plus quantity-weighted historical returned cost. Indicative profit; refunded tax and other unrecorded costs need accounting reconciliation.",
+          profit_basis: "Gross profit after financial refunds: completed non-voided pretax sales less historical sold-item cost and dated financial refunds, plus quantity-weighted historical returned cost. Net profit deducts active expenses once. Indicative profit: stock-only debt credits, refunded tax and other costs require separate accounting reconciliation.",
 
           outstanding_debts: Number(debtSummary.outstanding_debts || 0),
           active_debt_count: Number(debtSummary.active_debt_count || 0),
