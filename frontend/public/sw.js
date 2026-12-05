@@ -73,25 +73,6 @@ function failedBuildAsset(request, status = 410) {
   });
 }
 
-function offlineShell() {
-  return new Response(
-    `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Chalin 03</title></head><body><main><h1>Chalin 03 is temporarily offline</h1><p>Please reconnect and refresh. Your business records have not been changed.</p></main></body></html>`,
-    {
-      status: 503,
-      headers: {
-        "Content-Type": "text/html; charset=UTF-8",
-        "Cache-Control": "no-store, max-age=0",
-        "X-Chalin03-Offline": "true",
-      },
-    }
-  );
-}
-
-async function cachedShell() {
-  const response = await caches.match(SHELL_KEY);
-  return response && isHtml(response) ? response : null;
-}
-
 async function fetchCurrentShell() {
   const url = new URL("/", self.location.origin);
   url.searchParams.set("__chalin03_sw_release", safeRelease);
@@ -183,7 +164,9 @@ async function networkNavigation(request) {
   try {
     return await fetchCurrentShell();
   } catch {
-    return (await cachedShell()) || offlineShell();
+    // Never impersonate a reachable site when navigation and recovery both fail.
+    // FetchEvent receives a network error, allowing the browser to show its own error page.
+    return Response.error();
   }
 }
 
