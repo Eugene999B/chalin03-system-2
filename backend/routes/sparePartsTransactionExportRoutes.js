@@ -364,6 +364,67 @@ router.get("/transaction-history",requireRole("admin","manager","auditor"),async
   }
 });
 
+// Price changes are historical evidence, not a reconstruction from today's prices.
+router.get("/price-changes",requireRole("admin","manager","auditor"),async(req,res)=>{
+  const branchId=selectedBranch(req);
+  const from=String(req.query.from||"").trim(),to=String(req.query.to||"").trim();
+  const format=String(req.query.format||"xlsx").toLowerCase();
+  if(!branchId||!from||!to||!isDate(from)||!isDate(to)||from>to)
+    return res.status(400).json({status:"error",message:"Select an authorised store and a valid start and end date."});
+  if(!["xlsx","pdf","doc","word","docx"].includes(format))
+    return res.status(400).json({status:"error",message:"Choose Excel, PDF or Word."});
+  try {
+    const [events]=await pool.query(
+      "SELECT a.id,a.created_at,a.entity_id,a.action,a.details,a.metadata_json,a.user_id,"+
+      "u.full_name AS actor_name,p.name AS current_product_name,p.category AS current_category "+
+      "FROM activity_log a LEFT JOIN users u ON u.id=a.user_id "+
+      "LEFT JOIN products p ON p.id=CAST(a.entity_id AS UNSIGNED) AND p.branch_id=a.branch_id "+
+      "WHERE a.branch_id=? AND a.entity_type='product' AND a.outcome='success' "+
+      "AND a.action IN ('DIRECT_PRODUCT_MASTER_PRICE_CHANGE','MANAGER_PRODUCT_MASTER_PRICE_CHANGE','APPROVED_PRODUCT_MASTER_PRICE_CHANGE') "+
+      "AND a.created_at>=? AND a.created_at<DATE_ADD(?,INTERVAL 1 DAY) "+
+      "ORDER BY a.created_at,a.id LIMIT 10001",[branchId,from,to]);
+    if(events.length>10000)return res.status(422).json({status:"error",message:"Too many price change records. Choose a shorter period."});
+    const parse=value=>{try{return typeof value==="string"?JSON.parse(value):value||{}}catch{return {}}};
+    const price=value=>value!==null&&value!==undefined&&String(value).trim()!==""&&Number.isFinite(Number(value))?Number(value):null;
+    const actorIds=[...new Set(events.map(e=>Number(parse(e.metadata_json).requested_by)).filter(n=>Number.isSafeInteger(n)&&n>0))];
+    const names=new Map();
+    if(actorIds.length){
+      const [users]=await pool.query("SELECT id,full_name FROM users WHERE id IN ("+actorIds.map(()=>"?").join(",")+")",actorIds);
+      users.forEach(u=>names.set(Number(u.id),u.full_name));
+    }
+    const rows=events.map(e=>{
+      const m=parse(e.metadata_json),oldCost=price(m.before?.cost_price),newCost=price(m.after?.cost_price),
+        oldSell=price(m.before?.selling_price),newSell=price(m.after?.selling_price);
+      return {date:new Date(e.created_at).toISOString().replace("T"," ").slice(0,19),
+        audit_id:e.id,product_id:e.entity_id,product:e.current_product_name||"Unavailable — see audit evidence",
+        action:e.action,old_cost:oldCost??"Unavailable",new_cost:newCost??"Unavailable",
+        old_sell:oldSell??"Unavailable",new_sell:newSell??"Unavailable",
+        delta_sell:oldSell===null||newSell===null?"Unavailable":money(newSell-oldSell),
+        actor:e.actor_name||("User #"+(e.user_id||"unknown")),
+        requested_by:m.requested_by?(names.get(Number(m.requested_by))||"User #"+m.requested_by):"Not applicable",
+        evidence:e.details||m.reason||"No details recorded",
+        completeness:[oldCost,newCost,oldSell,newSell].includes(null)?"Missing price evidence":"Recorded"};
+    });
+    const cols=[label("date","Date / UTC",1.5),label("product_id","Product ID"),label("product","Current Product Name",2),
+      label("old_cost","Old Cost (GHS)"),label("new_cost","New Cost (GHS)"),
+      label("old_sell","Old Sale Price (GHS)"),label("new_sell","New Sale Price (GHS)"),
+      label("delta_sell","Sale Price Change (GHS)"),label("actor","Changed / Approved By",2),
+      label("requested_by","Requested By",2),label("completeness","Evidence Status",1.5),label("audit_id","Audit ID")];
+    return await sendAuditExport(res,{format,title:"Spare Parts | Master Price Change Register",
+      description:"Recorded direct administrator, direct manager and executed approval changes. Names are current labels; source details preserve historical context. Purchase and restock cost movements are not included. Missing evidence is not inferred.",
+      branch:"Store "+branchId,period:from+" to "+to,fromDate:from,toDate:to,
+      generatedBy:req.user?.full_name||req.user?.username,
+      filename:"chalin03-price-changes-"+branchId+"-"+from+"-"+to,primarySectionName:"Price Changes",columns:cols,rows,
+      metrics:[["Recorded changes",rows.length],["Distinct product IDs",new Set(rows.map(r=>r.product_id)).size],
+        ["Incomplete price records",rows.filter(r=>r.completeness!=="Recorded").length]],
+      sections:[{name:"Audit Evidence",columns:[label("audit_id","Audit ID"),label("action","Action",2),label("evidence","Original audit details",4)],rows}]});
+  }catch(e){
+    console.error("Price change register export failed",e?.code||e?.name);
+    if(res.headersSent)return res.end();
+    return res.status(500).json({status:"error",message:"Could not prepare the recorded price changes."});
+  }
+});
+
 // Read-only management intelligence exports. All report variants share
 // the same factual store-scoped model and its original evidence sources.
 const REPORT_VARIANTS={
