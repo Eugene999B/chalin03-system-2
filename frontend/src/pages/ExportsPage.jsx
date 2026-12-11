@@ -88,6 +88,16 @@ const REPORTS = [
     dateFilter: true,
   },
   {
+    key: "price-changes",
+    title: "Product Price Change Register",
+    category: "Inventory",
+    icon: "🏷️",
+    endpoint: "/exports/price-changes",
+    description: "Select a start and end date to review recorded master cost and selling price changes, responsible staff, approvals and original audit evidence.",
+    dateFilter: true,
+    featured: true,
+  },
+  {
     key: "stock-transfers",
     title: "Stock Transfers",
     category: "Inventory",
@@ -360,6 +370,7 @@ export default function ExportsPage() {
 
   async function downloadReport(report, format) {
     if (!validateDates()) return;
+    if (report.key === "price-changes" && (!from || !to)) { setError("Select both dates for the price change register."); return; }
 
     const requestKey = `${report.key}-${format}`;
     setBusyKey(requestKey);
