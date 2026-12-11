@@ -52,10 +52,9 @@ async function invite(req,id){
  if(marker.value_text==="invited"&&Date.now()-new Date(marker.updated_at).getTime()<60000)throw Object.assign(Error("Wait at least 60 seconds before resending."),{statusCode:429});
  const phone=normalizeGhanaPhone(user.login_phone_normalized||user.phone),config=getSmsConfig();
  if(!phone||!config.enabled||config.provider==="mock")throw Object.assign(Error("Verified SMS service unavailable."),{statusCode:503});
- // Enabled for enrollment only; ordinary login is blocked until the OTP/TOTP
- // flow completes. A fresh version invalidates old invitations and challenges.
+ // Keep the account inactive until the verified OTP/TOTP transaction completes. A fresh version invalidates old invitations and challenges.
  user.token_version=Number(user.token_version||0)+1;
- await conn.query("UPDATE users SET is_active=1,token_version=? WHERE id=?",[user.token_version,id]);
+ await conn.query("UPDATE users SET is_active=0,token_version=? WHERE id=?",[user.token_version,id]);
  await conn.query("UPDATE staff_passwordless_challenges SET consumed_at=UTC_TIMESTAMP() WHERE user_id=? AND consumed_at IS NULL",[id]);
  await setState(conn,id,"invited",req.user.id);
  await writeAuditEvent({req,connection:conn,branchId:user.default_branch_id,userId:req.user.id,action:"PRIVILEGED_ACCOUNT_INVITED",entityType:"user",entityId:String(id),outcome:"success",severity:"high",details:"Activation invitation issued; requires registered phone OTP and Authenticator."});
@@ -73,6 +72,7 @@ async function completeIfPending(db,id){
  const [rows]=await db.query("SELECT id,role,primary_workspace_code FROM users WHERE id=?",[id]);
  if(rows[0]?.role!=="admin")throw Error("Privileged invitation identity changed");
  await grantDelegatedAuthority({connection:db,targetUser:rows[0],actorUserId:marker.updated_by,capabilities:Object.fromEntries(DELEGATED_CAPABILITIES.map(c=>[c.code,true])),reason:"Verified privileged administrator onboarding"});
+ await db.query("UPDATE users SET is_active=1 WHERE id=?",[id]);
  await setState(db,id,"enrolled",marker.updated_by);
 }
 module.exports={prepareConfiguredAdmin,state,invite,completeIfPending};
