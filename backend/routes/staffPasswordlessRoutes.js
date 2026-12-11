@@ -170,7 +170,25 @@ router.post("/start",action(async(req,res)=>{
  if(!(await belowLimit(user.id,"sms_enroll",s.MAX_SMS_PER_HOUR,60))){res.set("Retry-After","3600");return res.status(429).json({status:"error",code:"RATE_LIMITED",message:"Too many verification SMS requests. Retry after the hourly limit expires or contact the System Administrator."});}
  const [sentEarlier]=await pool.query("SELECT sms_sent_at FROM staff_passwordless_challenges WHERE user_id=? AND sms_sent_at IS NOT NULL"+RECOVERY_WINDOW_SQL+" ORDER BY created_at DESC LIMIT 1",[user.id]);
  if(sentEarlier.length&&Date.now()-new Date(sentEarlier[0].sms_sent_at).getTime()<s.SMS_COOLDOWN_SECONDS*1000){res.set("Retry-After","60");return res.status(429).json({status:"error",code:"RATE_LIMITED",message:"A verification SMS was recently requested. Allow at least one minute before requesting another."});}
- const code=s.newSmsCode(),challenge=await createChallenge({id:user.id,purpose:"sms_enroll",workspace,branch,smsCode:code});
+ const code=s.newSmsCode();
+ let challenge;
+ if(invitedPending){
+  const conn=await pool.getConnection();
+  try{
+   await conn.beginTransaction();
+   const [rows]=await conn.query("SELECT id,token_version,login_phone_normalized,phone,is_active,is_login_locked FROM users WHERE id=? FOR UPDATE",[user.id]);
+   const fresh=rows[0],marker=await privilegedInvite.state(user.id,conn,true);
+   if(!fresh||Number(fresh.is_active)||Number(fresh.is_login_locked)||marker?.value_text!=="invited"||
+     !verifyStaffInvitation(invitation,{id:fresh.id,phone:normalizeGhanaPhone(fresh.login_phone_normalized||fresh.phone),version:fresh.token_version})){
+     await conn.rollback();return deny(res,403);
+   }
+   // Serialize invitation resends against enrollment challenges.
+   challenge=s.newChallenge();
+   await conn.query("UPDATE staff_passwordless_challenges SET consumed_at=UTC_TIMESTAMP() WHERE user_id=? AND consumed_at IS NULL",[user.id]);
+   await conn.query("INSERT INTO staff_passwordless_challenges(token_digest,user_id,purpose,workspace_code,branch_id,sms_pin_digest,expires_at) VALUES(?,?,'sms_enroll',?,?,?,DATE_ADD(UTC_TIMESTAMP(),INTERVAL ? SECOND))",[digest(challenge),user.id,workspace,branch||null,s.smsDigest(challenge,code),s.SMS_TTL_SECONDS]);
+   await conn.commit();
+  }catch(e){await conn.rollback();throw e;}finally{conn.release();}
+ }else challenge=await createChallenge({id:user.id,purpose:"sms_enroll",workspace,branch,smsCode:code});
  const sent=await sendSmsAlertToPhone({branchId:branch||user.default_branch_id||1,phone,
   message:"CHALIN03 verification: "+code+". Expires in 5 minutes. Do not share this code.",
   logMessage:"CHALIN03 first-time staff verification code [REDACTED]",smsType:"security_alert",sourceReference:"staff-passwordless-enrollment"});
