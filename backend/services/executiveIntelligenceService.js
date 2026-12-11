@@ -91,6 +91,7 @@ async function loadSparePartsIntelligence(from, to) {
       `SELECT COALESCE(SUM(r.refund_amount),0) AS refunds_out,
               COALESCE(SUM(r.quantity*COALESCE(hist.historical_unit_cost,0)),0) AS recovered_cost_estimate
        FROM returns r
+       INNER JOIN sales s ON s.id=r.sale_id AND s.branch_id=r.branch_id AND COALESCE(s.is_voided,0)=0 AND s.sale_status='completed'
        LEFT JOIN (
          SELECT sale_id,product_id,
                 SUM(quantity*cost_price_at_sale)/NULLIF(SUM(quantity),0) AS historical_unit_cost
@@ -125,7 +126,7 @@ async function loadSparePartsIntelligence(from, to) {
   const voidedValueRate = salesInvoiceTotal > 0 ? (voidedValue / salesInvoiceTotal) * 100 : 0;
   const stockRetailAtRisk = number(products.low_stock_retail_value) + number(products.out_of_stock_count) * 0;
   const stockCostAtRisk = number(products.low_stock_cost_value);
-  const stockPressureCount = number(products.low_stock_count) + number(products.out_of_stock_count);
+  const stockPressureCount = number(products.low_stock_count); // zero-stock products already belong to the low-stock population.
   const signals = [];
 
   if (number(sales.voided_sales_count) > 0) {
