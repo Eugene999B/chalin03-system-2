@@ -205,9 +205,9 @@ export default function AdvancedAccountingIntelligencePage() {
       icon: "📈",
     },
     {
-      title: "Paid",
+      title: "Lifetime Paid on Selected Sales",
       value: formatMoney(summary.total_paid),
-      note: "Collected money",
+      note: "Current lifetime receipt total, not period collections",
       icon: "💰",
     },
     {
@@ -639,9 +639,9 @@ export default function AdvancedAccountingIntelligencePage() {
 
               <InfoRows
                 rows={[
-                  ["Gross Sales", formatMoney(pnl.gross_sales)],
+                  ["Sales before discount and tax", formatMoney(pnl.gross_sales)],
                   ["Discounts", formatMoney(pnl.discounts)],
-                  ["Net Sales", formatMoney(pnl.net_sales)],
+                  ["Indicative net sales after refunds", formatMoney(pnl.net_sales)],
                   ["Operating Expenses", formatMoney(pnl.operating_expenses)],
                   [
                     "Purchases Cost Signal",
@@ -652,7 +652,7 @@ export default function AdvancedAccountingIntelligencePage() {
                     formatMoney(pnl.estimated_net_before_stock_cost),
                   ],
                   [
-                    "Conservative Cash Position",
+                    "Recorded cash-flow estimate (not cash balance)",
                     formatMoney(pnl.conservative_cash_position),
                   ],
                 ]}
@@ -662,7 +662,7 @@ export default function AdvancedAccountingIntelligencePage() {
             <div style={styles.panel}>
               <SectionHeader
                 eyebrow="Management Ledger"
-                title="Ledger Balance"
+                title="Management Movement Summary"
                 note={ledger.note}
               />
 
