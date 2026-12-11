@@ -1,7 +1,7 @@
 "use strict";
 // Financial refunds, returned merchandise and original invoices are distinct.
 const money=n=>Math.round((Number(n)||0)*100)/100;
-const activeSale=s=>Number(s.is_voided||0)!==1&&!["cancelled","voided","canceled"].includes(String(s.sale_status||"").toLowerCase());
+const activeSale=s=>Number(s.is_voided||0)!==1&&String(s.sale_status||"").toLowerCase()==="completed";
 function summarizeReturnRows(rows,productFilter=null){
  const result={returned_quantity:0,returned_item_gross:0,estimated_return_value:0,recorded_refunds:0,stock_only_quantity:0,unvalued_return_count:0,matched_returned_quantity:0,matched_returned_gross:0};
  for(const r of rows){
@@ -33,7 +33,7 @@ async function loadReturnRows(db,branchId,{from="",to="",saleIds=null}={}){
  MAX(si.item_gross) AS item_gross,MAX(si.product_name) AS product_name
  FROM returns r JOIN sales s ON s.id=r.sale_id AND s.branch_id=r.branch_id
  LEFT JOIN (SELECT sale_id,product_id,SUM(quantity) AS sold_quantity,SUM(line_total) AS item_gross,MAX(product_name) AS product_name FROM sale_items GROUP BY sale_id,product_id) si ON si.sale_id=r.sale_id AND si.product_id=r.product_id
- WHERE r.branch_id=? AND COALESCE(s.is_voided,0)=0 AND LOWER(COALESCE(s.sale_status,'')) NOT IN ('cancelled','voided','canceled')
+ WHERE r.branch_id=? AND COALESCE(s.is_voided,0)=0 AND LOWER(COALESCE(s.sale_status,''))='completed'
  ${filters.length?"AND "+filters.join(" AND "):""} GROUP BY r.sale_id,r.product_id`,params);
  return rows;
 }
@@ -53,8 +53,8 @@ function dashboardNetFromDays(rows,now=new Date()){
  return {all:money(all),today:byDay[today]||0,month:sum(month),week:sum(week),by_day:Object.fromEntries(Object.entries(byDay).filter(([key])=>key>=week))};
 }
 async function loadDashboardNet(db,branchId){
- const [rows]=await db.query(`SELECT DATE_FORMAT(s.created_at,'%Y-%m-%d') AS day,SUM(s.total) AS gross,0 AS refunds FROM sales s WHERE s.branch_id=? AND COALESCE(s.is_voided,0)=0 AND LOWER(COALESCE(s.sale_status,'')) NOT IN ('cancelled','voided','canceled') GROUP BY DATE_FORMAT(s.created_at,'%Y-%m-%d')
- UNION ALL SELECT DATE_FORMAT(r.returned_at,'%Y-%m-%d'),0,SUM(r.refund_amount) FROM returns r JOIN sales s ON s.id=r.sale_id AND s.branch_id=r.branch_id WHERE r.branch_id=? AND r.return_type='refund' AND COALESCE(s.is_voided,0)=0 AND LOWER(COALESCE(s.sale_status,'')) NOT IN ('cancelled','voided','canceled') GROUP BY DATE_FORMAT(r.returned_at,'%Y-%m-%d')`,[branchId,branchId]);
+ const [rows]=await db.query(`SELECT DATE_FORMAT(s.created_at,'%Y-%m-%d') AS day,SUM(s.total) AS gross,0 AS refunds FROM sales s WHERE s.branch_id=? AND COALESCE(s.is_voided,0)=0 AND LOWER(COALESCE(s.sale_status,''))='completed' GROUP BY DATE_FORMAT(s.created_at,'%Y-%m-%d')
+ UNION ALL SELECT DATE_FORMAT(r.returned_at,'%Y-%m-%d'),0,SUM(r.refund_amount) FROM returns r JOIN sales s ON s.id=r.sale_id AND s.branch_id=r.branch_id WHERE r.branch_id=? AND r.return_type='refund' AND COALESCE(s.is_voided,0)=0 AND LOWER(COALESCE(s.sale_status,''))='completed' GROUP BY DATE_FORMAT(r.returned_at,'%Y-%m-%d')`,[branchId,branchId]);
  return dashboardNetFromDays(rows);
 }
 module.exports={summarizeReturnRows,receiptWithReturns,loadReturnRows,enrichReceipts,periodNet,dashboardNetFromDays,loadDashboardNet};
