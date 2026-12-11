@@ -176,6 +176,10 @@ function saleNotVoidedSql(columns, alias = "s") {
   const prefix = alias ? `${alias}.` : "";
   const conditions = [];
 
+  if (columns.includes("is_voided")) {
+    conditions.push(`COALESCE(${prefix}is_voided, 0) = 0`);
+  }
+
   if (columns.includes("is_void")) {
     conditions.push(`COALESCE(${prefix}is_void, 0) = 0`);
   }
@@ -185,7 +189,7 @@ function saleNotVoidedSql(columns, alias = "s") {
   }
 
   if (columns.includes("sale_status")) {
-    conditions.push(`LOWER(COALESCE(${prefix}sale_status, '')) NOT IN ('void', 'voided', 'cancelled', 'canceled')`);
+    conditions.push(`LOWER(COALESCE(${prefix}sale_status, '')) = 'completed'`);
   }
 
   if (columns.includes("status")) {
@@ -266,6 +270,7 @@ async function getSalesSummary(branchId, window) {
   const totalSql = totalColumn ? `COALESCE(SUM(s.\`${totalColumn}\`), 0)` : "0";
   const paidSql = paidColumn ? `COALESCE(SUM(s.\`${paidColumn}\`), 0)` : "0";
   const balanceSql = balanceColumn ? `COALESCE(SUM(s.\`${balanceColumn}\`), 0)` : "0";
+  const taxSql = columns.includes("tax_amount") ? "COALESCE(SUM(s.tax_amount),0)" : "0";
   const discountSql = discountColumn ? `COALESCE(SUM(s.\`${discountColumn}\`), 0)` : "0";
   const paymentExpr = paymentColumn ? `LOWER(COALESCE(s.\`${paymentColumn}\`, 'unknown'))` : "'unknown'";
 
@@ -276,6 +281,7 @@ async function getSalesSummary(branchId, window) {
        ${paidSql} AS total_paid,
        ${balanceSql} AS total_balance,
        ${discountSql} AS total_discount,
+       ${taxSql} AS total_tax,
        COALESCE(AVG(${totalColumn ? `s.\`${totalColumn}\`` : "0"}), 0) AS average_sale,
        COALESCE(SUM(CASE WHEN ${paymentExpr} = 'cash' THEN ${totalColumn ? `s.\`${totalColumn}\`` : "0"} ELSE 0 END), 0) AS cash_total,
        COALESCE(SUM(CASE WHEN ${paymentExpr} = 'momo' THEN ${totalColumn ? `s.\`${totalColumn}\`` : "0"} ELSE 0 END), 0) AS momo_total,
@@ -292,11 +298,17 @@ async function getSalesSummary(branchId, window) {
   const row = rows[0] || {};
   const totalSales = money(row.total_sales);
   const totalPaid = money(row.total_paid);
+  // Initial tender is independent of subsequent debt repayments. Use preserved
+  // allocation evidence, not the mutable receipt lifetime paid field.
+  const [tenderRows] = await pool.query(`SELECT COALESCE(SUM(a.amount),0) AS collected FROM sale_payment_allocations a JOIN sales s ON s.id=a.sale_id AND s.branch_id=a.branch_id WHERE 1=1 ${filters.sql} ${notVoided}`,filters.params);
+  const atSaleCollected=money(tenderRows[0]?.collected);
 
   return {
     transaction_count: Number(row.transaction_count || 0),
     total_sales: totalSales,
     total_paid: totalPaid,
+    at_sale_collected: atSaleCollected,
+    total_tax: money(row.total_tax),
     total_balance: money(row.total_balance),
     total_discount: money(row.total_discount),
     average_sale: money(row.average_sale),
@@ -314,6 +326,8 @@ function emptySalesSummary() {
     transaction_count: 0,
     total_sales: 0,
     total_paid: 0,
+    at_sale_collected: 0,
+    total_tax: 0,
     total_balance: 0,
     total_discount: 0,
     average_sale: 0,
@@ -357,19 +371,20 @@ async function getExpenseSummary(branchId, window) {
           params: [window.startDate, window.nextEndDate],
         };
   const filters = combineFilters(branchFilter, dateFilter);
+  const activeExpenseSql=(columns.includes("is_voided")?" AND COALESCE(e.is_voided,0)=0":"")+(columns.includes("is_reversal")?" AND COALESCE(e.is_reversal,0)=0":"");
   const categorySql = categoryColumn ? `COALESCE(e.\`${categoryColumn}\`, 'Uncategorized')` : "'Uncategorized'";
 
   const [summaryRows] = await pool.query(
     `SELECT COUNT(*) AS expense_count, COALESCE(SUM(e.\`${amountColumn}\`), 0) AS total_expenses
      FROM expenses e
-     WHERE 1=1 ${filters.sql}`,
+     WHERE 1=1 ${filters.sql} ${activeExpenseSql}`,
     filters.params
   );
 
   const [categoryRows] = await pool.query(
     `SELECT ${categorySql} AS category, COUNT(*) AS count, COALESCE(SUM(e.\`${amountColumn}\`), 0) AS total
      FROM expenses e
-     WHERE 1=1 ${filters.sql}
+     WHERE 1=1 ${filters.sql} ${activeExpenseSql}
      GROUP BY ${categorySql}
      ORDER BY total DESC
      LIMIT 10`,
@@ -686,7 +701,7 @@ async function getReturnSummary(branchId, window) {
   const filters = combineFilters(branchFilter, dateFilter);
 
   const quantitySql = quantityColumn ? `COALESCE(SUM(r.\`${quantityColumn}\`), 0)` : "0";
-  const amountSql = amountColumn ? `COALESCE(SUM(r.\`${amountColumn}\`), 0)` : "0";
+  const amountSql = columns.includes("return_type") && amountColumn === "refund_amount" ? "COALESCE(SUM(CASE WHEN r.return_type=\'refund\' THEN r.refund_amount ELSE 0 END),0)" : "0";
 
   const [summaryRows] = await pool.query(
     `SELECT
@@ -700,7 +715,7 @@ async function getReturnSummary(branchId, window) {
 
   const productSql = productNameColumn ? `r.\`${productNameColumn}\`` : "CONCAT('Return #', r.id)";
   const reasonSql = reasonColumn ? `r.\`${reasonColumn}\`` : "''";
-  const amountSelect = amountColumn ? `r.\`${amountColumn}\`` : "0";
+  const amountSelect = columns.includes("return_type") && amountColumn === "refund_amount" ? "CASE WHEN r.return_type=\'refund\' THEN r.refund_amount ELSE 0 END" : "0";
   const quantitySelect = quantityColumn ? `r.\`${quantityColumn}\`` : "0";
 
   const [recentRows] = await pool.query(
@@ -1522,16 +1537,14 @@ async function getBranchComparison(window) {
 }
 
 async function buildLedger({ sales, expenses, debts, purchases, returns, stockAdjustments, stockTransfers }) {
-  const cashBankMomo = money(sales.total_paid + debts.debt_payments);
-  const receivablesIncrease = money(sales.total_balance + debts.new_debt_amount);
+  const cashBankMomo = money(sales.at_sale_collected + debts.debt_payments);
+  const receivablesIncrease = money(debts.new_debt_amount);
   const receivablesDecrease = money(debts.debt_payments);
   const salesRevenue = money(sales.total_sales);
   const expensesTotal = money(expenses.total_expenses);
   const purchasesTotal = money(purchases.total_purchases);
   const returnsSignal = money(returns.total_return_amount || 0);
-  const stockAdjustmentDecreaseSignal = money(stockAdjustments.decrease_quantity || 0);
-  const transferOutQuantity = money(stockTransfers.total_dispatched_quantity || 0);
-  const transferInQuantity = money(stockTransfers.total_received_quantity || 0);
+  const stock_quantity_signals = {adjusted_out: asNumber(stockAdjustments.decrease_quantity), transfer_out:asNumber(stockTransfers.total_dispatched_quantity),transfer_in:asNumber(stockTransfers.total_received_quantity)};
 
   const ledgerRows = [
     {
@@ -1555,16 +1568,8 @@ async function buildLedger({ sales, expenses, debts, purchases, returns, stockAd
       account_name: "Inventory / Stock Asset",
       account_type: "Asset",
       debit: purchasesTotal,
-      credit: stockAdjustmentDecreaseSignal,
-      explanation: "Purchases increase stock value. Decrease adjustments signal damaged/lost/shrinkage stock until exact COGS rules are finalized.",
-    },
-    {
-      account_code: "1250",
-      account_name: "Stock Transfers In / Out",
-      account_type: "Inventory Control",
-      debit: transferInQuantity,
-      credit: transferOutQuantity,
-      explanation: "Stock transfers move quantity between stores. They should normally balance at all-store level but must be reviewed per branch.",
+      credit: 0,
+      explanation: "Purchases increase stock value. Unvalued quantity adjustments are shown separately, never as Ghana cedis.",
     },
     {
       account_code: "4000",
@@ -1590,14 +1595,6 @@ async function buildLedger({ sales, expenses, debts, purchases, returns, stockAd
       credit: 0,
       explanation: "Expenses recorded in the selected period.",
     },
-    {
-      account_code: "5100",
-      account_name: "Purchases / Stock Bought",
-      account_type: "Cost/Asset Movement",
-      debit: purchasesTotal,
-      credit: 0,
-      explanation: "Supplier purchases. Future accounting can split inventory and cost of goods sold.",
-    },
   ];
 
   const totalDebit = money(ledgerRows.reduce((sum, row) => sum + row.debit, 0));
@@ -1605,26 +1602,29 @@ async function buildLedger({ sales, expenses, debts, purchases, returns, stockAd
 
   return {
     rows: ledgerRows,
+    stock_quantity_signals,
     totals: {
       debit: totalDebit,
       credit: totalCredit,
       difference: money(totalDebit - totalCredit),
     },
     note:
-      "This is a management ledger, not a certified statutory ledger. It now includes stock adjustments, returns and stock transfer quantity signals. True statutory accounting should later add cost history, COGS rules and accountant-reviewed journal rules.",
+      "This is a management movement summary, not a balanced statutory ledger. Stock quantities are separate from money. Initial collections use recorded payment allocations; missing legacy allocations are not guessed. Purchase payments, taxes, refunds and inventory valuation need accountant-reviewed journal reconciliation.",
   };
 }
 
-function buildProfitAndLoss({ sales, expenses, purchases, returns }) {
-  const grossSales = money(sales.total_sales);
+function buildProfitAndLoss({ sales, expenses, purchases, returns, debts }) {
   const discounts = money(sales.total_discount);
+  const grossSales = money(sales.total_sales - (sales.total_tax || 0) + discounts);
   const returnsAndRefunds = money(returns.total_return_amount || 0);
-  const netSales = money(grossSales - discounts - returnsAndRefunds);
+  // Receipt total already includes discounts. Remove tax once; refund cash
+  // may include tax, so this is explicitly a conservative estimate.
+  const netSales = money(sales.total_sales - (sales.total_tax || 0) - returnsAndRefunds);
   const operatingExpenses = money(expenses.total_expenses);
   const purchasesAsCostSignal = money(purchases.total_purchases);
   const estimatedNetBeforeStockCost = money(netSales - operatingExpenses);
   const conservativeCashPosition = money(
-    sales.total_paid - returnsAndRefunds - operatingExpenses - purchases.amount_paid
+    sales.at_sale_collected + debts.debt_payments - returnsAndRefunds - operatingExpenses - purchases.amount_paid
   );
 
   return {
@@ -1637,7 +1637,7 @@ function buildProfitAndLoss({ sales, expenses, purchases, returns }) {
     estimated_net_before_stock_cost: estimatedNetBeforeStockCost,
     conservative_cash_position: conservativeCashPosition,
     warning:
-      "True profit requires reliable cost of goods sold. This report gives a strong management estimate and highlights what data must improve next.",
+      "Pre-stock-cost estimate only: discounts are deducted once and sales tax excluded. Refund cash may include tax; legacy missing payment allocations, funding source, supplier payment timing and COGS require separate reconciliation. Not a cash balance or true profit.",
   };
 }
 
@@ -1674,7 +1674,7 @@ async function buildAuditFlags({
       "warning",
       "Collections",
       "Low sales collection rate",
-      `Only ${sales.collection_rate}% of sales value was paid in the selected period.`,
+      `Currently ${sales.collection_rate}% of selected-period receipt value is recorded as paid over its lifetime.`,
       "Review credit and mixed sales, then follow up unpaid balances.",
       8
     );
@@ -2119,7 +2119,7 @@ async function buildAccountingIntelligence(req) {
     stockTransfers,
   });
 
-  const profitAndLoss = buildProfitAndLoss({ sales, expenses, purchases, returns });
+  const profitAndLoss = buildProfitAndLoss({ sales, expenses, purchases, returns, debts });
 
   const audit = await buildAuditFlags({
     branchId,
@@ -2215,4 +2215,6 @@ async function buildAccountingIntelligence(req) {
 
 module.exports = {
   buildAccountingIntelligence,
+  buildProfitAndLoss,
+  buildLedger,
 };
