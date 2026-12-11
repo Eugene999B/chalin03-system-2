@@ -518,11 +518,11 @@ async function sendAuditExport(res, config) {
     setHeaders(res, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", filename + ".xlsx");
     return res.status(200).send(Buffer.from(buffer));
   }
-  if(["word","docx","doc"].includes(mode) && (charts.length||dashboardCards.length)){
+  if(mode==="docx" || (["word","doc"].includes(mode) && (charts.length||dashboardCards.length))){
     // New intelligence series uses native OOXML, not an HTML .doc alias.
     const result=await buildManagementDocx({
       title,description,period,branch,generated:date,generatedBy,
-      columns,rows,charts,dashboardCards,sections
+      columns,rows,charts,dashboardCards,sections:mode==="docx"&&!(charts.length||dashboardCards.length)?[{name:"Report summary",columns:[{key:"measure",label:"Measure"},{key:"value",label:"Value"}],rows:metrics.map(([measure,value])=>({measure,value}))},...sections]:sections
     });
     setHeaders(res,"application/vnd.openxmlformats-officedocument.wordprocessingml.document",
       filename+".docx");
