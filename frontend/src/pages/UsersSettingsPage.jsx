@@ -644,6 +644,11 @@ export default function UsersSettingsPage() {
     }
   }
 
+  async function sendPrivilegedInvitation(userId) {
+    setMessage("");setError("");
+    try {const r=await axiosClient.post("/users/"+userId+"/setup-invitation");setMessage(r.data.message);loadUsers();}
+    catch(e){setError(e.response?.data?.message||"Could not send setup invitation.");}
+  }
   async function toggleUserStatus(userId) {
     if(staffStatusBusy!==null)return;
     const target=users.find(u=>Number(u.id)===Number(userId));
@@ -2237,6 +2242,7 @@ This disables login, revokes all active sessions and assigned access, and preser
  {canChangeRole&&<div className="staff-role-editor"><label htmlFor={`role-for-user-${user.id}`}>Change Role</label><select id={`role-for-user-${user.id}`} value={nextRole} disabled={isRoleSaving} onChange={event=>setRoleDraftByUser(previous=>({...previous,[user.id]:event.target.value}))}>{Object.entries(roleCards).filter(([role])=>role!=="admin"||isOriginalSystemAdministrator(currentUser)||String(user.role).toLowerCase()==="admin").map(([role,card])=><option key={role} value={role}>{card.title}</option>)}</select><button type="button" className="staff-button secondary" disabled={!roleChanged||isRoleSaving} onClick={()=>changeUserRole(user)}>{isRoleSaving?"Updating…":"Save Role"}</button></div>}
  <div className="staff-management-actions">{canRecover&&<><button type="button" className="staff-button secondary" onClick={()=>openSecurityRecovery(user,"unlock")}>Unlock account</button><button type="button" className="staff-button secondary" onClick={()=>openSecurityRecovery(user,"reenroll")}>Reset Authenticator</button></>}
  {canCurrentUserResetAccounts()&&!protectedAdmin&&passwordlessMode===false&&<button type="button" className="staff-button secondary" onClick={()=>openResetPassword(user)}>Legacy password reset</button>}
+ {isOriginalSystemAdministrator(currentUser)&&!protectedAdmin&&user.role==="admin"&&user.authenticator_active===false&&<button type="button" className="staff-button primary" onClick={()=>sendPrivilegedInvitation(user.id)}>{user.is_active?"Resend setup link":"Activate & send setup link"}</button>}
  {!protectedAdmin&&<button type="button" className="staff-button secondary" disabled={staffStatusBusy!==null} onClick={()=>toggleUserStatus(user.id)}>{staffStatusBusy===user.id?"Updating…":user.is_active?"Temporarily disable":"Activate account"}</button>}
  {canSecurelyOffboardUser(user)&&<button type="button" className="staff-button danger" disabled={Number(offboardingUserId)===Number(user.id)} onClick={()=>secureOffboardUser(user)}>{Number(offboardingUserId)===Number(user.id)?"Offboarding…":"Secure Offboard"}</button>}</div>
  {protectedAdmin&&<small className="users-protected-note">Protected original administrator. Use personal security settings to replace your Authenticator.</small>}
