@@ -43,7 +43,7 @@ test("executive SMS provides action, collections, debt, expenses and stock risk"
   );
   assert.match(message.sms, /SPARE PARTS WEEKLY/);
   assert.match(message.sms, /Sales GHS/);
-  assert.match(message.sms, /collected GHS/);
+  assert.match(message.sms, /lifetime paid on period sales GHS/);
   assert.match(message.sms, /expenses GHS/);
   assert.match(message.sms, /open debt GHS/);
   assert.match(message.sms, /low stock 3/);
