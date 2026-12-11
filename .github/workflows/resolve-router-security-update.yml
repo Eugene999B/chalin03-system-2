@@ -1,0 +1,21 @@
+name: Resolve React Router security update
+on:
+  push:
+    branches: [agent/dec11-account-reporting-controls]
+    paths: [.github/workflows/resolve-router-security-update.yml]
+permissions:
+  contents: read
+jobs:
+  resolve:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - working-directory: frontend
+        run: |
+          npm install --package-lock-only --ignore-scripts --save-exact react-router@8.5.4
+          node -e 'const p=require("./package-lock.json"); console.log("ROUTER_LOCK="+JSON.stringify(p.packages["node_modules/react-router"])); console.log("ROUTER_DEPS="+JSON.stringify(p.packages[""].dependencies)); console.log("ROUTER_COOKIE="+JSON.stringify(p.packages["node_modules/cookie-es"]));'
+          git diff --stat
+          git diff -- package-lock.json
