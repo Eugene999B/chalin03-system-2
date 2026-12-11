@@ -621,6 +621,7 @@ async function getPurchaseSummary(branchId, window) {
       purchase_count: 0,
       total_purchases: 0,
       amount_paid: 0,
+      payments_in_period: 0,
       balance: 0,
     };
   }
@@ -636,6 +637,7 @@ async function getPurchaseSummary(branchId, window) {
       purchase_count: 0,
       total_purchases: 0,
       amount_paid: 0,
+      payments_in_period: 0,
       balance: 0,
     };
   }
@@ -661,7 +663,10 @@ async function getPurchaseSummary(branchId, window) {
     filters.params
   );
 
+  const paymentFilter=combineFilters(buildBranchFilter(branchId,"pp"),makeDateFilter("paid_at",window,"pp"));
+  const [payments]=await pool.query(`SELECT COALESCE(SUM(pp.amount),0) AS paid FROM purchase_payments pp JOIN purchases p ON p.id=pp.purchase_id AND p.branch_id=pp.branch_id WHERE 1=1 ${paymentFilter.sql}`,paymentFilter.params);
   return {
+    payments_in_period:money(payments[0]?.paid),
     purchase_count: Number(rows[0]?.purchase_count || 0),
     total_purchases: money(rows[0]?.total_purchases),
     amount_paid: money(rows[0]?.amount_paid),
@@ -1552,7 +1557,7 @@ async function buildLedger({ sales, expenses, debts, purchases, returns, stockAd
       account_name: "Cash / MoMo / Bank",
       account_type: "Asset",
       debit: cashBankMomo,
-      credit: money(expensesTotal + purchases.amount_paid + returnsSignal),
+      credit: money(expensesTotal + purchases.payments_in_period + returnsSignal),
       explanation: "Money collected from sales and debt payments, reduced by expenses, paid purchases and return/refund signals.",
     },
     {
@@ -1624,7 +1629,7 @@ function buildProfitAndLoss({ sales, expenses, purchases, returns, debts }) {
   const purchasesAsCostSignal = money(purchases.total_purchases);
   const estimatedNetBeforeStockCost = money(netSales - operatingExpenses);
   const conservativeCashPosition = money(
-    sales.at_sale_collected + debts.debt_payments - returnsAndRefunds - operatingExpenses - purchases.amount_paid
+    sales.at_sale_collected + debts.debt_payments - returnsAndRefunds - operatingExpenses - purchases.payments_in_period
   );
 
   return {
@@ -1637,7 +1642,7 @@ function buildProfitAndLoss({ sales, expenses, purchases, returns, debts }) {
     estimated_net_before_stock_cost: estimatedNetBeforeStockCost,
     conservative_cash_position: conservativeCashPosition,
     warning:
-      "Pre-stock-cost estimate only: discounts are deducted once and sales tax excluded. Refund cash may include tax; legacy missing payment allocations, funding source, supplier payment timing and COGS require separate reconciliation. Not a cash balance or true profit.",
+      "Pre-stock-cost estimate only: discounts are deducted once and sales tax excluded. Refund cash may include tax; legacy missing payment allocations, funding source, expense funding and COGS require separate reconciliation. Not a cash balance or true profit.",
   };
 }
 
