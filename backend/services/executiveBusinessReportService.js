@@ -113,7 +113,7 @@ async function buildBusinessMetrics(start, end) {
     ),
     pool.query(
       `SELECT COUNT(*) AS expense_count, COALESCE(SUM(amount),0) AS expenses_total
-       FROM expenses WHERE expense_date BETWEEN ? AND ?`,
+       FROM expenses WHERE expense_date BETWEEN ? AND ? AND COALESCE(is_voided,0)=0 AND COALESCE(is_reversal,0)=0`,
       [start, end]
     ),
     pool.query(
@@ -156,6 +156,7 @@ async function buildBusinessMetrics(start, end) {
     salesCount: numeric(salesRow.sales_count),
     salesTotal,
     paymentsReceived: numeric(salesRow.payments_received),
+    salesBalance: numeric(salesRow.new_sales_balance),
     expensesTotal,
     estimatedOperatingResult: salesTotal - expensesTotal,
     outstandingDebt: numeric(debtRow.outstanding_debt),
@@ -203,7 +204,7 @@ async function comparableFlows(period) {
       [period.start, period.end]
     ),
     pool.query(
-      "SELECT COALESCE(SUM(amount),0) AS expenses_total FROM expenses WHERE expense_date BETWEEN ? AND ?",
+      "SELECT COALESCE(SUM(amount),0) AS expenses_total FROM expenses WHERE expense_date BETWEEN ? AND ? AND COALESCE(is_voided,0)=0 AND COALESCE(is_reversal,0)=0",
       [period.start, period.end]
     )
   ]);
@@ -212,7 +213,7 @@ async function comparableFlows(period) {
 
 function buildAdvice(metrics, type) {
   const advice = [];
-  if (metrics.estimatedOperatingResult < 0) advice.push("Operating result is negative for this period; review expenses and low-margin sales before the next period.");
+  if (metrics.estimatedOperatingResult < 0) advice.push("Recorded expenses exceed invoice sales in this period; review costs and margins. This is not net profit.");
   if (metrics.outstandingDebt > 0) advice.push(`Outstanding customer debt is ${money(metrics.outstandingDebt)}; strengthen collection follow-up and ageing review.`);
   if (metrics.absoluteVariance > 0) advice.push(`Daily Closing variances total ${money(metrics.absoluteVariance)} in absolute value; reconcile exceptions before the next reporting cycle.`);
   if (metrics.awaitingVerification > 0) advice.push(`${metrics.awaitingVerification} closing record(s) still need independent verification.`);
@@ -224,7 +225,7 @@ function buildAdvice(metrics, type) {
 
 function buildMessage(type, period, metrics, recipientLabel, previous) {
   const title = type === "weekly" ? "Spare Parts weekly review" : "Spare Parts month-end review";
-  const gap = metrics.salesTotal - metrics.paymentsReceived;
+  const gap = metrics.salesBalance ?? (metrics.salesTotal - metrics.paymentsReceived);
   const collection = metrics.salesTotal > 0
     ? `${(metrics.paymentsReceived / metrics.salesTotal * 100).toFixed(1)}% of sales`
     : "no completed sales";
@@ -247,7 +248,7 @@ function buildMessage(type, period, metrics, recipientLabel, previous) {
     sms: [
       "CHALIN03 SPARE PARTS " + (type === "weekly" ? "WEEKLY" : "MONTHLY") + " " + period.end + ":",
       "Sales " + money(metrics.salesTotal) + " (" + periodMovement(metrics.salesTotal, previous?.salesTotal) + ");",
-      "collected " + money(metrics.paymentsReceived) + " (" + collection + ");",
+      "lifetime paid on period sales " + money(metrics.paymentsReceived) + " (" + collection + ");",
       "expenses " + money(metrics.expensesTotal) + ";",
       "open debt " + money(metrics.outstandingDebt) + "; low stock " + metrics.lowStockCount + ".",
       "ACTION: " + (
