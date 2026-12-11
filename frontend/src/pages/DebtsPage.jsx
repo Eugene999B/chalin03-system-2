@@ -3,6 +3,7 @@ import { useEffect, useState } from "react";
 import axiosClient from "../api/axiosClient";
 import CustomerIdentityEditorPanel from "../components/CustomerIdentityEditorPanel";
 import TopDebtDeskTools from "../components/TopDebtDeskTools";
+import OwnerDebtPortfolio from "../components/OwnerDebtPortfolio";
 import LegacyDebtsPage from "./LegacyDebtsPage";
 
 export default function DebtsPage() {
@@ -27,6 +28,7 @@ export default function DebtsPage() {
         <CustomerIdentityEditorPanel title="Edit Customer Details" />
       </div>
       {mergeEnabled ? null : <style>{`.top-debt-tools__actions button.is-primary{display:none!important;}`}</style>}
+      <OwnerDebtPortfolio />
       <TopDebtDeskTools onDataChanged={refreshDebtDesk} />
       <LegacyDebtsPage key={refreshKey} />
     </div>

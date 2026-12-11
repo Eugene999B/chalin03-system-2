@@ -26,6 +26,8 @@ const {
 } = require("../services/userIdentityPreservationService");
 
 const router = express.Router();
+const privilegedInvite=require("../services/privilegedStaffInvitationService");
+router.post("/:id/setup-invitation",requireAuth,requireRole("admin"),async(req,res)=>{try{const id=Number(req.params.id);if(!Number.isSafeInteger(id)||id<1)return res.status(400).json({message:"Invalid account."});const result=await privilegedInvite.invite(req,id);return res.json({status:"success",invitation_status:result.status,message:result.accepted?"Setup link submitted. Account is usable only after verification.":"SMS not accepted. Resend after the cooldown."});}catch(e){console.warn("Privileged invitation",e.code||e.name);return res.status(e.statusCode||500).json({message:e.statusCode?e.message:"Could not issue setup invitation."});}});
 
 const SYSTEM_ADMIN_ID = Number(process.env.SYSTEM_ADMIN_USER_ID || 1);
 const SYSTEM_ADMIN_USERNAME = String(
@@ -535,6 +537,7 @@ function normalizeUserRow(user) {
     category_conflict_reason: user.category_conflict_reason || null,
     branches: user.branches || [],
     authenticator_active: user.authenticator_active ?? null,
+    privileged_invitation_state:user.privileged_invitation_state||null,
     security_last_reset_at: user.security_last_reset_at || null,
   };
 }
@@ -653,9 +656,16 @@ router.get("/", requireAuth, requireRole("admin"), async (req, res) => {
         }
       }catch(error){console.warn("Staff security status query unavailable:",error.code||error.name);}
     }
+    const inviteByUserId=new Map();
+    if(isOriginalSystemAdministrator(req.user)&&userIds.length){
+      const keys=userIds.map(id=>"privileged_staff_invite."+id);
+      const [markers]=await pool.query("SELECT setting_key,value_text FROM group_configuration WHERE setting_key IN ("+keys.map(()=>"?").join(",")+")",keys);
+      for(const marker of markers)inviteByUserId.set(Number(marker.setting_key.split(".").at(-1)),marker.value_text);
+    }
     const usersWithBranches = users.map((user) =>
       normalizeUserRow({
         ...user,
+        privileged_invitation_state: inviteByUserId.get(Number(user.id))||null,
         authenticator_active: authByUserId.get(Number(user.id)) ?? null,
         security_last_reset_at: resetByUserId.get(Number(user.id)) || null,
         branches: branchesByUserId.get(user.id) || [],
@@ -1351,6 +1361,8 @@ router.patch(
         });
       }
 
+      const pendingInvite=await privilegedInvite.state(targetUserId);
+      if(pendingInvite&&["prepared","invited"].includes(pendingInvite.value_text))return res.status(409).json({message:"Use the controlled setup invitation action for this pending administrator."});
       const newStatus = !user.is_active;
 
       if (

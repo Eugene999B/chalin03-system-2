@@ -14,6 +14,7 @@ const {writeAuditEvent}=require("../services/auditTrailService");
 const auth=require("./authRoutes").commandGateAuth;
 const s=require("../services/staffPasswordlessCrypto");
 const {payloadOf,verifyStaffInvitation}=require("../services/staffAccountInvitation");
+const privilegedInvite=require("../services/privilegedStaffInvitationService");
 const router=express.Router();
 const {issueStaffSession}=require("../services/staffCookieSession");
 const {verifyStaffProtectedAction}=require("../services/staffProtectedActionService");
@@ -75,6 +76,8 @@ async function audit(req,id,verb){
 async function sessionFor(req,userId,workspaceCode,branchId,verifiedVersion,passkey=null){
  const user=await getUser(userId);
  if(!user||!Number(user.is_active)||Number(user.is_login_locked))throw new Error("Account inactive");
+ const pending=await privilegedInvite.state(userId);
+ if(pending&&pending.value_text!=="enrolled")throw new Error("Account setup incomplete");
  if(verifiedVersion!==undefined&&Number(user.token_version||0)!==Number(verifiedVersion))throw new Error("Account security state changed");
  const a=await accessFor(user,workspaceCode,branchId);if(!a)throw new Error("Workspace revoked");
  const category=await auth.loadUserCategoryState(user);
@@ -131,9 +134,13 @@ router.post("/start",action(async(req,res)=>{
  }else{
   const look=await auth.findUsersForLogin(name);user=look.users?.[0];
  }
- if(!user||!Number(user.is_active)||Number(user.is_login_locked))return deny(res);
- if(!(await accessFor(user,workspace,branch)))return deny(res);
+ if(!user||Number(user.is_login_locked))return deny(res);
  const alreadyEnrolled=await enrolled(user.id);
+ const pending=await privilegedInvite.state(user.id);
+ const invitedPending=Boolean(invitation&&pending?.value_text==="invited"&&!alreadyEnrolled);
+ if(!Number(user.is_active)&&!invitedPending)return deny(res,403);
+ if(pending&&pending.value_text!=="enrolled"&&!invitedPending)return deny(res,403);
+ if(!(await accessFor(user,workspace,branch)))return deny(res);
  if(invitation&&alreadyEnrolled)return res.status(409).json({status:"error",code:"INVITATION_USED",message:"This account is already set up. Sign in normally using Authenticator or your passkey."});
  // A public username can never bootstrap the original administrator.
  if(isOriginalSystemAdministrator(user)&&!alreadyEnrolled){
@@ -157,13 +164,31 @@ router.post("/start",action(async(req,res)=>{
  const phone=normalizeGhanaPhone(user.login_phone_normalized||user.phone),config=getSmsConfig();
  if(!phone)return deny(res);
  // Duplicated staff phone assignments require admin correction before onboarding.
- const [matchingPhones]=await pool.query("SELECT COUNT(*) AS n FROM users WHERE login_phone_normalized=? AND is_active=1",[phone]);
+ const [matchingPhones]=await pool.query("SELECT COUNT(*) AS n FROM users WHERE login_phone_normalized=? AND (is_active=1 OR id=?)",[phone,user.id]);
  if(Number(matchingPhones[0]?.n||0)!==1)return deny(res);
  if(!config.enabled||config.provider==="mock")return res.status(503).json({status:"error",message:"Phone verification is not available. Contact the administrator."});
  if(!(await belowLimit(user.id,"sms_enroll",s.MAX_SMS_PER_HOUR,60))){res.set("Retry-After","3600");return res.status(429).json({status:"error",code:"RATE_LIMITED",message:"Too many verification SMS requests. Retry after the hourly limit expires or contact the System Administrator."});}
  const [sentEarlier]=await pool.query("SELECT sms_sent_at FROM staff_passwordless_challenges WHERE user_id=? AND sms_sent_at IS NOT NULL"+RECOVERY_WINDOW_SQL+" ORDER BY created_at DESC LIMIT 1",[user.id]);
  if(sentEarlier.length&&Date.now()-new Date(sentEarlier[0].sms_sent_at).getTime()<s.SMS_COOLDOWN_SECONDS*1000){res.set("Retry-After","60");return res.status(429).json({status:"error",code:"RATE_LIMITED",message:"A verification SMS was recently requested. Allow at least one minute before requesting another."});}
- const code=s.newSmsCode(),challenge=await createChallenge({id:user.id,purpose:"sms_enroll",workspace,branch,smsCode:code});
+ const code=s.newSmsCode();
+ let challenge;
+ if(invitedPending){
+  const conn=await pool.getConnection();
+  try{
+   await conn.beginTransaction();
+   const [rows]=await conn.query("SELECT id,token_version,login_phone_normalized,phone,is_active,is_login_locked FROM users WHERE id=? FOR UPDATE",[user.id]);
+   const fresh=rows[0],marker=await privilegedInvite.state(user.id,conn,true);
+   if(!fresh||Number(fresh.is_active)||Number(fresh.is_login_locked)||marker?.value_text!=="invited"||
+     !verifyStaffInvitation(invitation,{id:fresh.id,phone:normalizeGhanaPhone(fresh.login_phone_normalized||fresh.phone),version:fresh.token_version})){
+     await conn.rollback();return deny(res,403);
+   }
+   // Serialize invitation resends against enrollment challenges.
+   challenge=s.newChallenge();
+   await conn.query("UPDATE staff_passwordless_challenges SET consumed_at=UTC_TIMESTAMP() WHERE user_id=? AND consumed_at IS NULL",[user.id]);
+   await conn.query("INSERT INTO staff_passwordless_challenges(token_digest,user_id,purpose,workspace_code,branch_id,sms_pin_digest,expires_at) VALUES(?,?,'sms_enroll',?,?,?,DATE_ADD(UTC_TIMESTAMP(),INTERVAL ? SECOND))",[digest(challenge),user.id,workspace,branch||null,s.smsDigest(challenge,code),s.SMS_TTL_SECONDS]);
+   await conn.commit();
+  }catch(e){await conn.rollback();throw e;}finally{conn.release();}
+ }else challenge=await createChallenge({id:user.id,purpose:"sms_enroll",workspace,branch,smsCode:code});
  const sent=await sendSmsAlertToPhone({branchId:branch||user.default_branch_id||1,phone,
   message:"CHALIN03 verification: "+code+". Expires in 5 minutes. Do not share this code.",
   logMessage:"CHALIN03 first-time staff verification code [REDACTED]",smsType:"security_alert",sourceReference:"staff-passwordless-enrollment"});
@@ -269,11 +294,14 @@ router.post("/setup/confirm",action(async(req,res)=>{
   const counter=s.matchedCounter(secret,String(req.body?.code||""));
   if(counter===null){await markFailure(conn,row);await conn.commit();return incorrectCode(res,row);}
   const [current]=await conn.query("SELECT token_version,is_active,is_login_locked FROM users WHERE id=? FOR UPDATE",[row.user_id]);
-  if(!current[0]||!Number(current[0].is_active)||Number(current[0].is_login_locked)){await conn.rollback();return deny(res,403);}
+  const pending=await privilegedInvite.state(row.user_id,conn,true);
+  const invitedPending=pending?.value_text==="invited"&&Boolean(row.sms_sent_at)&&Boolean(row.sms_pin_digest);
+  if(!current[0]||Number(current[0].is_login_locked)||(!Number(current[0].is_active)&&!invitedPending)||(pending&&pending.value_text!=="enrolled"&&!invitedPending)){await conn.rollback();return deny(res,403);}
   verifiedVersion=Number(current[0].token_version||0);
   const [exists]=await conn.query("SELECT user_id FROM staff_passwordless_identities WHERE user_id=? FOR UPDATE",[row.user_id]);
   if(exists.length){await conn.rollback();return deny(res,409);}
   await conn.query("INSERT INTO staff_passwordless_identities(user_id,secret_ciphertext,secret_iv,secret_tag,verified_at,last_totp_counter) VALUES(?,?,?,?,UTC_TIMESTAMP(),?)",[row.user_id,row.pending_ciphertext,row.pending_iv,row.pending_tag,counter]);
+  await privilegedInvite.completeIfPending(conn,row.user_id);
   codes=s.newBackupCodes(row.user_id);
   for(const item of codes)await conn.query("INSERT INTO staff_passwordless_backup_codes(user_id,code_digest) VALUES(?,?)",[row.user_id,item.digest]);
   await conn.query("UPDATE staff_passwordless_challenges SET consumed_at=UTC_TIMESTAMP(),pending_ciphertext=NULL,pending_iv=NULL,pending_tag=NULL WHERE user_id=? AND consumed_at IS NULL",[row.user_id]);

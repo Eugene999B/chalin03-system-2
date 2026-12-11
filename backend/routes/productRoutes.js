@@ -1,4 +1,5 @@
 const express = require("express");
+const {notifyPriceChange}=require("../services/priceChangeStakeholderSms");
 
 const { pool } = require("../config/db");
 const { requireAuth } = require("../middleware/authMiddleware");
@@ -1243,6 +1244,7 @@ router.post(
       });
 
       await connection.commit();
+      if(directPricing && priceFields.length)await notifyPriceChange({branchId,actorId:req.user.id,message:(req.user.full_name||req.user.username||"Administrator")+" changed "+cleanName+": "+changeSummary(priorPrice,nextPrice)});
 
       const [products] = await pool.query(
         `SELECT * FROM products WHERE id = ? AND branch_id = ? LIMIT 1`,

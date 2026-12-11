@@ -9,6 +9,7 @@ const { validateRequest } = require("../middleware/requestValidationMiddleware")
 const { validateDebtPaymentRequest } = require("../validation/requestValidators");
 const {requiredIdentityFields,ensureDebtCustomerIdentity} = require("../services/debtorIdentityPolicy");
 
+const {sites:ownerSites,notifyOwnerPayment}=require("../services/ownerDebtPortfolioService");
 const router = express.Router();
 
 function appError(message, statusCode = 400, code = "DEBT_DESK_ERROR") {
@@ -737,7 +738,8 @@ router.get("/", requireAuth, async (req, res) => {
       }
       res.set("Cache-Control","no-store");
     }
-    return res.json({ status: "success", branch_id: branchId, count: debts.length, debts,credit_profiles });
+    let owner_sites=[];try{owner_sites=await ownerSites(branchId);}catch(e){console.warn("Owner tags unavailable",e.code||e.name);}
+    return res.json({ status: "success", branch_id: branchId, count: debts.length, debts,credit_profiles,owner_sites });
   } catch (error) {
     console.error("Get debts error:", error);
     return res.status(500).json({ status: "error", message: "Something went wrong while fetching debts." });
@@ -1003,6 +1005,7 @@ router.post("/customers/:customerKey/payments", requireAuth, async (req, res) =>
     });
 
     await connection.commit();
+    await notifyOwnerPayment({branchId,debtId:allocations[0]?.debt_id,amount:requestedAmount,method:paymentMethod,reference,actorId:req.user.id});
 
     return res.status(201).json({
       status: "success",
@@ -1201,6 +1204,7 @@ router.post(
       });
 
       await connection.commit();
+      await notifyOwnerPayment({branchId,debtId:debt.id,amount:paymentAmount,method:paymentMethod,reference:"debt-payment-"+allocation.payment_id,actorId:req.user.id});
 
       const [createdPayments] = await pool.query(
         `SELECT

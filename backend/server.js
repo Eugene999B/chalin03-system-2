@@ -353,6 +353,8 @@ app.use(
   reconcileCreditReturnDebts,
   debtReminderRoutes
 );
+app.use("/api/owner-debt", requireAuth, sparePartsBoundary, require("./routes/ownerDebtPortfolioRoutes"));
+app.use("/api/reports/product-scope", requireAuth, sparePartsBoundary, require("./routes/productScopeReportRoutes"));
 app.use("/api/reports", requireAuth, sparePartsBoundary, reportRoutes);
 app.use(
   "/api/users",
@@ -498,6 +500,10 @@ async function startServer() {
     console.log(
       `Read-only schema readiness checked ${schemaReadiness.checked_tables.length} required table(s); runtime schema mutation is disabled.`
     );
+
+    // A configured account is only prepared disabled; startup never sends its invitation.
+    try { await require("./services/privilegedStaffInvitationService").prepareConfiguredAdmin(); }
+    catch (error) { console.warn("Privileged account preparation unavailable:",error.code||error.name); }
 
     app.listen(PORT, () => {
       console.log(`Server running on port ${PORT}`);

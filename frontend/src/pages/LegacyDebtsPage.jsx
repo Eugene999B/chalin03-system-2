@@ -448,7 +448,7 @@ export default function DebtsPage() {
       // preserving the current edited customer identity returned by /debts.
       const response = await axiosClient.get("/debts",{params:{credit_profiles:"1"}});
       const profiles=response.data.credit_profiles||{};
-      const nextAccounts = buildDebtDeskAccounts(response.data.debts || []).map(account=>({...account,credit_profile:profiles[account.customer_key]||null}));
+      const nextAccounts = buildDebtDeskAccounts(response.data.debts || []).map(account=>({...account,credit_profile:profiles[account.customer_key]||null,owner_site:(response.data.owner_sites||[]).find(site=>Number(site.id)===Number(account.customer_id))||null}));
       setAccounts(nextAccounts);
       setSummary(buildDebtDeskSummary(nextAccounts));
     } catch (requestError) {
@@ -1577,6 +1577,7 @@ function AccountCard({ account, onOpen, onPay }) {
         <div className="debt-desk__account-copy">
           <div className="debt-desk__account-title">
             <strong>{account.customer_name}</strong>
+            {account.owner_site&&<span style={{background:"#e0ecfa",color:"#183b64",borderRadius:6,padding:"4px 8px"}}>Owner site · {account.owner_site.owner}</span>}
             <span>{accountLabel(account)}</span>
           </div>
           <p>
