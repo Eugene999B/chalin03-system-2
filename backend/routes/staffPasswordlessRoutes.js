@@ -13,6 +13,7 @@ const {createSession}=require("../services/accountSessionService");
 const {writeAuditEvent}=require("../services/auditTrailService");
 const auth=require("./authRoutes").commandGateAuth;
 const s=require("../services/staffPasswordlessCrypto");
+const {payloadOf,verifyStaffInvitation}=require("../services/staffAccountInvitation");
 const router=express.Router();
 const {issueStaffSession}=require("../services/staffCookieSession");
 const {verifyStaffProtectedAction}=require("../services/staffProtectedActionService");
@@ -115,13 +116,25 @@ async function belowLimit(id,purpose,cap,mins){
 router.get("/mode",(req,res)=>{res.set("Cache-Control","no-store");return res.json({status:"success",pilot:true,enforced:s.enforced(),turnstile_site_key:turnstileConfig().siteKey});});
 router.post("/start",action(async(req,res)=>{
  const name=String(req.body?.identifier||"").trim().slice(0,120),workspace=auth.normalizeWorkspaceCode(req.body?.workspace_code),branch=number(req.body?.branch_id);
- if(!name||!workspace)return deny(res);
+ const invitation=String(req.body?.invitation||"").trim();
+ if((!name&&!invitation)||!workspace)return deny(res);
  const human=await verifyStaffTurnstile(req.body?.turnstile_token);
  if(!human.ok)return res.status(human.unavailable?503:403).json({status:"error",code:"SECURITY_CHALLENGE_REQUIRED",message:human.unavailable?"Security verification is temporarily unavailable. Please try again.":"Complete the security check and try again. If it is not visible, refresh this page."});
- const look=await auth.findUsersForLogin(name),user=look.users?.[0];
+ let user;
+ if(invitation){
+  const parsed=payloadOf(invitation);
+  if(!parsed||parsed.expires<=Math.floor(Date.now()/1000))return res.status(410).json({status:"error",code:"INVITATION_EXPIRED",message:"This setup link has expired or is invalid. Ask the administrator for assistance."});
+  user=await getUser(parsed.id);
+  const phone=normalizeGhanaPhone(user?.login_phone_normalized||user?.phone);
+  if(!user||isOriginalSystemAdministrator(user)||!verifyStaffInvitation(invitation,{id:user.id,phone,version:user.token_version}))
+   return res.status(410).json({status:"error",code:"INVITATION_EXPIRED",message:"This setup link has expired or is invalid. Ask the administrator for assistance."});
+ }else{
+  const look=await auth.findUsersForLogin(name);user=look.users?.[0];
+ }
  if(!user||!Number(user.is_active)||Number(user.is_login_locked))return deny(res);
  if(!(await accessFor(user,workspace,branch)))return deny(res);
  const alreadyEnrolled=await enrolled(user.id);
+ if(invitation&&alreadyEnrolled)return res.status(409).json({status:"error",code:"INVITATION_USED",message:"This account is already set up. Sign in normally using Authenticator or your passkey."});
  // A public username can never bootstrap the original administrator.
  if(isOriginalSystemAdministrator(user)&&!alreadyEnrolled){
   // A username is not proof of identity. Create a short-lived, limited

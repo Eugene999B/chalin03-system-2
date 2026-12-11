@@ -806,13 +806,25 @@ router.post("/", requireAuth, requireRole("admin"), async (req, res) => {
 
     let invitationState="not_enabled";
     if(passwordlessPilotEnabled()&&normalizedLoginPhone){
-      const config=getSmsConfig();
-      if(config.enabled&&config.provider!=="mock"){
-        const sent=await sendSmsAlertToPhone({branchId,phone:normalizedLoginPhone,
-          message:"CHALIN03: Your staff account is ready. Install Google Authenticator. Open work.chalin03.com, enter your username, verify the first SMS code and save your backup codes. Never share codes.",
-          smsType:"security_alert",sentBy:req.user.id,sourceReference:"staff-passwordless-new-account-invite"});
-        invitationState=sent.ok?sent.status:"failed";
-      }else invitationState="sms_unavailable";
+      try {
+        const config=getSmsConfig();
+        if(config.enabled&&config.provider!=="mock"){
+          const {issueStaffInvitation,invitationUrl}=require("../services/staffAccountInvitation");
+          const [identities]=await pool.query("SELECT id,login_phone_normalized,token_version FROM users WHERE id=? LIMIT 1",[result.insertId]);
+          const identity=identities[0];
+          if(!identity||identity.login_phone_normalized!==normalizedLoginPhone)throw Error("Invitation phone unavailable");
+          const token=issueStaffInvitation({id:identity.id,phone:normalizedLoginPhone,version:identity.token_version});
+          const link=invitationUrl(token,selectedBranchIds[0]);
+          const sent=await sendSmsAlertToPhone({branchId,phone:normalizedLoginPhone,
+            message:"CHALIN03: Set up your staff account within 24 hours: "+link+" . Verify your phone, activate Authenticator and save your recovery codes. Never share this link or codes.",
+            logMessage:"CHALIN03 account setup invitation [LINK REDACTED]",
+            smsType:"security_alert",sentBy:req.user.id,sourceReference:"staff-passwordless-new-account-invite"});
+          invitationState=sent.ok?sent.status:"failed";
+        }else invitationState="sms_unavailable";
+      }catch(error){
+        invitationState="failed";
+        console.warn("Staff invitation delivery failed:",error?.code||error?.name||"error");
+      }
     }
 
     return res.status(201).json({

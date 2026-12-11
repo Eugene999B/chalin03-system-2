@@ -67,16 +67,19 @@ function GroupOperationsMap() {
 
 export default function StaffPasswordlessLogin({ allowSignedInSetup = false, turnstileSiteKey = "" }) {
   const { completePasswordlessLogin, isLoggedIn, user } = useAuth();
+  const [invite] = useState(() => { const p = new URLSearchParams(window.location.hash.slice(1)); return { token: p.get("invite") || "", branch: p.get("branch") || "" }; });
+  const [invitationActive, setInvitationActive] = useState(Boolean(invite.token));
+  useEffect(() => { if (invite.token) window.history.replaceState({}, "", window.location.pathname + window.location.search); }, [invite.token]);
   const [workspaceCode, setWorkspaceCode] = useState(() => {
     const search = new URLSearchParams(window.location.search);
-    return getBusinessWorkspace(search.get("workspace"))?.code || "spare_parts";
+    return invite.token ? "spare_parts" : getBusinessWorkspace(search.get("workspace"))?.code || "spare_parts";
   });
   const workspace = getBusinessWorkspace(workspaceCode);
   const isSpareParts = workspaceCode === "spare_parts";
   const [branches, setBranches] = useState([]);
   const [branchesLoading, setBranchesLoading] = useState(true);
   const [branchesError, setBranchesError] = useState("");
-  const [selectedBranchId, setSelectedBranchId] = useState("");
+  const [selectedBranchId, setSelectedBranchId] = useState(invite.branch);
   const [identifier, setIdentifier] = useState("");
   const [showAuthenticator, setShowAuthenticator] = useState(false);
   const passkeyAvailable = !allowSignedInSetup && window.isSecureContext && browserSupportsWebAuthn() && ["work.chalin03.com","staff.chalin03.com"].includes(window.location.hostname);
@@ -121,7 +124,7 @@ export default function StaffPasswordlessLogin({ allowSignedInSetup = false, tur
   }, [isSpareParts]);
 
   function switchWorkspace(value) {
-    if (step !== "identify" || !getBusinessWorkspace(value)) return;
+    if (invitationActive || step !== "identify" || !getBusinessWorkspace(value)) return;
     setWorkspaceCode(value);
     setError("");
     const url = new URL(window.location.href);
@@ -137,11 +140,11 @@ export default function StaffPasswordlessLogin({ allowSignedInSetup = false, tur
   }
   async function submitIdentifier(event) {
     event.preventDefault();
-    if (!identifier.trim() || (isSpareParts && !selectedBranchId) || (needsTurnstile && !turnstileToken) || busy) return;
+    if ((!identifier.trim() && !invitationActive) || (isSpareParts && !selectedBranchId) || (needsTurnstile && !turnstileToken) || busy) return;
     setBusy(true); setError(""); setNotice(""); setVerificationError(null); setRemainingAttempts(null); setVerificationBlocked(false);
     try {
       const { data } = await axiosClient.post(API + (allowSignedInSetup ? "/start/verified" : "/start"), {
-        identifier: identifier.trim(),
+        ...(invitationActive ? { invitation: invite.token } : { identifier: identifier.trim() }),
         ...(needsTurnstile?{turnstile_token:turnstileToken}:{}),
         workspace_code: workspaceCode,
         branch_id: isSpareParts ? Number(selectedBranchId) : null,
@@ -259,9 +262,9 @@ export default function StaffPasswordlessLogin({ allowSignedInSetup = false, tur
     : workspace?.loginContextTitle || workspace?.name;
   const label = workspaceCode === "mining" ? "Mining Dashboard"
     : workspaceCode === "equipment_hire" ? "Equipment Sales & Hire Dashboard" : "Spare Parts Dashboard";
-  const title = { identify: "Welcome back", identity: "Confirm your account", sms: "Verify your phone", setup: "Set up Authenticator",
+  const title = { identify: invitationActive ? "Activate your staff account" : "Welcome back", identity: "Confirm your account", sms: "Verify your phone", setup: "Set up Authenticator",
     authenticator: "Enter your security code", backup: "Save your backup codes" }[step];
-  const subtitle = { identify: "Choose your workspace and sign in.", identity: "A one-time identity check protects your first Authenticator key. No SMS is needed.", sms: "This check is only needed when you set up your account.",
+  const subtitle = { identify: invitationActive ? "Your 24-hour invitation starts with a phone check. Then connect your Authenticator and save your recovery codes." : "Choose your workspace and sign in.", identity: "A one-time identity check protects your first Authenticator key. No SMS is needed.", sms: "This check is only needed when you set up your account.",
     setup: "Scan the QR code or copy the setup key into your Authenticator app.",
     authenticator: "Enter the code from your Authenticator app to continue.",
     backup: "Keep a private copy of these one-time recovery codes." }[step];
@@ -302,7 +305,7 @@ export default function StaffPasswordlessLogin({ allowSignedInSetup = false, tur
                 <button type="button" key={item.code}
                   className={item.code === workspaceCode ? "is-selected" : ""}
                   onClick={() => switchWorkspace(item.code)}
-                  disabled={step !== "identify" || busy}
+                  disabled={invitationActive || step !== "identify" || busy}
                   aria-pressed={item.code === workspaceCode}>
                   <span>{item.icon}</span><strong>{item.shortName}</strong>
                   <i>{item.code === workspaceCode ? "✓" : ""}</i>
@@ -327,10 +330,10 @@ export default function StaffPasswordlessLogin({ allowSignedInSetup = false, tur
             {branchesError && step === "identify" && <div className="gate4__alert gate4__alert--error">{branchesError}</div>}
 
             <div className="gate4__divider"><span>{
-              step === "identify" ? "Sign in" : step === "backup" ? "Keep your account safe" : "Identity verification"
+              step === "identify" ? (invitationActive ? "Account setup · Step 1 of 3" : "Sign in") : step === "backup" ? "Keep your account safe" : "Identity verification"
             }</span></div>
             {step === "identify" && needsTurnstile && <StaffTurnstile key={turnstileCycle} siteKey={turnstileSiteKey} onToken={setTurnstileToken}/>}
-            {step === "identify" && passkeyAvailable && <div className="staff-passkey-entry">
+            {step === "identify" && passkeyAvailable && !invitationActive && <div className="staff-passkey-entry">
               <button type="button" className="staff-passkey-entry__primary" onClick={signInWithPasskey}
                 disabled={busy || (isSpareParts && (branchesLoading || !selectedBranchId)) || (needsTurnstile && !turnstileToken)}>
                 <svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><circle cx="8" cy="7" r="3"/><path d="M2 20v-2a6 6 0 0 1 10-4.5"/><circle cx="17" cy="14" r="3"/><path d="M17 17v5m0-2h3"/></svg>
@@ -340,17 +343,19 @@ export default function StaffPasswordlessLogin({ allowSignedInSetup = false, tur
                 {showAuthenticator?"Hide Authenticator sign-in":"Use Authenticator instead"}
               </button>
             </div>}
-            {step === "identify" && (!passkeyAvailable || showAuthenticator) && <form className="gate4__form" onSubmit={submitIdentifier}>
-              <label className="gate4__field"><span>Username or phone number</span>
+            {step === "identify" && (invitationActive || !passkeyAvailable || showAuthenticator) && <form className="gate4__form" onSubmit={submitIdentifier}>
+              {!invitationActive && <label className="gate4__field"><span>Username or phone number</span>
                 <input value={identifier} onChange={(e) => setIdentifier(e.target.value)}
                   autoComplete="username" placeholder="Enter username or phone" maxLength={120} required disabled={busy} />
-              </label>
+              </label>}
+              {invitationActive && <p className="gpl-notice">We will send a short verification code to the phone number registered by your administrator. No password is required.</p>}
               <button type="submit" className="gate4__submit"
-                disabled={busy || branchesLoading || !identifier.trim() || (isSpareParts && !selectedBranchId) || (needsTurnstile&&!turnstileToken)}>
+                disabled={busy || branchesLoading || (!invitationActive && !identifier.trim()) || (isSpareParts && !selectedBranchId) || (needsTurnstile&&!turnstileToken)}>
                 <span>{busy ? "◌" : "→"}</span>
-                <div><strong>{busy ? "Checking account…" : "Continue with Authenticator"}</strong>
-                  <small>Use Authenticator or a one-time backup code</small></div>
+                <div><strong>{busy ? "Checking account…" : invitationActive ? "Send verification code" : "Continue with Authenticator"}</strong>
+                  <small>{invitationActive ? "Verify your registered phone" : "Use Authenticator or a one-time backup code"}</small></div>
               </button>
+              {invitationActive && <button type="button" className="staff-passkey-entry__alternative" onClick={() => {setInvitationActive(false);reset();}}>Already set up? Sign in normally</button>}
             </form>}
 
             {step === "identity" && <form className="gate4__form" onSubmit={submitFirstSetupIdentity}>

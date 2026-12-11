@@ -37,4 +37,11 @@ assert.match(api,/\/start\/verified",requireAuth/,"Trusted original account requ
 assert.match(page,/allowSignedInSetup \? "\/start\/verified" : "\/start"/,"Trusted flow routes to verified endpoint");
 assert.match(entry,/needsInitialSetup === true/,"Original account can enter its name from a verified device");
 assert.match(entry,/auth\/passwordless\/account\/status/,"Enrollment status checked from server");
+// Invitation setup must preserve the ordinary phone verification and Authenticator flow.
+assert.ok(page.includes('p.get("invite")'),"Read signed setup link from the URL fragment");
+assert.ok(page.includes("window.history.replaceState"),"Remove invitation from the displayed URL");
+assert.ok(page.includes("invitation: invite.token"),"Submit the signed link to the API");
+assert.ok(api.includes("verifyStaffInvitation(invitation"),"Backend verifies signed invitation");
+assert.ok(api.includes("INVITATION_EXPIRED"),"Expired links are rejected");
+assert.ok(api.includes("INVITATION_USED"),"Enrolled users cannot use setup links again");
 console.log("CHALIN03 original-design passwordless flow contract passed");

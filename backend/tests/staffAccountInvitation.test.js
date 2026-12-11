@@ -1,0 +1,20 @@
+"use strict";
+const test=require("node:test"),assert=require("node:assert/strict");
+const {issueStaffInvitation,verifyStaffInvitation,payloadOf,invitationUrl,INVITATION_TTL_SECONDS}=require("../services/staffAccountInvitation");
+const env={STAFF_PASSWORDLESS_HMAC_KEY:"test-invitation-hmac-key-for-unit-tests-only-0001"};
+const now=Date.parse("2026-12-11T10:00:00Z");
+const user={id:12,phone:"+233241234567",version:3,now,env};
+test("invitation expires exactly after 24 hours and is bound to the account, phone and security version",()=>{
+ const token=issueStaffInvitation(user);
+ assert.equal(payloadOf(token).id,12);
+ assert.equal(INVITATION_TTL_SECONDS,86400);
+ assert.equal(verifyStaffInvitation(token,user),true);
+ assert.equal(verifyStaffInvitation(token,{...user,now:now+86400000-1000}),true);
+ assert.equal(verifyStaffInvitation(token,{...user,now:now+86400000}),false);
+ assert.equal(verifyStaffInvitation(token,{...user,id:13}),false);
+ assert.equal(verifyStaffInvitation(token,{...user,phone:"+233241234568"}),false);
+ assert.equal(verifyStaffInvitation(token,{...user,version:4}),false);
+ assert.equal(verifyStaffInvitation(token.slice(0,-1)+(token.endsWith("0")?"1":"0"),user),false);
+ assert.equal(verifyStaffInvitation("garbage",user),false);
+ assert.match(invitationUrl(token,2),/^https:\/\/work\.chalin03\.com\/login#invite=/);
+});
