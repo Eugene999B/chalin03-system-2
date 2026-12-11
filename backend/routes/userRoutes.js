@@ -537,6 +537,7 @@ function normalizeUserRow(user) {
     category_conflict_reason: user.category_conflict_reason || null,
     branches: user.branches || [],
     authenticator_active: user.authenticator_active ?? null,
+    privileged_invitation_state:user.privileged_invitation_state||null,
     security_last_reset_at: user.security_last_reset_at || null,
   };
 }
@@ -655,9 +656,16 @@ router.get("/", requireAuth, requireRole("admin"), async (req, res) => {
         }
       }catch(error){console.warn("Staff security status query unavailable:",error.code||error.name);}
     }
+    const inviteByUserId=new Map();
+    if(isOriginalSystemAdministrator(req.user)&&userIds.length){
+      const keys=userIds.map(id=>"privileged_staff_invite."+id);
+      const [markers]=await pool.query("SELECT setting_key,value_text FROM group_configuration WHERE setting_key IN ("+keys.map(()=>"?").join(",")+")",keys);
+      for(const marker of markers)inviteByUserId.set(Number(marker.setting_key.split(".").at(-1)),marker.value_text);
+    }
     const usersWithBranches = users.map((user) =>
       normalizeUserRow({
         ...user,
+        privileged_invitation_state: inviteByUserId.get(Number(user.id))||null,
         authenticator_active: authByUserId.get(Number(user.id)) ?? null,
         security_last_reset_at: resetByUserId.get(Number(user.id)) || null,
         branches: branchesByUserId.get(user.id) || [],
