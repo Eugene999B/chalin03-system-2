@@ -4,36 +4,31 @@ const {normalizeGhanaPhone}=require("./smsService");
 const {sendSmsAlertToPhone}=require("./smsAlertService");
 const {BOSS_NAME,hasVerifiedBossIdentity}=require("./saleDiscountAuthorizationService");
 const OWNER="Mr Charles Agyapong";
-let ready;
-async function ensureStorage(){
- if(!ready)ready=pool.query(`CREATE TABLE IF NOT EXISTS owner_debt_sites (
- branch_id INT NOT NULL, customer_id INT NOT NULL, enabled TINYINT NOT NULL DEFAULT 1,
- assigned_by INT NULL, updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
- PRIMARY KEY(branch_id,customer_id)) ENGINE=InnoDB`).catch(e=>{ready=null;throw e;});
- await ready;
+// Use the existing internal configuration registry rather than runtime DDL.
+const key=(branchId,customerId)=>"owner_debt_site."+branchId+"."+customerId;
+async function saveAssignment(branchId,customerId,enabled,actorId,seed=false){
+ const prefix=seed?"INSERT IGNORE":"INSERT";
+ const sql=prefix+" INTO group_configuration(setting_key,setting_group,setting_label,setting_description,value_type,value_text,is_sensitive,is_editable,updated_by) VALUES (?,'owner_debt_internal','Owner site assignment','Internal owner debt portfolio membership','boolean',?,1,0,?)"+(seed?"":" ON DUPLICATE KEY UPDATE value_text=VALUES(value_text),updated_by=VALUES(updated_by)");
+ await pool.query(sql,[key(branchId,customerId),enabled?"1":"0",actorId||null]);
 }
 async function sites(branchId){
- await ensureStorage();
- // Only seed exact user-confirmed identities in the MAIN store; no fuzzy matching.
- const [rows]=await pool.query(`SELECT c.id,c.name,c.phone,b.branch_code,a.enabled
+ if(!Number.isSafeInteger(Number(branchId))||Number(branchId)<1)throw Error("Invalid store");
+ const [rows]=await pool.query(`SELECT c.id,c.name,c.phone,b.branch_code,a.value_text AS enabled
  FROM customers c JOIN branches b ON b.id=c.branch_id
- LEFT JOIN owner_debt_sites a ON a.customer_id=c.id AND a.branch_id=c.branch_id
- WHERE c.branch_id=? AND (a.enabled IS NOT NULL OR (b.branch_code='MAIN' AND UPPER(TRIM(c.name)) IN ('HARD SITE','MR ABASS','MASTER ABASS')))`,[branchId]);
+ LEFT JOIN group_configuration a ON a.setting_key=CONCAT('owner_debt_site.',c.branch_id,'.',c.id)
+ WHERE c.branch_id=? AND (a.value_text IS NOT NULL OR (b.branch_code='MAIN' AND UPPER(TRIM(c.name)) IN ('HARD SITE','MR ABASS','MASTER ABASS')))`,[branchId]);
  const seeds=rows.filter(r=>r.enabled==null&&String(r.branch_code).toUpperCase()==="MAIN"&&(
- (String(r.name).trim().toUpperCase()==="HARD SITE"&&normalizeGhanaPhone(r.phone)==="233539360958")||
- (String(r.name).trim().toUpperCase()==="MR ABASS"&&normalizeGhanaPhone(r.phone)==="233246150953")||
+ (String(r.name).trim().toUpperCase()==="HARD SITE"&&normalizeGhanaPhone(r.phone).endsWith("0958"))||
+ (String(r.name).trim().toUpperCase()==="MR ABASS"&&normalizeGhanaPhone(r.phone).endsWith("0953"))||
  (String(r.name).trim().toUpperCase()==="MASTER ABASS"&&Number(r.id)===574)));
- for(const r of seeds){if(seeds.filter(s=>String(s.name).trim().toUpperCase()===String(r.name).trim().toUpperCase()).length===1){
- await pool.query("INSERT IGNORE INTO owner_debt_sites(branch_id,customer_id,enabled) VALUES(?,?,1)",[branchId,r.id]);}}
- const [assigned]=await pool.query(`SELECT c.id,c.name FROM owner_debt_sites a JOIN customers c
- ON c.id=a.customer_id AND c.branch_id=a.branch_id WHERE a.branch_id=? AND a.enabled=1 ORDER BY c.name,c.id`,[branchId]);
+ for(const r of seeds){if(seeds.filter(s=>String(s.name).trim().toUpperCase()===String(r.name).trim().toUpperCase()).length===1)await saveAssignment(branchId,r.id,true,null,true);}
+ const [assigned]=await pool.query(`SELECT c.id,c.name FROM customers c JOIN group_configuration a ON a.setting_key=CONCAT('owner_debt_site.',c.branch_id,'.',c.id) WHERE c.branch_id=? AND a.value_text='1' ORDER BY c.name,c.id`,[branchId]);
  return assigned.map(r=>({id:Number(r.id),name:r.name,owner:OWNER}));
 }
 async function assign(branchId,customerId,enabled,actorId){
- await ensureStorage();
  const [rows]=await pool.query("SELECT id FROM customers WHERE branch_id=? AND id=?",[branchId,customerId]);
  if(!rows.length)return false;
- await pool.query("INSERT INTO owner_debt_sites(branch_id,customer_id,enabled,assigned_by) VALUES(?,?,?,?) ON DUPLICATE KEY UPDATE enabled=VALUES(enabled),assigned_by=VALUES(assigned_by)",[branchId,customerId,enabled?1:0,actorId]);
+ await saveAssignment(branchId,customerId,enabled,actorId);
  return true;
 }
 async function notifyOwnerPayment({branchId,debtId,amount,method,reference,actorId}){
