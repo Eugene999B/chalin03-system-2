@@ -392,7 +392,11 @@ router.get("/price-changes",requireRole("admin","manager","auditor"),async(req,r
       const [users]=await pool.query("SELECT id,full_name FROM users WHERE id IN ("+actorIds.map(()=>"?").join(",")+")",actorIds);
       users.forEach(u=>names.set(Number(u.id),u.full_name));
     }
-    const rows=events.map(e=>{
+    const {excludeEnginesMotorbikes,isEngineOrMotorbike}=require("../services/productReportingScope");
+    const excluded=excludeEnginesMotorbikes(req.query.exclude_engines_motorbikes);
+    const unknown=excluded?events.filter(e=>!e.current_product_name).length:0;
+    const selected=excluded?events.filter(e=>e.current_product_name&&!isEngineOrMotorbike({name:e.current_product_name,category:e.current_category})):events;
+    const rows=selected.map(e=>{
       const m=parse(e.metadata_json),oldCost=price(m.before?.cost_price),newCost=price(m.after?.cost_price),
         oldSell=price(m.before?.selling_price),newSell=price(m.after?.selling_price);
       return {date:new Date(e.created_at).toISOString().replace("T"," ").slice(0,19),
@@ -416,7 +420,7 @@ router.get("/price-changes",requireRole("admin","manager","auditor"),async(req,r
       generatedBy:req.user?.full_name||req.user?.username,
       filename:"chalin03-price-changes-"+branchId+"-"+from+"-"+to,primarySectionName:"Price Changes",columns:cols,rows,
       metrics:[["Recorded changes",rows.length],["Distinct product IDs",new Set(rows.map(r=>r.product_id)).size],
-        ["Incomplete price records",rows.filter(r=>r.completeness!=="Recorded").length]],
+        ["Incomplete price records",rows.filter(r=>r.completeness!=="Recorded").length],["Product scope",excluded?"Engine and motorbike names/current categories excluded":"All recorded master-price changes"],["Records omitted by scope",events.length-rows.length],["Of omitted records, classification unavailable",unknown]],
       sections:[{name:"Audit Evidence",columns:[label("audit_id","Audit ID"),label("action","Action",2),label("evidence","Original audit details",4)],rows}]});
   }catch(e){
     console.error("Price change register export failed",e?.code||e?.name);
