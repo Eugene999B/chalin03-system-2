@@ -120,9 +120,10 @@ router.get(
           COALESCE(SUM(s.total - s.tax_amount), 0) AS net_sales_before_tax,
           COALESCE(SUM(sale_costs.total_cost), 0) AS total_cost,
           COALESCE(
-            SUM((s.total - s.tax_amount) - sale_costs.total_cost),
+            SUM(CASE WHEN sale_costs.total_cost IS NOT NULL THEN (s.total - s.tax_amount) - sale_costs.total_cost ELSE 0 END),
             0
-          ) AS gross_profit
+          ) AS gross_profit,
+          SUM(CASE WHEN sale_costs.total_cost IS NULL THEN 1 ELSE 0 END) AS missing_cost_receipts
          FROM sales s
          LEFT JOIN (
           SELECT
@@ -483,12 +484,13 @@ router.get(
           ),
           total_cost: Number(profitSummary.total_cost || 0),
           gross_profit_before_returns: grossProfitBeforeReturns,
+          missing_cost_receipts:Number(profitSummary.missing_cost_receipts||0),
           gross_profit: grossProfit,
           total_expenses: totalExpenses,
           net_profit: netProfit,
           total_refunds: totalRefunds,
           recovered_return_cost: recoveredReturnCost,
-          profit_basis: "Gross profit after financial refunds: completed non-voided pretax sales less historical sold-item cost and dated financial refunds, plus quantity-weighted historical returned cost. Net profit deducts active expenses once. Indicative profit: stock-only debt credits, refunded tax and other costs require separate accounting reconciliation.",
+          profit_basis: "Gross profit after financial refunds: completed non-voided pretax sales less historical sold-item cost and dated financial refunds, plus quantity-weighted historical returned cost. Net profit deducts active expenses once. Indicative profit: receipts lacking item-cost evidence are excluded from gross margin. Stock-only debt credits, refunded tax and other costs require separate accounting reconciliation.",
 
           outstanding_debts: Number(debtSummary.outstanding_debts || 0),
           active_debt_count: Number(debtSummary.active_debt_count || 0),

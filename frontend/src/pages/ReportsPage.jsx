@@ -456,22 +456,22 @@ export default function ReportsPage() {
       note: "Store costs",
     },
     {
-      label: "Net Profit",
+      label: "Indicative Net Profit",
       value: summary?.net_profit,
-      note: "Adjusted gross profit minus expenses",
+      note: "Adjusted gross margin minus expenses; historical cost and refund tax require review",
     },
   ];
 
   const cashPosition = [
     {
-      label: "Amount Paid",
+      label: "Lifetime Paid on Selected Sales",
       value: summary?.total_amount_paid,
-      note: "Money received on sales",
+      note: "Current receipt-level paid amount, not period cash receipts",
     },
     {
-      label: "Sales Balance",
+      label: "Current Sales Balance",
       value: summary?.total_sales_balance,
-      note: "Unpaid balance on sales",
+      note: "Current unpaid balance on selected receipts",
     },
     {
       label: "Outstanding Debts",
@@ -506,6 +506,7 @@ export default function ReportsPage() {
       </div>
 
       {error && <div className="error-box">{error}</div>}
+      {Number(summary?.missing_cost_receipts)>0&&<div role="alert" className="error-box">{summary.missing_cost_receipts} receipt(s) have no historical item-cost evidence. Their margin has been excluded; the profit figure is incomplete.</div>}
 
       <section style={styles.filterPanel}>
         <div>
