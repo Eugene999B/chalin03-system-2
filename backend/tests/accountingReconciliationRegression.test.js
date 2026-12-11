@@ -4,7 +4,7 @@ const assert=require("node:assert/strict");
 const {buildProfitAndLoss,buildLedger}=require("../services/accountingIntelligenceService");
 const sales={total_sales:95,total_discount:10,total_tax:5,total_paid:80,total_balance:15,at_sale_collected:40};
 const expenses={total_expenses:10};
-const purchases={total_purchases:25,amount_paid:5};
+const purchases={total_purchases:25,amount_paid:20,payments_in_period:5};
 const returns={total_return_amount:5};
 const debts={new_debt_amount:55,debt_payments:40};
 test("discount and tax are deducted once from invoice value",()=>{
@@ -24,6 +24,6 @@ test("ledger does not double count later debt payments or unpaid balances",async
  assert.equal(r.rows.some(x=>x.account_code==="1250"),false);
 });
 test("no period activity gives zero estimate and no phantom cash",()=>{
- const r=buildProfitAndLoss({sales:{total_sales:0,total_discount:0,total_tax:0,at_sale_collected:0},expenses:{total_expenses:0},purchases:{total_purchases:0,amount_paid:0},returns:{total_return_amount:0},debts:{debt_payments:0}});
+ const r=buildProfitAndLoss({sales:{total_sales:0,total_discount:0,total_tax:0,at_sale_collected:0},expenses:{total_expenses:0},purchases:{total_purchases:0,amount_paid:0,payments_in_period:0},returns:{total_return_amount:0},debts:{debt_payments:0}});
  assert.equal(r.net_sales,0);assert.equal(r.conservative_cash_position,0);
 });
