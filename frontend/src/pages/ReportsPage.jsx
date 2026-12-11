@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import axiosClient from "../api/axiosClient";
 import StaffPlanningPeriods from "../components/StaffPlanningPeriods";
+import ProductScopeReport from "../components/ProductScopeReport";
 import ExecutiveReportingStudio from "../components/ExecutiveReportingStudio";
 import { useAuth } from "../context/AuthContext";
 
@@ -239,6 +240,7 @@ export default function ReportsPage() {
   const [recentStockTransfers, setRecentStockTransfers] = useState([]);
   const [recentStockAdjustments, setRecentStockAdjustments] = useState([]);
 
+  const [excludeProductScope,setExcludeProductScope]=useState(false);
   const [from, setFrom] = useState("");
   const [to, setTo] = useState("");
 
@@ -482,6 +484,9 @@ export default function ReportsPage() {
     <div className="boss-mobile-fix" style={styles.page}>
       <MobilePageFix />
       <StaffPlanningPeriods user={user} branchKey={branchId}/>
+      <ProductScopeReport branchKey={branchId} from={from} to={to} enabled={excludeProductScope} onEnabledChange={setExcludeProductScope}/>
+      {excludeProductScope&&<div style={{display:"flex",gap:10,flexWrap:"wrap",marginBottom:16}}><label>From <input type="date" value={from} onChange={e=>setFrom(e.target.value)}/></label><label>To <input type="date" value={to} onChange={e=>setTo(e.target.value)}/></label></div>}
+      <div hidden={excludeProductScope}>
       <ExecutiveReportingStudio context="reports" storeCode={currentStoreCode}
         storeKey={branchId} from={from} to={to} />
 
@@ -892,6 +897,7 @@ export default function ReportsPage() {
           </div>
         )}
       </section>
+      </div>
     </div>
   );
 }
