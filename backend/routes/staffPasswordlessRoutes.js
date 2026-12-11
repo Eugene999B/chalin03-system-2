@@ -14,6 +14,7 @@ const {writeAuditEvent}=require("../services/auditTrailService");
 const auth=require("./authRoutes").commandGateAuth;
 const s=require("../services/staffPasswordlessCrypto");
 const {payloadOf,verifyStaffInvitation}=require("../services/staffAccountInvitation");
+const privilegedInvite=require("../services/privilegedStaffInvitationService");
 const router=express.Router();
 const {issueStaffSession}=require("../services/staffCookieSession");
 const {verifyStaffProtectedAction}=require("../services/staffProtectedActionService");
@@ -134,6 +135,8 @@ router.post("/start",action(async(req,res)=>{
  if(!user||!Number(user.is_active)||Number(user.is_login_locked))return deny(res);
  if(!(await accessFor(user,workspace,branch)))return deny(res);
  const alreadyEnrolled=await enrolled(user.id);
+ const pending=await privilegedInvite.state(user.id);
+ if(!alreadyEnrolled&&pending&&pending.value_text!=="enrolled"&&(!invitation||pending.value_text!=="invited"))return deny(res,403);
  if(invitation&&alreadyEnrolled)return res.status(409).json({status:"error",code:"INVITATION_USED",message:"This account is already set up. Sign in normally using Authenticator or your passkey."});
  // A public username can never bootstrap the original administrator.
  if(isOriginalSystemAdministrator(user)&&!alreadyEnrolled){
@@ -274,6 +277,7 @@ router.post("/setup/confirm",action(async(req,res)=>{
   const [exists]=await conn.query("SELECT user_id FROM staff_passwordless_identities WHERE user_id=? FOR UPDATE",[row.user_id]);
   if(exists.length){await conn.rollback();return deny(res,409);}
   await conn.query("INSERT INTO staff_passwordless_identities(user_id,secret_ciphertext,secret_iv,secret_tag,verified_at,last_totp_counter) VALUES(?,?,?,?,UTC_TIMESTAMP(),?)",[row.user_id,row.pending_ciphertext,row.pending_iv,row.pending_tag,counter]);
+  await privilegedInvite.completeIfPending(conn,row.user_id);
   codes=s.newBackupCodes(row.user_id);
   for(const item of codes)await conn.query("INSERT INTO staff_passwordless_backup_codes(user_id,code_digest) VALUES(?,?)",[row.user_id,item.digest]);
   await conn.query("UPDATE staff_passwordless_challenges SET consumed_at=UTC_TIMESTAMP(),pending_ciphertext=NULL,pending_iv=NULL,pending_tag=NULL WHERE user_id=? AND consumed_at IS NULL",[row.user_id]);
