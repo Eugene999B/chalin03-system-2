@@ -353,6 +353,7 @@ app.use(
   reconcileCreditReturnDebts,
   debtReminderRoutes
 );
+app.use("/api/owner-debt", requireAuth, sparePartsBoundary, require("./routes/ownerDebtPortfolioRoutes"));
 app.use("/api/reports", requireAuth, sparePartsBoundary, reportRoutes);
 app.use(
   "/api/users",
