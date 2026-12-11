@@ -56,7 +56,7 @@ function productRows(data,period){
   if(q<0||(o!==null&&o<0))throw Error("Negative reconstructed stock for product "+pid+"; ledger requires reconciliation.");
   const post=(audit.get(pid)||[]).filter(a=>timestamp(a.created_at)>=+period.cutoff);
   const detailChanged=post.some(a=>["UPDATE_PRODUCT_DETAILS","UPDATE_PRODUCT","DELETE_PRODUCT"].includes(a.action));
-  const priceEvents=[...(costEvents.get(pid)||[]).filter(a=>timestamp(a.at)>=+period.cutoff),...post.filter(a=>["DIRECT_PRODUCT_MASTER_PRICE_CHANGE","APPROVED_PRODUCT_MASTER_PRICE_CHANGE"].includes(a.action)).map(a=>({at:a.created_at,sequence:a.id,kind:"price",metadata:a.metadata_json}))].sort((a,b)=>timestamp(a.at)-timestamp(b.at)||Number(a.sequence||0)-Number(b.sequence||0));
+  const priceEvents=[...(costEvents.get(pid)||[]).filter(a=>timestamp(a.at)>=+period.cutoff),...post.filter(a=>["DIRECT_PRODUCT_MASTER_PRICE_CHANGE","APPROVED_PRODUCT_MASTER_PRICE_CHANGE","MANAGER_PRODUCT_MASTER_PRICE_CHANGE"].includes(a.action)).map(a=>({at:a.created_at,sequence:a.id,kind:"price",metadata:a.metadata_json}))].sort((a,b)=>timestamp(a.at)-timestamp(b.at)||Number(a.sequence||0)-Number(b.sequence||0));
   let cost=p.cost_price,selling=p.selling_price,notes=[];
   // A later purchase can change master cost but may not preserve its previous value.
   for(const event of priceEvents.slice().reverse()){
