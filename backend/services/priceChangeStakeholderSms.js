@@ -10,7 +10,7 @@ async function notifyPriceChange({branchId,actorId,message,reference},db=pool,se
  const [rows]=await db.query(`SELECT DISTINCT u.id,u.full_name,u.role,u.is_active,u.phone,u.login_phone_normalized
  FROM users u LEFT JOIN user_branch_access a ON a.user_id=u.id AND a.branch_id=? AND a.can_access=1
  WHERE u.is_active=1 AND u.role IN ('admin','auditor') AND
- (u.can_access_all_branches=1 OR u.default_branch_id=? OR a.user_id IS NOT NULL OR LOWER(TRIM(u.full_name))=?)`,[branchId,branchId,BOSS_NAME]);
+ (u.can_access_all_branches=1 OR u.default_branch_id=? OR a.user_id IS NOT NULL)`,[branchId,branchId]);
  const [bosses]=await db.query("SELECT id,full_name,role,is_active,phone,login_phone_normalized FROM users WHERE LOWER(TRIM(full_name))=? AND is_active=1 LIMIT 2",[BOSS_NAME]);
  const boss=bosses[0];if(hasVerifiedBossIdentity(boss,bosses))rows.push(boss);
  const phones=new Map();for(const u of rows){const phone=normalizeGhanaPhone(u.login_phone_normalized||u.phone);if(phone)phones.set(phone,u.id);}
