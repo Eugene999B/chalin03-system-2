@@ -501,6 +501,10 @@ async function startServer() {
       `Read-only schema readiness checked ${schemaReadiness.checked_tables.length} required table(s); runtime schema mutation is disabled.`
     );
 
+    // A configured account is only prepared disabled; startup never sends its invitation.
+    try { await require("./services/privilegedStaffInvitationService").prepareConfiguredAdmin(); }
+    catch (error) { console.warn("Privileged account preparation unavailable:",error.code||error.name); }
+
     app.listen(PORT, () => {
       console.log(`Server running on port ${PORT}`);
       console.log(`Environment: ${process.env.NODE_ENV || "development"}`);
