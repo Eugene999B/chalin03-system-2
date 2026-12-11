@@ -1504,7 +1504,9 @@ router.get(
       let period;
       try { period=reportingPeriod(cleanText(req.query.from),cleanText(req.query.to)); }
       catch(error){return res.status(400).json({status:"error",message:error.message});}
-      const products = period ? await loadHistoricalProducts(pool,branchId,period) : (await pool.query(
+      const {excludeEnginesMotorbikes,isEngineOrMotorbike}=require("../services/productReportingScope");
+      const excluded=excludeEnginesMotorbikes(req.query.exclude_engines_motorbikes);
+      const allProducts = period ? await loadHistoricalProducts(pool,branchId,period) : (await pool.query(
         `SELECT
           id,
           branch_id,
@@ -1523,6 +1525,7 @@ router.get(
          ORDER BY name ASC`,
         [branchId]
       ))[0];
+      const products=excluded?allProducts.filter(p=>!isEngineOrMotorbike(p)):allProducts;
 
       const workbook = new ExcelJS.Workbook();
       workbook.creator = "Chalin 03 System";
@@ -1564,6 +1567,13 @@ router.get(
         });
       });
 
+      if(excluded){
+        const scope=workbook.addWorksheet("Product Scope");
+        scope.columns=[{header:"Item",key:"item"},{header:"Explanation",key:"explanation"}];
+        scope.addRow({item:"Exclusion",explanation:"Names or current categories containing engine or motorbike (including motor bike / motor-bike) are excluded."});
+        scope.addRow({item:"Products excluded",explanation:allProducts.length-products.length});
+        styleWorksheet(scope);
+      }
       if(period){
         const notes=workbook.addWorksheet("Historical Basis");
         notes.columns=[{header:"Item",key:"item"},{header:"Explanation",key:"explanation"}];
@@ -4529,7 +4539,9 @@ router.get(
       const to = cleanText(req.query.to);
       const warnings = [];
 
-      const [products] = await pool.query(
+      const {excludeEnginesMotorbikes,isEngineOrMotorbike}=require("../services/productReportingScope");
+      const excluded=excludeEnginesMotorbikes(req.query.exclude_engines_motorbikes);
+      const [allProducts] = await pool.query(
         `SELECT
           id,
           branch_id,
@@ -4548,6 +4560,7 @@ router.get(
         [branchId]
       );
 
+      const products=excluded?allProducts.filter(p=>!isEngineOrMotorbike(p)):allProducts;
       const productMap = new Map();
       const productNameMap = new Map();
       const ledgerMap = new Map();
@@ -5176,6 +5189,7 @@ router.get(
       summaryWorksheet.addRow({metric: "Total units added in selected period", value: periodAdded});
       summaryWorksheet.addRow({metric: "Total units removed in selected period", value: periodRemoved});
       summaryWorksheet.addRow({metric: "Net recorded stock movement in selected period", value: periodAdded - periodRemoved});
+      summaryWorksheet.addRow({metric:"Product scope",value:excluded?"Engine and motorbike names/current categories excluded ("+(allProducts.length-products.length)+" products).":"All active products."});
       summaryWorksheet.addRow({metric: "Scope note", value: "Recorded ledger events for currently active products; current quantities are not historical closing balances."});
 
       if (warnings.length > 0) {
