@@ -8,6 +8,7 @@ import DebtReminderSettingsPanel from "../components/DebtReminderSettingsPanel";
 import CustomerCreditSettingsPanel from "../components/CustomerCreditSettingsPanel";
 import OwnershipReconciliationPanel from "../components/OwnershipReconciliationPanel";
 import SalesPlanningScenario from "../components/SalesPlanningScenario";
+import OwnerDebtPortfolio from "../components/OwnerDebtPortfolio";
 import { useAuth } from "../context/AuthContext";
 
 const SYSTEM_ADMIN_ID = 1;
@@ -93,6 +94,7 @@ export default function SparePartsUsersSettingsWithDebtRemindersPage() {
   return (
     <>
       <CustomerFeatureControlsPanel />
+      <OwnerDebtPortfolio settings />
       <ExecutiveBusinessIntelligenceSettingsPanel />
 
       {systemAdministrator ? (
