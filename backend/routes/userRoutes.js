@@ -26,6 +26,8 @@ const {
 } = require("../services/userIdentityPreservationService");
 
 const router = express.Router();
+const privilegedInvite=require("../services/privilegedStaffInvitationService");
+router.post("/:id/setup-invitation",requireAuth,requireRole("admin"),async(req,res)=>{try{const id=Number(req.params.id);if(!Number.isSafeInteger(id)||id<1)return res.status(400).json({message:"Invalid account."});const result=await privilegedInvite.invite(req,id);return res.json({status:"success",invitation_status:result.status,message:result.accepted?"Setup link submitted. Account is usable only after verification.":"SMS not accepted. Resend after the cooldown."});}catch(e){console.warn("Privileged invitation",e.code||e.name);return res.status(e.statusCode||500).json({message:e.statusCode?e.message:"Could not issue setup invitation."});}});
 
 const SYSTEM_ADMIN_ID = Number(process.env.SYSTEM_ADMIN_USER_ID || 1);
 const SYSTEM_ADMIN_USERNAME = String(
@@ -1351,6 +1353,8 @@ router.patch(
         });
       }
 
+      const pendingInvite=await privilegedInvite.state(targetUserId);
+      if(pendingInvite&&["prepared","invited"].includes(pendingInvite.value_text))return res.status(409).json({message:"Use the controlled setup invitation action for this pending administrator."});
       const newStatus = !user.is_active;
 
       if (
