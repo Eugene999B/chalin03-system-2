@@ -6,6 +6,7 @@ const {pool} = require("../config/db");
 const {writeAuditEvent} = require("../services/auditTrailService");
 const {BOSS_NAME,hasVerifiedBossIdentity}=require("../services/saleDiscountAuthorizationService");
 const {sendOwnerSmsAlert}=require("../services/smsAlertService");
+const {notifyPriceChange}=require("../services/priceChangeStakeholderSms");
 const {operationalApprovalExecutionMiddleware} = require("../middleware/operationalApprovalExecutionMiddleware");
 const {createOperationalRequest,hashPayload} = require("../services/operationalApprovalService");
 const {
@@ -94,8 +95,8 @@ async function notifyManagerPriceOwner(change,send=sendOwnerSmsAlert){
 async function managerPriceResponse(req,res,connection,product,after,reason){
   const change=await applyManagerPrice({req,connection,product,after,reason});
   await connection.commit();
-  const notification=await notifyManagerPriceOwner(change);
-  return res.json({status:"success",pending_approval:false,product_id:product.id,old_prices:change.before,new_prices:change.after,notification,message:"Price updated immediately. Boss notification recorded; SMS status: "+notification.sms+". Other product details were not changed."});
+  const notification=await notifyPriceChange(change);
+  return res.json({status:"success",pending_approval:false,product_id:product.id,old_prices:change.before,new_prices:change.after,notification,message:"Price updated immediately. Boss notification recorded; stakeholder SMS status: "+notification.status+". Other product details were not changed."});
 }
 
 async function sendRequest(req,res){
@@ -265,7 +266,8 @@ async function executeApprovedPrice({req,branchId,productId,approvalId,approvedB
       [JSON.stringify({product_id:productId,old_prices:current,new_prices:after}),approvalId]
     );
     await connection.commit();
-    return {status:"success",message:"Approved price change is now active. Historical receipts remain untouched.",
+    const notification=await notifyPriceChange({branchId,actorId:approvedBy,reference:"approved-price-"+approvalId,message:product.name+": "+changeSummary(current,after)+"; requested by #"+approval.requested_by+", approved by "+(req.user?.full_name||"#"+approvedBy)});
+    return {notification,status:"success",message:"Approved price change is now active. Historical receipts remain untouched.",
       product_id:productId,old_prices:current,new_prices:after};
   }catch(e){
     await connection.rollback().catch(()=>{});
