@@ -76,6 +76,8 @@ async function audit(req,id,verb){
 async function sessionFor(req,userId,workspaceCode,branchId,verifiedVersion,passkey=null){
  const user=await getUser(userId);
  if(!user||!Number(user.is_active)||Number(user.is_login_locked))throw new Error("Account inactive");
+ const pending=await privilegedInvite.state(userId);
+ if(pending&&pending.value_text!=="enrolled")throw new Error("Account setup incomplete");
  if(verifiedVersion!==undefined&&Number(user.token_version||0)!==Number(verifiedVersion))throw new Error("Account security state changed");
  const a=await accessFor(user,workspaceCode,branchId);if(!a)throw new Error("Workspace revoked");
  const category=await auth.loadUserCategoryState(user);
@@ -132,11 +134,13 @@ router.post("/start",action(async(req,res)=>{
  }else{
   const look=await auth.findUsersForLogin(name);user=look.users?.[0];
  }
- if(!user||!Number(user.is_active)||Number(user.is_login_locked))return deny(res);
- if(!(await accessFor(user,workspace,branch)))return deny(res);
+ if(!user||Number(user.is_login_locked))return deny(res);
  const alreadyEnrolled=await enrolled(user.id);
  const pending=await privilegedInvite.state(user.id);
- if(!alreadyEnrolled&&pending&&pending.value_text!=="enrolled"&&(!invitation||pending.value_text!=="invited"))return deny(res,403);
+ const invitedPending=Boolean(invitation&&pending?.value_text==="invited"&&!alreadyEnrolled);
+ if(!Number(user.is_active)&&!invitedPending)return deny(res,403);
+ if(pending&&pending.value_text!=="enrolled"&&!invitedPending)return deny(res,403);
+ if(!(await accessFor(user,workspace,branch)))return deny(res);
  if(invitation&&alreadyEnrolled)return res.status(409).json({status:"error",code:"INVITATION_USED",message:"This account is already set up. Sign in normally using Authenticator or your passkey."});
  // A public username can never bootstrap the original administrator.
  if(isOriginalSystemAdministrator(user)&&!alreadyEnrolled){
@@ -160,7 +164,7 @@ router.post("/start",action(async(req,res)=>{
  const phone=normalizeGhanaPhone(user.login_phone_normalized||user.phone),config=getSmsConfig();
  if(!phone)return deny(res);
  // Duplicated staff phone assignments require admin correction before onboarding.
- const [matchingPhones]=await pool.query("SELECT COUNT(*) AS n FROM users WHERE login_phone_normalized=? AND is_active=1",[phone]);
+ const [matchingPhones]=await pool.query("SELECT COUNT(*) AS n FROM users WHERE login_phone_normalized=? AND (is_active=1 OR id=?)",[phone,user.id]);
  if(Number(matchingPhones[0]?.n||0)!==1)return deny(res);
  if(!config.enabled||config.provider==="mock")return res.status(503).json({status:"error",message:"Phone verification is not available. Contact the administrator."});
  if(!(await belowLimit(user.id,"sms_enroll",s.MAX_SMS_PER_HOUR,60))){res.set("Retry-After","3600");return res.status(429).json({status:"error",code:"RATE_LIMITED",message:"Too many verification SMS requests. Retry after the hourly limit expires or contact the System Administrator."});}
@@ -272,7 +276,9 @@ router.post("/setup/confirm",action(async(req,res)=>{
   const counter=s.matchedCounter(secret,String(req.body?.code||""));
   if(counter===null){await markFailure(conn,row);await conn.commit();return incorrectCode(res,row);}
   const [current]=await conn.query("SELECT token_version,is_active,is_login_locked FROM users WHERE id=? FOR UPDATE",[row.user_id]);
-  if(!current[0]||!Number(current[0].is_active)||Number(current[0].is_login_locked)){await conn.rollback();return deny(res,403);}
+  const pending=await privilegedInvite.state(row.user_id,conn,true);
+  const invitedPending=pending?.value_text==="invited"&&Boolean(row.sms_sent_at)&&Boolean(row.sms_pin_digest);
+  if(!current[0]||Number(current[0].is_login_locked)||(!Number(current[0].is_active)&&!invitedPending)||(pending&&pending.value_text!=="enrolled"&&!invitedPending)){await conn.rollback();return deny(res,403);}
   verifiedVersion=Number(current[0].token_version||0);
   const [exists]=await conn.query("SELECT user_id FROM staff_passwordless_identities WHERE user_id=? FOR UPDATE",[row.user_id]);
   if(exists.length){await conn.rollback();return deny(res,409);}
