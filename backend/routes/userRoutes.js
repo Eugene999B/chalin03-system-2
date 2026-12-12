@@ -838,11 +838,12 @@ router.post("/", requireAuth, requireRole("admin"), async (req, res) => {
       }
     }
 
-    if(invitationState==="not_enabled") await notifyStaffAccount({userId:result.insertId,event:"created",actorId:req.user.id,branchId});
+    const notice=invitationState==="not_enabled"?await notifyStaffAccount({userId:result.insertId,event:"created",actorId:req.user.id,branchId}):null;
     return res.status(201).json({
       status: "success",
       message: "User created successfully.",
       invitation_status: invitationState,
+      account_sms_status:notice?.status||invitationState,
       user: normalizeUserRow(createdUser),
     });
   } catch (error) {
@@ -950,6 +951,8 @@ router.patch("/:id/role", requireAuth, requireRole("admin"), async (req, res) =>
         message: "Only the original System Administrator may assign the Admin role.",
       });
     }
+    const pending=await privilegedInvite.state(targetUserId,connection,true);
+    if(pending&&["prepared","invited"].includes(pending.value_text)){await connection.rollback();return res.status(409).json({message:"Complete the controlled administrator invitation before changing this pending account role."});}
     const previousRole = String(target.role || "").toLowerCase();
     if (previousRole === newRole) {
       await connection.rollback();
@@ -1095,6 +1098,8 @@ router.put("/:id", requireAuth, requireRole("admin"), async (req, res) => {
       });
     }
 
+    const pending=await privilegedInvite.state(Number(id));
+    if(pending&&["prepared","invited"].includes(pending.value_text))return res.status(409).json({message:"Complete the controlled administrator invitation before editing this pending account."});
     const isDelegatedSystemAdmin =
       String(existingUser.role || "").toLowerCase() === "admin" &&
       String(existingUser.category_assignment_status || "").toLowerCase() ===
