@@ -8,6 +8,7 @@ const roleName=r=>ROLES[String(r||"").toLowerCase()]||"Staff";
 function noticeText(event,details={}){
  const role=roleName(details.role);
  const messages={
+ current_status:"Your current CHALIN03 staff role is "+role+". Sign in to review your assigned access.",
  created:"Your staff account has been created. Assigned role: "+role+". Contact your administrator for secure setup.",
  enrolled:"Your Authenticator setup is complete. Your account is ready. Assigned role: "+role+". Keep your recovery codes private.",
  role_changed:"Your staff role changed from "+roleName(details.previousRole)+" to "+role+". Sign in again to review your access.",
