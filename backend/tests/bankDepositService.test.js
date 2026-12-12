@@ -16,7 +16,7 @@ test("bank deposit MySQL ledger: duplicate, exact amounts, filtering, rollback a
  await db.query("INSERT INTO branches VALUES(1),(2)");
  await db.query("CREATE TABLE schema_migrations(migration_name VARCHAR(150) PRIMARY KEY,description TEXT,applied_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP)");
  const sql=fs.readFileSync(path.join(__dirname,"../migrations/20261212_bank_deposit_ledger.sql"),"utf8");
- for(const q of sql.split(";").map(x=>x.trim()).filter(Boolean))await db.query(q);
+ await require("../scripts/sqlScriptRunner").executeSqlScript(db,sql,"bank deposit fixture migration");
  const a=await createDeposit(db,1,manager,input,audit);
  await assert.rejects(()=>createDeposit(db,1,manager,{...input,bank_name:"test bank",reference:"slip-01"},audit),{statusCode:409});
  await createDeposit(db,1,manager,{...input,reference:"SLIP-02",deposit_date:"2026-09-01",amount:"200.50",funding_source:"owner_funds"},audit);
