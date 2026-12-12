@@ -336,6 +336,7 @@ export default function Layout({reportingSections=null,children=null} = {}) {
       }
 
       if (canManage) {
+        auditItems.unshift({title:"Bank Deposits",description:"Record bank deposits and review money deposited by date, bank and staff",path:"/bank-deposits",icon:"🏦",keywords:"bank deposits cash transfer money bank slip statement reconciliation"});
         auditItems.unshift({
           title: "Employment & HR Documents",
           description: "Prepare new-hire letters before worker registration",

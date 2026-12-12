@@ -1,0 +1,30 @@
+"use strict";
+const express=require("express");
+const {pool}=require("../config/db");
+const {requireRole}=require("../middleware/roleMiddleware");
+const {requirePermission}=require("../middleware/permissionMiddleware");
+const {writeAuditEvent}=require("../services/auditTrailService");
+const {sendAuditExport}=require("../services/sparePartsAuditExportService");
+const {report,createDeposit,changeStatus}=require("../services/bankDepositService");
+const router=express.Router();
+router.use(requireRole("admin","manager"),requirePermission("page.spare_parts.bank_deposits.view"));
+const branch=req=>req.sparePartsBranch.id;
+const audit=req=>async(connection,id,action)=>{
+ const result=await writeAuditEvent({connection,req,branchId:branch(req),userId:req.user.id,entityType:"bank_deposit",entityId:String(id),action,details:action+" #"+id,severity:"notice"});
+ if(!result)throw Error("Deposit audit write unavailable");
+};
+const handler=fn=>async(req,res)=>{try{res.set("Cache-Control","private,no-store");await fn(req,res);}catch(e){console.warn("Bank deposits",e.code||e.name);if(res.headersSent)return res.end();res.status(e.statusCode||(e.code==="ER_NO_SUCH_TABLE"?503:500)).json({message:e.statusCode?e.message:e.code==="ER_NO_SUCH_TABLE"?"Bank deposit ledger migration is not yet installed.":"Bank deposit request could not be completed."});}};
+router.get("/",handler(async(req,res)=>res.json(await report(pool,branch(req),req.query))));
+router.post("/",handler(async(req,res)=>res.status(201).json(await createDeposit(pool,branch(req),req.user,req.body,audit(req)))));
+router.post("/:id/verify",requireRole("admin"),handler(async(req,res)=>res.json(await changeStatus(pool,branch(req),req.user,req.params.id,"verify",req.body,audit(req)))));
+router.post("/:id/void",requireRole("admin"),handler(async(req,res)=>res.json(await changeStatus(pool,branch(req),req.user,req.params.id,"void",req.body,audit(req)))));
+router.get("/export",handler(async(req,res)=>{
+ const format=String(req.query.format||"pdf");if(!["pdf","xlsx","docx"].includes(format))return res.status(400).json({message:"Invalid export format."});
+ const r=await report(pool,branch(req),req.query,true),c=(key,label,width=1)=>({key,label,width});
+ const groupCols=[c("label","Group",2),c("count","Deposits"),c("amount","Amount GHS")];
+ const rows=r.rows.map(x=>({...x,account:"•••• "+x.account_last4,amount:x.amount}));
+ const details=[c("id","ID"),c("deposit_date","Date"),c("bank_name","Bank",2),c("reference","Bank reference",2),c("amount","Amount GHS"),c("status","Status"),c("deposited_by","Deposited by",2),c("recorded_by_name","Recorded by",2)];
+ const sections=[{name:"By bank",columns:groupCols,rows:r.by_bank},{name:"By date",columns:groupCols,rows:r.by_date},{name:"By funding source",columns:groupCols,rows:r.by_source},{name:"By recorder",columns:groupCols,rows:r.by_staff},{name:"Account and payment details",columns:[c("id","ID"),c("bank_branch","Bank branch/channel",2),c("account_name","Account name",2),c("account","Account suffix"),c("method","Method"),c("funding_source","Source",2),c("purpose","Purpose",2),c("notes","Notes",3)],rows},{name:"Audit and verification",columns:[c("id","ID"),c("created_at","Recorded at UTC",2),c("verified_by_name","Verified by",2),c("verified_at","Verified at UTC",2),c("verification_reference","Statement reference",2),c("voided_by_name","Voided by",2),c("voided_at","Voided at UTC",2),c("void_reason","Void reason",3)],rows}];
+ await sendAuditExport(res,{format,title:"CHALIN03 | Bank deposits",description:"Recorded bank deposit evidence, not sales revenue, an expense or a bank balance. Voided entries excluded from active totals. Verified means reviewed by a second administrator against the supplied reference, not confirmation from a bank API.",branch:req.sparePartsBranch.branch_code+" — "+req.sparePartsBranch.name,period:(r.filters.from||"Earliest")+" to "+(r.filters.to||"Latest"),fromDate:r.filters.from,toDate:r.filters.to,generatedBy:req.user.full_name,filename:"CHALIN03-bank-deposits-"+(r.filters.from||"earliest")+"-"+(r.filters.to||"latest"),primarySectionName:"Deposit register",columns:details,rows,sections,metrics:[["Bank filter",r.filters.bank||"All"],["Status filter",r.filters.status],["Method filter",r.filters.method||"All"],["Funding filter",r.filters.source||"All"],["Search",r.filters.q||"None"],["Total active deposits GHS",r.totals.total_amount],["Verified deposits GHS",r.totals.verified_amount],["Awaiting verification GHS",r.totals.pending_amount],["Voided GHS (excluded)",r.totals.voided_amount],["Active count",r.totals.active_count]]});
+}));
+module.exports=router;

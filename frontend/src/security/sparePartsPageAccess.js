@@ -164,6 +164,7 @@ export const SPARE_PARTS_PAGES = Object.freeze([
     "gate": null,
     "permission": "page.spare_parts.expenses.view"
   },
+  {"id":"bank_deposits","label":"Bank Deposits","path":"/bank-deposits","group":"Finance and audit","roles":["admin","manager"],"gate":null,"permission":"page.spare_parts.bank_deposits.view"},
   {
     "id": "daily_closing",
     "label": "Daily Closing",

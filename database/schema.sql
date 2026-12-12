@@ -2747,3 +2747,40 @@ CREATE TABLE IF NOT EXISTS worker_identity_sequences (
     last_number INT NOT NULL DEFAULT 0,
     updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
 );
+
+-- Bank deposit evidence ledger
+CREATE TABLE IF NOT EXISTS bank_deposits (
+ id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
+ branch_id INT NOT NULL,
+ deposit_date DATE NOT NULL,
+ bank_name VARCHAR(120) NOT NULL,
+ bank_key VARCHAR(120) NOT NULL,
+ bank_branch VARCHAR(120) NOT NULL,
+ account_name VARCHAR(150) NOT NULL,
+ account_last4 CHAR(4) NOT NULL,
+ reference VARCHAR(120) NOT NULL,
+ reference_key VARCHAR(120) NOT NULL,
+ amount DECIMAL(14,2) NOT NULL,
+ method ENUM('cash','cheque','transfer','momo','other') NOT NULL,
+ funding_source ENUM('sales_receipts','prior_business_funds','petty_cash','owner_funds','other') NOT NULL,
+ deposited_by VARCHAR(150) NOT NULL,
+ purpose VARCHAR(250) NOT NULL,
+ notes VARCHAR(1000) NOT NULL DEFAULT '',
+ status ENUM('recorded','verified','voided') NOT NULL DEFAULT 'recorded',
+ recorded_by INT NOT NULL,
+ recorded_by_name VARCHAR(150) NOT NULL,
+ created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+ verified_by INT NULL,
+ verified_by_name VARCHAR(150) NULL,
+ verified_at DATETIME NULL,
+ verification_reference VARCHAR(150) NULL,
+ voided_by INT NULL,
+ voided_by_name VARCHAR(150) NULL,
+ voided_at DATETIME NULL,
+ void_reason VARCHAR(500) NULL,
+ UNIQUE KEY uq_bank_deposit_reference (branch_id,bank_key,reference_key),
+ INDEX idx_bank_deposit_period (branch_id,deposit_date,id),
+ INDEX idx_bank_deposit_bank (branch_id,bank_key,deposit_date),
+ CONSTRAINT chk_bank_deposit_amount CHECK(amount>0),
+ CONSTRAINT fk_bank_deposit_branch FOREIGN KEY(branch_id) REFERENCES branches(id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;

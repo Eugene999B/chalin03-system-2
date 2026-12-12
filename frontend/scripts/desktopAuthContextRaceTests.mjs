@@ -24,6 +24,12 @@ assert.match(auth, /if \(temporaryVerificationFailure\) \{[\s\S]*?adoptLatestSto
 
 assert.match(auth, /401,[\s\S]*403,[\s\S]*400/);
 
+const profileCache = auth.slice(auth.indexOf("function serializeCachedProfile("), auth.indexOf("export function AuthProvider("));
+assert.ok(profileCache.includes("return JSON.stringify({"));
+assert.doesNotMatch(profileCache, /\.\.\.user|password_changed_at:|password_hash:|recovery_codes:|\bphone:|\btoken:/);
+assert.match(auth, /localStorage\.setItem\(USER_KEY, serializeCachedProfile\(normalizedUser\)\)/);
+assert.match(auth, /localStorage\.setItem\(USER_KEY, serializeCachedProfile\(freshUser\)\)/);
+
 const responseGuard = auth.indexOf("activeToken && activeToken !== refreshToken");
 const logoutCall = auth.indexOf("await logout({ expectedToken: refreshToken })", responseGuard);
 assert.ok(responseGuard >= 0, "newer-session guard must exist");
@@ -49,7 +55,10 @@ assert.match(
   worker,
   /const CACHE_NAME = `\$\{CACHE_PREFIX\}app-shell-\$\{safeRelease\}`/
 );
-assert.match(worker, /async function cachedShell\(\)/);
+// The current worker deliberately refuses stale HTML after navigation failure.
+assert.match(worker, /async function networkNavigation\(request\)/);
+assert.match(worker, /return Response\.error\(\)/);
+assert.doesNotMatch(worker, /async function cachedShell\(\)/);
 assert.match(worker, /async function fetchCurrentShell\(\)/);
 assert.match(worker, /name !== CACHE_NAME/);
 assert.match(worker, /url\.origin !== self\.location\.origin/);
