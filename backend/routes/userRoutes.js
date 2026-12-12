@@ -1,3 +1,4 @@
+const {notifyStaffAccount,profileEvent}=require("../services/staffAccountNoticeService");
 const express = require("express");
 const bcrypt = require("bcryptjs");
 const crypto=require("node:crypto");
@@ -826,7 +827,7 @@ router.post("/", requireAuth, requireRole("admin"), async (req, res) => {
           const token=issueStaffInvitation({id:identity.id,phone:normalizedLoginPhone,version:identity.token_version});
           const link=invitationUrl(token,selectedBranchIds[0]);
           const sent=await sendSmsAlertToPhone({branchId,phone:normalizedLoginPhone,
-            message:"CHALIN03: Set up your staff account within 24 hours: "+link+" . Verify your phone, activate Authenticator and save your recovery codes. Never share this link or codes.",
+            message:"CHALIN03: Your staff account was created. Role: "+cleanRole+". Set up within 24 hours: "+link+" . Verify your phone, activate Authenticator and save your recovery codes. Never share this link or codes.",
             logMessage:"CHALIN03 account setup invitation [LINK REDACTED]",
             smsType:"security_alert",sentBy:req.user.id,sourceReference:"staff-passwordless-new-account-invite"});
           invitationState=sent.ok?sent.status:"failed";
@@ -837,6 +838,7 @@ router.post("/", requireAuth, requireRole("admin"), async (req, res) => {
       }
     }
 
+    if(invitationState==="not_enabled") await notifyStaffAccount({userId:result.insertId,event:"created",actorId:req.user.id,branchId});
     return res.status(201).json({
       status: "success",
       message: "User created successfully.",
@@ -1009,7 +1011,9 @@ router.patch("/:id/role", requireAuth, requireRole("admin"), async (req, res) =>
       console.error("Role updated; session cleanup warning:", cleanupError);
     }
     const updatedUser = await getUserById(targetUserId);
+    const notice=await notifyStaffAccount({userId:targetUserId,event:"role_changed",actorId:req.user.id,branchId:getBranchId(req),details:{previousRole}});
     return res.json({
+      account_sms_status:notice.status,
       status: "success",
       changed: true,
       message: `Role changed from ${previousRole} to ${newRole}. The user must sign in again.`,
@@ -1228,8 +1232,10 @@ router.put("/:id", requireAuth, requireRole("admin"), async (req, res) => {
     await connection.commit();
 
     const updatedUser = await getUserById(id);
-
+    const change=profileEvent(existingUser,updatedUser,{passwordChanged:Boolean(password&&password.trim())});
+    const notice=change.event?await notifyStaffAccount({userId:Number(id),event:change.event,actorId:req.user.id,branchId,details:change,previousPhone:change.phoneChanged?existingUser.phone:null}):{status:"no_change"};
     return res.json({
+      account_sms_status:notice.status,
       status: "success",
       message: "User updated successfully.",
       user: normalizeUserRow(updatedUser),
@@ -1401,7 +1407,9 @@ router.patch(
           : `Disabled user "${user.username}" and revoked ${revokedSessionCount} active session(s); assigned access was retained for controlled reactivation.`
       );
 
+      const notice=await notifyStaffAccount({userId:targetUserId,event:newStatus?"activated":"disabled",actorId:req.user.id,branchId});
       return res.json({
+        account_sms_status:notice.status,
         status: "success",
         code: newStatus ? "USER_ACTIVATED" : "USER_DISABLED",
         message: newStatus
@@ -1524,8 +1532,9 @@ router.delete("/:id", requireAuth, requireRole("admin"), async (req, res) => {
 
     await connection.commit();
     transactionStarted = false;
-
+    const notice=await notifyStaffAccount({userId:targetUserId,event:"offboarded",actorId:req.user.id,branchId});
     return res.json({
+      account_sms_status:notice.status,
       status: "success",
       code: "USER_DEACTIVATED_PRESERVED",
       message: `User account "${targetUser.username}" was securely offboarded. Login, sessions and assigned access were revoked while historical business and audit records remain linked to the retained identity.`,
