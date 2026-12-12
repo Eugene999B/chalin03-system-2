@@ -10,6 +10,11 @@ const { validatePurchasePaymentRequest } = require("../validation/financialReque
 const { validatePurchaseCreateRequest } = require("../validation/operationsRequestValidators");
 
 const router = express.Router();
+const { requirePermission } = require("../middleware/permissionMiddleware");
+function purchaseOperator(req,res,next) {
+  if (String(req.user?.role || "").toLowerCase() !== "staff") return requireRole("admin", "manager")(req,res,next);
+  return requirePermission("page.spare_parts.purchases.view","spare_parts.sell")(req,res,next);
+}
 
 function getBranchId(req) {
   const branchId = Number(req.user?.branch_id || req.user?.default_branch_id || 1);
@@ -89,7 +94,7 @@ function cleanPurchasePaymentMethod(value) {
 router.get(
   "/suppliers",
   requireAuth,
-  requireRole("admin", "manager"),
+  purchaseOperator,
   async (req, res) => {
     try {
       const branchId = getBranchId(req);
@@ -133,7 +138,7 @@ router.get(
 router.post(
   "/suppliers",
   requireAuth,
-  requireRole("admin", "manager"),
+  purchaseOperator,
   async (req, res) => {
     try {
       const branchId = getBranchId(req);
@@ -214,7 +219,7 @@ router.post(
 router.get(
   "/",
   requireAuth,
-  requireRole("admin", "manager"),
+  purchaseOperator,
   async (req, res) => {
     try {
       const branchId = getBranchId(req);
@@ -319,7 +324,7 @@ router.get(
 router.get(
   "/:id",
   requireAuth,
-  requireRole("admin", "manager"),
+  purchaseOperator,
   async (req, res) => {
     try {
       const branchId = getBranchId(req);
@@ -580,7 +585,7 @@ router.patch(
 router.post(
   "/",
   requireAuth,
-  requireRole("admin", "manager"),
+  purchaseOperator,
   validateRequest(validatePurchaseCreateRequest),
   async (req, res) => {
     const connection = await pool.getConnection();
