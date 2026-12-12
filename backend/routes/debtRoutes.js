@@ -770,6 +770,8 @@ router.get("/summary", requireAuth, async (req, res) => {
   }
 });
 
+router.get("/history",requireAuth,require("../services/debtHistoryService").debtHistoryHandler(pool));
+
 // GET /api/debts/customers
 router.get("/customers", requireAuth, async (req, res) => {
   try {

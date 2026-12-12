@@ -243,6 +243,13 @@ export default function ReportsPage() {
   const [excludeProductScope,setExcludeProductScope]=useState(false);
   const [from, setFrom] = useState("");
   const [to, setTo] = useState("");
+  const [appliedPeriod,setAppliedPeriod]=useState({from:"",to:""});
+  const [scopeRefresh,setScopeRefresh]=useState(0);
+  function applyPeriod(next={from,to}){
+    if(next.from&&next.to&&next.from>next.to){setError("Start date must be on or before end date.");return;}
+    setError("");setAppliedPeriod(next);setScopeRefresh(v=>v+1);
+    if(!excludeProductScope)loadReports(next);
+  }
 
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
@@ -353,10 +360,7 @@ export default function ReportsPage() {
     setFrom("");
     setTo("");
 
-    loadReports({
-      from: "",
-      to: "",
-    });
+    applyPeriod({from:"",to:""});
   }
 
   const totalBeforeDiscount =
@@ -484,84 +488,27 @@ export default function ReportsPage() {
     <div className="boss-mobile-fix" style={styles.page}>
       <MobilePageFix />
       <StaffPlanningPeriods user={user} branchKey={branchId}/>
-      <ProductScopeReport branchKey={branchId} from={from} to={to} enabled={excludeProductScope} onEnabledChange={setExcludeProductScope}/>
-      {excludeProductScope&&<div style={{display:"flex",gap:10,flexWrap:"wrap",marginBottom:16}}><label>From <input type="date" value={from} onChange={e=>setFrom(e.target.value)}/></label><label>To <input type="date" value={to} onChange={e=>setTo(e.target.value)}/></label></div>}
-      <div hidden={excludeProductScope}>
-      <ExecutiveReportingStudio context="reports" storeCode={currentStoreCode}
-        storeKey={branchId} from={from} to={to} />
-
-      <div style={styles.storeNotice}>
-        <span style={styles.noticeIcon}>🏬</span>
-        <div>
-          <strong>
-            Current selected store: {currentStoreCode} — {currentStoreName}
-          </strong>
-          {currentStoreLocation ? <p>{currentStoreLocation}</p> : null}
-          <p>
-            Sales summary, profit, debts, payment breakdown, top products,
-            low-stock reports, stock adjustments and stock transfers are
-            filtered to this selected store only.
-          </p>
-        </div>
-      </div>
-
-      {error && <div className="error-box">{error}</div>}
-
-      <section style={styles.filterPanel}>
-        <div>
-          <p style={styles.eyebrowDark}>Report Period</p>
-          <h2 style={styles.panelTitle}>Date Filter</h2>
-          <p style={styles.panelSubtitle}>
-            Use this filter to review a specific date range, or clear it to see
-            all available report data.
-          </p>
-        </div>
-
-        <div style={styles.filterGrid}>
-          <div>
-            <label>From Date</label>
-            <input
-              type="date"
-              value={from}
-              onChange={(event) => setFrom(event.target.value)}
-            />
-          </div>
-
-          <div>
-            <label>To Date</label>
-            <input
-              type="date"
-              value={to}
-              onChange={(event) => setTo(event.target.value)}
-            />
-          </div>
-
-          <div style={styles.filterActions}>
-            <button type="button" onClick={() => loadReports()} disabled={loading}>
-              {loading ? "Loading..." : "Apply Filter"}
-            </button>
-
-            <button
-              type="button"
-              className="secondary-button"
-              onClick={clearFilters}
-              disabled={loading}
-            >
-              Clear
-            </button>
-
-            <button
-              type="button"
-              className="secondary-button"
-              onClick={() => loadReports()}
-              disabled={loading}
-            >
-              Refresh
-            </button>
-          </div>
-        </div>
+      <section className="report-shared-period" style={styles.filterPanel}>
+        <h2 style={styles.panelTitle}>Report analysis</h2>
+        <p>{currentStoreCode} — {currentStoreName}</p>
+        <form onSubmit={e=>{e.preventDefault();applyPeriod();}} className="report-period-fields">
+          <label>From date<input type="date" value={from} max={to||undefined} onChange={e=>setFrom(e.target.value)}/></label>
+          <label>To date<input type="date" value={to} min={from||undefined} onChange={e=>setTo(e.target.value)}/></label>
+          <button type="submit" disabled={Boolean(from&&to&&from>to)}>Apply dates</button>
+          <button type="button" className="secondary-button" onClick={clearFilters}>All time</button>
+          <button type="button" className="secondary-button" onClick={()=>{const today=new Date().toISOString().slice(0,10),next={from:today.slice(0,7)+"-01",to:today};setFrom(next.from);setTo(next.to);applyPeriod(next);}}>This month</button>
+        </form>
+        {from&&to&&from>to&&<p role="alert">Start date is after the end date. Correct either date, or choose This month.</p>}
+        {error&&<p role="alert">{error}</p>}
+        <p>Showing: {appliedPeriod.from||"Earliest"} — {appliedPeriod.to||"Latest"}</p>
+        <label className="report-scope-switch"><input type="checkbox" checked={excludeProductScope} onChange={e=>{const next=e.target.checked;setExcludeProductScope(next);if(!next)loadReports(appliedPeriod);}}/><span>Exclude engines and motorbikes</span></label>
       </section>
-
+      <style>{`.report-period-fields{display:grid;grid-template-columns:repeat(2,minmax(0,1fr)) repeat(3,auto);align-items:end;gap:10px}.report-period-fields label{display:grid;gap:6px;min-width:0}.report-period-fields input[type=date]{width:100%!important;min-width:0!important;max-width:100%!important;box-sizing:border-box;appearance:none;-webkit-appearance:none}.report-scope-switch{display:flex!important;align-items:center;gap:12px;padding:14px 0;font-weight:700}.report-scope-switch input[type=checkbox]{width:22px!important;height:22px!important;min-width:22px!important;min-height:22px!important;flex:0 0 22px;appearance:auto;-webkit-appearance:auto;padding:0!important;margin:0!important;accent-color:#1264b8}@media(max-width:650px){.report-period-fields{grid-template-columns:minmax(0,1fr)}.report-period-fields button{width:100%}}`}</style>
+      <ProductScopeReport branchKey={branchId} from={appliedPeriod.from} to={appliedPeriod.to} enabled={excludeProductScope} refreshKey={scopeRefresh}/>
+      {!excludeProductScope&&<div>
+      <ExecutiveReportingStudio context="reports" storeCode={currentStoreCode} storeKey={branchId} from={appliedPeriod.from} to={appliedPeriod.to} />
+      <div style={styles.storeNotice}><strong>{currentStoreCode} — {currentStoreName}</strong>{currentStoreLocation&&<p>{currentStoreLocation}</p>}</div>
+      {loading&&<p role="status">Loading report…</p>}
       <div style={styles.executiveGrid}>
         <section style={styles.healthPanel}>
           <div>
@@ -910,7 +857,7 @@ function KpiCard({ label, value, note, icon }) {
         <p>{label}</p>
         <strong>{value}</strong>
         <small>{note}</small>
-      </div>
+      </div>}
     </div>
   );
 }
