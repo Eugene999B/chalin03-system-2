@@ -117,7 +117,7 @@ const PayrollProcessingCentrePage = lazy(() =>
   import("./pages/PayrollProcessingCentrePage")
 );
 
-const businessWorkRoles = ["admin", "manager", "cashier", "auditor", "staff"];
+const businessWorkRoles = ["admin", "manager", "cashier", "auditor"];
 const adminManagerRoles = ["admin", "manager"];
 const sparePartsOperatorRoles = ["admin", "manager", "auditor"];
 const auditReadRoles = ["admin", "manager", "auditor"];
@@ -281,19 +281,19 @@ export default function App() {
 
             <Route
               path="products"
-              element={rolePage(businessWorkRoles, <ProductsPage />)}
+              element={rolePage([...businessWorkRoles, "staff"], <ProductsPage />)}
             />
             <Route path="online-orders"
-              element={rolePage(businessWorkRoles, <WebsiteCommerceControlPage mode="orders" />)} />
+              element={rolePage([...businessWorkRoles, "staff"], <WebsiteCommerceControlPage mode="orders" />)} />
             <Route path="online-catalogue"
               element={rolePage(["admin"], <WebsiteCommerceControlPage mode="catalogue" />)} />
             <Route
               path="new-sale"
-              element={rolePage(businessWorkRoles, <NewSalePage />)}
+              element={rolePage([...businessWorkRoles, "staff"], <NewSalePage />)}
             />
             <Route
               path="sales-history"
-              element={rolePage([...businessWorkRoles, "auditor"], <SalesHistoryPage />)}
+              element={rolePage([...businessWorkRoles, "staff"], <SalesHistoryPage />)}
             />
             <Route
               path="installments"
@@ -301,7 +301,7 @@ export default function App() {
             />
             <Route
               path="debts"
-              element={rolePage(businessWorkRoles, <DebtsPage />)}
+              element={rolePage([...businessWorkRoles, "staff"], <DebtsPage />)}
             />
 
             <Route path="bank-deposits" element={rolePage(["admin","manager"], <BankDepositsPage />)} />
