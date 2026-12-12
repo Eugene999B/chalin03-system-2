@@ -38,3 +38,18 @@ test("SMS provider failure is reported without throwing and mock delivery is not
  const b=fixture({provider:"mock"});
  assert.equal((await notifyStaffAccount({userId:12,event:"enrolled"},b.deps)).status,"sms_unavailable");assert.equal(b.messages.length,0);
 });
+
+test("notice failures and unavailable phone are recorded, not silently skipped",async()=>{
+ const a=fixture({provider:"mock"}),logs=[],events=[];
+ const result=await notifyStaffAccount({userId:12,event:"role_changed",branchId:5,details:{previousRole:"staff"}},{...a.deps,log:async x=>{logs.push(x);return 91;},audit:x=>events.push(x)});
+ assert.equal(result.status,"sms_unavailable");assert.equal(logs[0].status,"failed");assert.equal(logs[0].branchId,5);assert.equal(events[0].user_id,12);assert.equal(a.messages.length,0);
+});
+test("unknown provider outcome is not called submitted",async()=>{
+ const a=fixture();a.deps.send=async()=>({ok:true,status:"delivery_unknown",log_id:17});
+ assert.equal((await notifyStaffAccount({userId:12,event:"role_changed"},a.deps)).status,"delivery_unknown");
+});
+test("notice uses valid stored phone fallback and the acting store",async()=>{
+ const a=fixture();a.deps.db.query=async()=>[[{...baseline,role:"manager",default_branch_id:2,login_phone_normalized:"invalid"}]];
+ await notifyStaffAccount({userId:12,event:"current_status",branchId:5},a.deps);
+ assert.equal(a.messages[0].phone,"+233241234567");assert.equal(a.messages[0].branchId,5);
+});
