@@ -38,9 +38,8 @@ test("customer-first navigation retains the proven detail and payment fallbacks"
   assert.match(routes, /legacy-\(\\d\+\)/);
   assert.match(page, /LegacyDebtsPage/);
   assert.match(legacyPage, /Customer Debt Desk/);
-  assert.match(legacyPage, /axiosClient\.get\("\/debts",\s*\{\s*params:\s*\{\s*credit_profiles:\s*"1"\s*\}\s*\}\)/);
-  assert.doesNotMatch(legacyPage, /axiosClient\.get\("\/debts\/customers",\s*\{/);
-  assert.match(legacyPage, /buildDebtDeskAccounts/);
+  assert.match(legacyPage, /axiosClient\.get\("\/debts\/customers",\s*\{\s*params:\s*\{\s*include_paid:\s*"true",\s*credit_profiles:\s*"1"\s*\}\s*\}\)/);
+  assert.match(legacyPage, /response\.data\.accounts/);
   assert.match(legacyPage, /\/debt-customers\/\$\{linkedMatch\[1\]\}/);
   assert.match(legacyPage, /\/debts\/\$\{legacyMatch\[1\]\}/);
   assert.match(legacyPage, /Search customer name, phone or location/);

@@ -16,10 +16,12 @@ async function sites(branchId){
  const [rows]=await pool.query(`SELECT c.id,c.name,c.phone,b.branch_code,a.value_text AS enabled
  FROM customers c JOIN branches b ON b.id=c.branch_id
  LEFT JOIN group_configuration a ON a.setting_key=CONCAT('owner_debt_site.',c.branch_id,'.',c.id)
- WHERE c.branch_id=? AND (a.value_text IS NOT NULL OR (b.branch_code='MAIN' AND UPPER(TRIM(c.name)) IN ('HARD SITE','MR ABASS','MASTER ABASS')))`,[branchId]);
+ WHERE c.branch_id=? AND (a.value_text IS NOT NULL OR (b.branch_code='MAIN' AND UPPER(TRIM(c.name)) IN ('HARD SITE','MR ABASS','MASTER ABASS','ELDER SITE','ABASS SITE')))`,[branchId]);
  const seeds=rows.filter(r=>r.enabled==null&&String(r.branch_code).toUpperCase()==="MAIN"&&(
  (String(r.name).trim().toUpperCase()==="HARD SITE"&&normalizeGhanaPhone(r.phone)==="+233539360958")||
  (String(r.name).trim().toUpperCase()==="MR ABASS"&&normalizeGhanaPhone(r.phone)==="+233246150953")||
+ (String(r.name).trim().toUpperCase()==="ELDER SITE"&&normalizeGhanaPhone(r.phone)==="+233541286262")||
+ (String(r.name).trim().toUpperCase()==="ABASS SITE"&&normalizeGhanaPhone(r.phone)==="+233243223975")||
  (String(r.name).trim().toUpperCase()==="MASTER ABASS"&&Number(r.id)===574)));
  for(const r of seeds){if(seeds.filter(s=>String(s.name).trim().toUpperCase()===String(r.name).trim().toUpperCase()).length===1)await saveAssignment(branchId,r.id,true,null,true);}
  const [assigned]=await pool.query(`SELECT c.id,c.name FROM customers c JOIN group_configuration a ON a.setting_key=CONCAT('owner_debt_site.',c.branch_id,'.',c.id) WHERE c.branch_id=? AND a.value_text='1' ORDER BY c.name,c.id`,[branchId]);

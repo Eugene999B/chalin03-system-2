@@ -64,15 +64,19 @@ for (const text of [
   );
 }
 
-assert.match(legacyPage, /axiosClient\.get\("\/debts",\s*\{\s*params:\s*\{\s*credit_profiles:\s*"1"\s*\}\s*\}\)/);
-assert.doesNotMatch(
-  legacyPage,
-  /axiosClient\.get\("\/debts\/customers",\s*\{/
-);
+assert.match(legacyPage, /axiosClient\.get\("\/debts\/customers",\s*\{\s*params:\s*\{\s*include_paid:\s*"true",\s*credit_profiles:\s*"1"\s*\}\s*\}\)/);
+assert.match(legacyPage, /response\.data\.accounts/);
+assert.match(page, /DebtHistoryPanel/);
+const history = readFrontend("src", "components", "DebtHistoryPanel.jsx");
+assert.match(history, /\/debts\/history/);
+assert.match(history, /offset:page\*50/);
+const summaryService = readProject("backend","services","debtDeskAccountSummaryService.js");
+assert.match(summaryService, /GROUP BY COALESCE\(s\.customer_id, d\.customer_id\)/);
+assert.doesNotMatch(summaryService, /LIMIT 500/);
 assert.match(legacyPage, /\/debts\/customers\/\$\{encodeURIComponent/);
 assert.match(legacyPage, /\/debt-customers\/\$\{linkedMatch\[1\]\}/);
 assert.match(legacyPage, /\/debts\/\$\{legacyMatch\[1\]\}/);
-assert.match(legacyPage, /buildDebtDeskAccounts/);
+assert.match(routes, /loadDebtDeskAccounts\(db,branchId/);
 assert.match(legacyPage, /buildDebtDeskSummary/);
 assert.match(legacyPage, /pay_full_balance: payFullBalance/);
 assert.match(legacyPage, /request_key: paymentRequestKey/);
