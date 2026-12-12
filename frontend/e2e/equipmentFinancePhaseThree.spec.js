@@ -37,6 +37,8 @@ function scheduleRows() {
 }
 
 test("administrator completes the minimal installment workflow and sees the backend balance", async ({ page }) => {
+  // Keep the historical commercial fixture deterministic; production must still reject past due dates.
+  await page.clock.setFixedTime(new Date("2026-08-04T17:00:00Z"));
   const state = {
     machines: [],
     applicationCreated: false,

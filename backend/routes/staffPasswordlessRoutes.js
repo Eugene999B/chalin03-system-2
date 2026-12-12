@@ -124,7 +124,7 @@ router.post("/start",action(async(req,res)=>{
  if((!name&&!invitation)||!workspace)return deny(res);
  const human=await verifyStaffTurnstile(req.body?.turnstile_token);
  if(!human.ok)return res.status(human.unavailable?503:403).json({status:"error",code:"SECURITY_CHALLENGE_REQUIRED",message:human.unavailable?"Security verification is temporarily unavailable. Please try again.":"Complete the security check and try again. If it is not visible, refresh this page."});
- let user;
+ let user,verifiedInvitation=false;
  if(invitation){
   const parsed=payloadOf(invitation);
   if(!parsed||parsed.expires<=Math.floor(Date.now()/1000))return res.status(410).json({status:"error",code:"INVITATION_EXPIRED",message:"This setup link has expired or is invalid. Ask the administrator for assistance."});
@@ -132,17 +132,18 @@ router.post("/start",action(async(req,res)=>{
   const phone=normalizeGhanaPhone(user?.login_phone_normalized||user?.phone);
   if(!user||isOriginalSystemAdministrator(user)||!verifyStaffInvitation(invitation,{id:user.id,phone,version:user.token_version}))
    return res.status(410).json({status:"error",code:"INVITATION_EXPIRED",message:"This setup link has expired or is invalid. Ask the administrator for assistance."});
+  verifiedInvitation=true;
  }else{
   const look=await auth.findUsersForLogin(name);user=look.users?.[0];
  }
  if(!user||Number(user.is_login_locked))return deny(res);
  const alreadyEnrolled=await enrolled(user.id);
  const pending=await privilegedInvite.state(user.id);
- const invitedPending=Boolean(invitation&&pending?.value_text==="invited"&&!alreadyEnrolled);
+ const invitedPending=Boolean(verifiedInvitation&&pending?.value_text==="invited"&&!alreadyEnrolled);
  if(!Number(user.is_active)&&!invitedPending)return deny(res,403);
  if(pending&&pending.value_text!=="enrolled"&&!invitedPending)return deny(res,403);
  if(!(await accessFor(user,workspace,branch)))return deny(res);
- if(invitation&&alreadyEnrolled)return res.status(409).json({status:"error",code:"INVITATION_USED",message:"This account is already set up. Sign in normally using Authenticator or your passkey."});
+ if(verifiedInvitation&&alreadyEnrolled)return res.status(409).json({status:"error",code:"INVITATION_USED",message:"This account is already set up. Sign in normally using Authenticator or your passkey."});
  // A public username can never bootstrap the original administrator.
  if(isOriginalSystemAdministrator(user)&&!alreadyEnrolled){
   // A username is not proof of identity. Create a short-lived, limited

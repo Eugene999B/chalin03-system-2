@@ -193,6 +193,43 @@ function normalizeUser(rawUser) {
   };
 }
 
+// Cache only non-secret UI context. Never persist an arbitrary authentication
+// response, phone numbers, passwords, recovery codes, tokens or password dates.
+function serializeCachedProfile(user) {
+  if (!user) return "null";
+  const branch = normalizeBranch(user.selected_branch, user);
+  return JSON.stringify({
+    id: toNumberOrNull(user.id),
+    full_name: String(user.full_name || ""),
+    username: String(user.username || ""),
+    role: String(user.role || ""),
+    workspace_role: String(user.workspace_role || ""),
+    access_role: String(user.access_role || ""),
+    login_method: String(user.login_method || ""),
+    primary_workspace_code: user.primary_workspace_code || null,
+    category_assignment_status: user.category_assignment_status || null,
+    is_original_system_administrator: Boolean(user.is_original_system_administrator),
+    workspace_code: normalizeWorkspaceCode(user.workspace_code),
+    business_unit_id: toNumberOrNull(user.business_unit_id),
+    business_unit_name: String(user.business_unit_name || ""),
+    active_workspace: {
+      id: toNumberOrNull(user.active_workspace?.id),
+      code: normalizeWorkspaceCode(user.active_workspace?.code || user.workspace_code),
+      name: String(user.active_workspace?.name || ""),
+    },
+    branch_id: toNumberOrNull(user.branch_id),
+    default_branch_id: toNumberOrNull(user.default_branch_id),
+    branch_code: String(user.branch_code || ""),
+    branch_name: String(user.branch_name || ""),
+    branch_location: String(user.branch_location || ""),
+    selected_branch: branch,
+    branches: Array.isArray(user.branches) ? user.branches.map(item => normalizeBranch(item)).filter(Boolean) : [],
+    can_access_all_branches: Boolean(user.can_access_all_branches),
+    must_change_password: Boolean(user.must_change_password),
+    effective_permissions: Array.isArray(user.effective_permissions) ? user.effective_permissions.filter(value => typeof value === "string") : [],
+  });
+}
+
 export function AuthProvider({ children }) {
   const [token, setToken] = useState(() => localStorage.getItem(TOKEN_KEY));
 
@@ -221,7 +258,7 @@ export function AuthProvider({ children }) {
     const normalizedUser = normalizeUser(newUser);
 
     localStorage.setItem(TOKEN_KEY, newToken);
-    localStorage.setItem(USER_KEY, JSON.stringify(normalizedUser));
+    localStorage.setItem(USER_KEY, serializeCachedProfile(normalizedUser));
 
     setToken(newToken);
     setUser(normalizedUser);
@@ -371,7 +408,7 @@ export function AuthProvider({ children }) {
         return;
       }
 
-      localStorage.setItem(USER_KEY, JSON.stringify(freshUser));
+      localStorage.setItem(USER_KEY, serializeCachedProfile(freshUser));
       setToken(refreshToken);
       setUser(freshUser);
     } catch (error) {

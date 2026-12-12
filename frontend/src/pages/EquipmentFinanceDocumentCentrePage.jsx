@@ -398,7 +398,7 @@ export default function EquipmentFinanceDocumentCentrePage() {
         setDocuments(current=>[issued,...current.filter(item=>item.id!==issued.id)]);
         try {
           await downloadDocument(issued.id,format,`${issued.document_number}.${format==="word"?"doc":"pdf"}`);
-          setNotice(`${issued.document_number} issued and download started.`);
+          setNotice(`${response.data?.message || "Professional Finance document issued."} ${issued.document_number}: download started.`);
         }catch(error){
           setProblem("The document was issued successfully. Download the same document from Issued documents below instead of issuing another copy. "+errorMessage(error,"Download interrupted."));
         }

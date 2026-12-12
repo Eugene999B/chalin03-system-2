@@ -1,0 +1,45 @@
+name: Bank Deposit MySQL Integration
+on:
+  push:
+    branches: ['agent/dec12-bank-deposit-ledger']
+  pull_request:
+    branches: [main, production]
+    paths:
+      - 'backend/services/bankDepositService.js'
+      - 'backend/routes/bankDepositRoutes.js'
+      - 'backend/migrations/20261212_bank_deposit_ledger*.sql'
+      - 'backend/tests/bankDepositService.test.js'
+permissions:
+  contents: read
+jobs:
+  mysql:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    services:
+      mysql:
+        image: mysql:8.4
+        env:
+          MYSQL_ROOT_PASSWORD: deposit_ci_root_fixture
+          MYSQL_DATABASE: deposit_ci_fixture
+          MYSQL_USER: deposit_ci
+          MYSQL_PASSWORD: deposit_ci_fixture
+        ports:
+          - 3306:3306
+        options: >-
+          --health-cmd="mysqladmin ping --silent"
+          --health-interval=10s
+          --health-timeout=5s
+          --health-retries=15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: backend/package-lock.json
+      - working-directory: backend
+        run: npm ci
+      - working-directory: backend
+        env:
+          BANK_DEPOSIT_DISPOSABLE_MYSQL: 'true'
+        run: node --test tests/bankDepositService.test.js

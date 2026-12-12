@@ -38,6 +38,63 @@ const reviewedRateLimitCompositionFiles = new Set([
   "backend/services/equipmentSalesReminderService.js",
 ]);
 
+// This one result is credential-path selection, not authorization bypass.
+// The raw invitation only selects the lookup path; its signature, account,
+// phone and security version are verified before the enrollment state can be used.
+// Keep the exception tied to the exact branch and independently enforce its
+// challenge-only response, OTP verification and transactional revalidation.
+function reviewedStaffInvitationSelection(location) {
+  if (location.uri !== "backend/routes/staffPasswordlessRoutes.js") return false;
+  const source = fs.readFileSync(path.resolve(__dirname, "../routes/staffPasswordlessRoutes.js"), "utf8");
+  const line = source.split(/\r?\n/)[location.line - 1]?.trim();
+  if (line !== "if(invitation){") return false;
+  const start = source.slice(source.indexOf('router.post("/start",'), source.indexOf('router.post("/first-setup/verify",'));
+  const guards = [
+    'if(!human.ok)return',
+    'let user,verifiedInvitation=false;',
+    'if(!user||isOriginalSystemAdministrator(user)||!verifyStaffInvitation(invitation,{id:user.id,phone,version:user.token_version}))',
+    'verifiedInvitation=true;',
+    'Boolean(verifiedInvitation&&pending?.value_text==="invited"&&!alreadyEnrolled)',
+    'if(!(await accessFor(user,workspace,branch)))return deny(res);',
+    'if(verifiedInvitation&&alreadyEnrolled)return',
+    'FOR UPDATE',
+    '!verifyStaffInvitation(invitation,{id:fresh.id,phone:normalizeGhanaPhone(fresh.login_phone_normalized||fresh.phone),version:fresh.token_version})',
+    's.smsDigest(challenge,code)',
+    'sendSmsAlertToPhone',
+    'stage:"sms",challenge',
+  ];
+  if (!start || !guards.every(guard => start.includes(guard))) return false;
+  if (start.indexOf('!verifyStaffInvitation(invitation,{id:user.id') > start.indexOf('verifiedInvitation=true;')) return false;
+  if (/sessionFor\(|issueStaffSession\(|createSetup\(/.test(start)) return false;
+  const sms = source.slice(source.indexOf('router.post("/sms/verify",'),source.indexOf('router.post("/start/verified",'));
+  const confirm = source.slice(source.indexOf('router.post("/setup/confirm",'),source.indexOf('router.post("/verify",'));
+  const inviteService = fs.readFileSync(path.resolve(__dirname, "../services/staffAccountInvitation.js"), "utf8");
+  return sms.includes('s.verifySms(') && sms.includes('challengeRow(conn,token,["sms_enroll"])') &&
+    confirm.includes('s.matchedCounter(') && confirm.includes('row.verified_at') &&
+    confirm.includes('Boolean(row.sms_sent_at)&&Boolean(row.sms_pin_digest)') &&
+    confirm.includes('sessionFor(req,id,workspace,branch,verifiedVersion)') &&
+    inviteService.includes('p.id!==Number(id)') &&
+    inviteService.includes('p.expires<=Math.floor(now/1000)') &&
+    inviteService.includes('safeEqualHex(p.signature,signature(p.id,p.expires,phone,version,env))');
+}
+
+// Preserve the existing privileged audit hash chain. This is not a password digest.
+function reviewedOwnerLedgerIntegrityHash(location) {
+  if (location.uri !== "backend/routes/ownerSecurityRoutes.js") return false;
+  const source = fs.readFileSync(path.resolve(__dirname, "../routes/ownerSecurityRoutes.js"), "utf8");
+  const lines = source.split(/\r?\n/);
+  if (lines[location.line - 1]?.trim() !== '.update(String(value || ""))') return false;
+  const prefix = lines.slice(0, location.line - 1).join("\n");
+  if (!/function hashLedgerEvent\(value\) \{\s*return crypto\s*\.createHash\("sha256"\)\s*$/.test(prefix)) return false;
+  if ((source.match(/\bhashLedgerEvent\s*\(/g) || []).length !== 2) return false;
+  const expected = 'const eventHash = hashLedgerEvent(\n      ' + String.fromCharCode(96,36,123) + 'previousHash || ""}\\n' + String.fromCharCode(36,123) + 'hashPayload}' + String.fromCharCode(96) + '\n    );';
+  if (!source.includes(expected)) return false;
+  return /INSERT INTO privileged_action_ledger\s*\([\s\S]*?previous_event_hash,\s*event_hash,/.test(source) &&
+    /await bcrypt\.hash\(\s*password,\s*12\s*\)/.test(source) &&
+    /await bcrypt\.compare\(\s*password,\s*owner\.password_hash\s*\)/.test(source) &&
+    /function randomToken\(\)\s*\{\s*return crypto\s*\.randomBytes\(32\)/.test(source);
+}
+
 const counts = new Map();
 const violations = [];
 
@@ -70,6 +127,8 @@ for (const result of results) {
   const ruleId = String(result.ruleId || "unknown");
   const location = locationFor(result);
   counts.set(ruleId, Number(counts.get(ruleId) || 0) + 1);
+
+  if (ruleId === "js/insufficient-password-hash" && reviewedOwnerLedgerIntegrityHash(location)) continue;
 
   if (!reviewedRules.has(ruleId)) {
     violations.push(`Unreviewed CodeQL rule ${ruleId} at ${location.uri}:${location.line}`);
@@ -112,7 +171,7 @@ for (const result of results) {
     }
   }
 
-  if (ruleId === "js/user-controlled-bypass" && !reviewedBypassFiles.has(location.uri)) {
+  if (ruleId === "js/user-controlled-bypass" && !reviewedBypassFiles.has(location.uri) && !reviewedStaffInvitationSelection(location)) {
     violations.push(
       `Authorization-bypass result appeared in an unreviewed file at ${location.uri}:${location.line}`
     );
