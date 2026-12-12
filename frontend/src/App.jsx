@@ -303,7 +303,7 @@ export default function App() {
               element={rolePage(businessWorkRoles, <DebtsPage />)}
             />
 
-            <Route path="debts/owner" element={rolePage(["admin","manager","auditor"], <OwnerDebtPage />)} />
+            <Route path="debts/owner" element={rolePage(adminOnlyRoles, <OwnerDebtPage />)} />
             <Route path="change-password" element={safe(<ChangePasswordPage />)} />
             <Route path="help" element={safe(<HelpPage />)} />
             <Route
