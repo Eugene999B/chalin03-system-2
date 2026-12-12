@@ -243,34 +243,31 @@ export default function ReportsPage() {
   const [excludeProductScope,setExcludeProductScope]=useState(false);
   const [from, setFrom] = useState("");
   const [to, setTo] = useState("");
-  const [appliedPeriod,setAppliedPeriod]=useState({from:"",to:""});
+  const validPeriod=!(from&&to&&from>to);
+  const [loadedReportKey,setLoadedReportKey]=useState(null);
   const [scopeRefresh,setScopeRefresh]=useState(0);
+  const reportKey=JSON.stringify([branchId,from,to,scopeRefresh]);
   function applyPeriod(next={from,to}){
     if(next.from&&next.to&&next.from>next.to){setError("Start date must be on or before end date.");return;}
-    setError("");setAppliedPeriod(next);setScopeRefresh(v=>v+1);
-    if(!excludeProductScope)loadReports(next);
+    setFrom(next.from);setTo(next.to);setError("");setScopeRefresh(v=>v+1);
   }
 
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
 
-  async function loadReports(customFilters = null) {
+  async function loadReports(filters,signal,key) {
     setError("");
     setLoading(true);
-
-    const filters = customFilters || {
-      from,
-      to,
-    };
 
     try {
       const [summaryRes, lowStockRes] = await Promise.all([
         axiosClient.get("/reports/summary", {
-          params: filters,
+          params: filters,signal,
         }),
-        axiosClient.get("/reports/low-stock"),
+        axiosClient.get("/reports/low-stock",{signal}),
       ]);
 
+      if(signal.aborted)return;
       setSummary(summaryRes.data.summary);
       setTopProducts(summaryRes.data.top_products || []);
       setPaymentBreakdown(summaryRes.data.payment_breakdown || []);
@@ -282,18 +279,21 @@ export default function ReportsPage() {
       );
       setRecentStockTransfers(summaryRes.data.recent_stock_transfers || []);
       setRecentStockAdjustments(summaryRes.data.recent_stock_adjustments || []);
+      setLoadedReportKey(key);
     } catch (error) {
-      setError(error.response?.data?.message || "Failed to load reports.");
+      if(!signal.aborted)setError(error.response?.data?.message || "Failed to load reports.");
     } finally {
-      setLoading(false);
+      if(!signal.aborted)setLoading(false);
     }
   }
 
   useEffect(() => {
-    loadReports(appliedPeriod);
-    // Reload reports when the selected store changes.
+    if(excludeProductScope||!validPeriod)return;
+    const controller=new AbortController();
+    const timer=setTimeout(()=>loadReports({from,to},controller.signal,reportKey),200);
+    return ()=>{clearTimeout(timer);controller.abort();};
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [branchId]);
+  }, [branchId,from,to,excludeProductScope,validPeriod,scopeRefresh,reportKey]);
 
   function formatMoney(value) {
     return `GHS ${Number(value || 0).toFixed(2)}`;
@@ -491,21 +491,22 @@ export default function ReportsPage() {
         <form onSubmit={e=>{e.preventDefault();applyPeriod();}} className="report-period-fields">
           <label>From date<input type="date" value={from} max={to||undefined} onChange={e=>setFrom(e.target.value)}/></label>
           <label>To date<input type="date" value={to} min={from||undefined} onChange={e=>setTo(e.target.value)}/></label>
-          <button type="submit" disabled={Boolean(from&&to&&from>to)}>Apply dates</button>
+          <button type="submit" disabled={Boolean(from&&to&&from>to)}>Refresh report</button>
           <button type="button" className="secondary-button" onClick={clearFilters}>All time</button>
           <button type="button" className="secondary-button" onClick={()=>{const today=new Date().toISOString().slice(0,10),next={from:today.slice(0,7)+"-01",to:today};setFrom(next.from);setTo(next.to);applyPeriod(next);}}>This month</button>
         </form>
         {from&&to&&from>to&&<p role="alert">Start date is after the end date. Correct either date, or choose This month.</p>}
         {error&&<p role="alert">{error}</p>}
-        <p>Showing: {appliedPeriod.from||"Earliest"} — {appliedPeriod.to||"Latest"}</p>
-        <label className="report-scope-switch"><input type="checkbox" checked={excludeProductScope} onChange={e=>{const next=e.target.checked;setExcludeProductScope(next);if(!next)loadReports(appliedPeriod);}}/><span>Exclude engines and motorbikes</span></label>
+        <p>{validPeriod?<>Selected period: {from||"Earliest"} — {to||"Latest"}</>:"Choose a valid date range to display analysis."}</p><small>Reports update automatically when dates or product scope change.</small>
+        <label className="report-scope-switch"><input type="checkbox" checked={excludeProductScope} onChange={e=>{setError("");setExcludeProductScope(e.target.checked);setLoadedReportKey(null);}}/><span>Exclude engines and motorbikes</span></label>
       </section>
       <style>{`.report-period-fields{display:grid;grid-template-columns:repeat(2,minmax(0,1fr)) repeat(3,auto);align-items:end;gap:10px}.report-period-fields label{display:grid;gap:6px;min-width:0}.report-period-fields input[type=date]{width:100%!important;min-width:0!important;max-width:100%!important;box-sizing:border-box;appearance:none;-webkit-appearance:none}.report-scope-switch{display:flex!important;align-items:center;gap:12px;padding:14px 0;font-weight:700}.report-scope-switch input[type=checkbox]{width:22px!important;height:22px!important;min-width:22px!important;min-height:22px!important;flex:0 0 22px;appearance:auto;-webkit-appearance:auto;padding:0!important;margin:0!important;accent-color:#1264b8}@media(max-width:650px){.report-period-fields{grid-template-columns:minmax(0,1fr)}.report-period-fields button{width:100%}}`}</style>
-      <ProductScopeReport branchKey={branchId} from={appliedPeriod.from} to={appliedPeriod.to} enabled={excludeProductScope} refreshKey={scopeRefresh}/>
-      {!excludeProductScope&&<div>
-      <ExecutiveReportingStudio context="reports" storeCode={currentStoreCode} storeKey={branchId} from={appliedPeriod.from} to={appliedPeriod.to} />
+      {validPeriod&&excludeProductScope&&<ProductScopeReport key={reportKey} branchKey={branchId} from={from} to={to} enabled={true} refreshKey={scopeRefresh}/>}
+      {validPeriod&&!excludeProductScope&&<div>
+      <ExecutiveReportingStudio context="reports" storeCode={currentStoreCode} storeKey={branchId} from={from} to={to} />
       <div style={styles.storeNotice}><strong>{currentStoreCode} — {currentStoreName}</strong>{currentStoreLocation&&<p>{currentStoreLocation}</p>}</div>
-      {loading&&<p role="status">Loading report…</p>}
+      {(loading||loadedReportKey!==reportKey)&&!error&&<p role="status">Loading report…</p>}
+      <div hidden={loading||loadedReportKey!==reportKey}>
       <div style={styles.executiveGrid}>
         <section style={styles.healthPanel}>
           <div>
@@ -841,6 +842,7 @@ export default function ReportsPage() {
           </div>
         )}
       </section>
+      </div>
       </div>}
     </div>
   );
