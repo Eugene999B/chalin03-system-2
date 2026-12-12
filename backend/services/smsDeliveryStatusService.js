@@ -563,6 +563,31 @@ function startSmsDeliveryStatusSync({
     };
   }
 
+  // Optional, read-only production troubleshooting. Never send a message here,
+  // and never write phone numbers, message content, credentials or raw reports to logs.
+  async function diagnoseConfiguredRecord(){
+    const id=Number(process.env.SMS_DIAGNOSTIC_LOG_ID||0);
+    const userId=Number(process.env.SMS_DIAGNOSTIC_USER_ID||0);
+    if(!Number.isSafeInteger(id)||id<1||!Number.isSafeInteger(userId)||userId<1)return;
+    try{
+      const db=database||getDefaultDatabase();
+      const [rows]=await db.execute("SELECT sl.id,sl.status,sl.provider,sl.provider_message_id,sl.recipient_phone,u.login_phone_normalized,u.phone FROM sms_log sl JOIN users u ON u.id=? WHERE sl.id=? AND sl.source_reference LIKE 'staff-account-%' LIMIT 1",[userId,id]);
+      const row=rows[0];
+      if(!row){logger.info("SMS diagnostic "+JSON.stringify({log_id:id,found:false}));return;}
+      const normalize=require("./smsService").normalizeGhanaPhone;
+      const destination=normalize(row.recipient_phone);
+      const evidence={log_id:id,stored_status:row.status,provider:row.provider,has_reference:Boolean(row.provider_message_id),matches_registered_phone:Boolean(destination&&destination===(normalize(row.login_phone_normalized)||normalize(row.phone)))};
+      if(String(row.provider||"").toLowerCase()==="arkesel"&&row.provider_message_id){
+        const reports=await fetchArkeselMessageReports({messageIds:[row.provider_message_id],config:getSmsDeliverySyncConfig(),fetchImpl});
+        const report=interpretArkeselReport(row.provider_message_id,reports.data?.[row.provider_message_id]);
+        evidence.report_available=report.has_report;
+        evidence.lookup_error=report.lookup_error;
+        evidence.provider_report_status=report.normalized_status;
+      }
+      logger.info("SMS diagnostic "+JSON.stringify(evidence));
+    }catch(error){logger.warn("SMS diagnostic failed "+JSON.stringify({log_id:id,error:error.code||error.name}));}
+  }
+
   const runSync = () =>
     syncSmsDeliveryStatuses({
       database,
@@ -571,7 +596,7 @@ function startSmsDeliveryStatusSync({
       logger,
     });
 
-  initialTimer = setTimeout(runSync, config.deliveryPollInitialDelayMs);
+  initialTimer = setTimeout(()=>{void diagnoseConfiguredRecord();void runSync();}, config.deliveryPollInitialDelayMs);
   intervalTimer = setInterval(runSync, config.deliveryPollIntervalMs);
 
   if (typeof initialTimer.unref === "function") initialTimer.unref();
