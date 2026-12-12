@@ -290,10 +290,7 @@ export default function ReportsPage() {
   }
 
   useEffect(() => {
-    loadReports({
-      from: "",
-      to: "",
-    });
+    loadReports(appliedPeriod);
     // Reload reports when the selected store changes.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [branchId]);
@@ -844,7 +841,7 @@ export default function ReportsPage() {
           </div>
         )}
       </section>
-      </div>
+      </div>}
     </div>
   );
 }
@@ -857,7 +854,7 @@ function KpiCard({ label, value, note, icon }) {
         <p>{label}</p>
         <strong>{value}</strong>
         <small>{note}</small>
-      </div>}
+      </div>
     </div>
   );
 }
