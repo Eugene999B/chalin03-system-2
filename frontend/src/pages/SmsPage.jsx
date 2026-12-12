@@ -1524,6 +1524,7 @@ export default function SmsPage() {
                   </div>
 
                   <div>
+                    {log.provider==="arkesel"&&log.provider_message_id&&!log.archived_at&&<button type="button" className="secondary-button" onClick={async()=>{try{const r=await axiosClient.post("/sms/logs/"+log.id+"/check-delivery");await loadSmsPageData({silent:true});setNotice(r.data.message);}catch(e){setError(e.response?.data?.message||"Provider delivery check failed.");}}}>Check delivery now</button>}
                     {canRetrySms ? (
                       <button
                         type="button"

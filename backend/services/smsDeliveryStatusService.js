@@ -255,12 +255,12 @@ function interpretArkeselReport(providerMessageId, reportEntry) {
   }
 
   const providerStatus = String(
-    entry.status ||
+    entry.delivery_status ||
+      entry.deliveryStatus ||
       entry.message_status ||
       entry.messageStatus ||
-      entry.delivery_status ||
-      entry.deliveryStatus ||
       entry.sms_status ||
+      entry.status ||
       entry.state ||
       ""
   ).trim();
@@ -284,11 +284,9 @@ function interpretArkeselReport(providerMessageId, reportEntry) {
       lookup_error: true,
       terminal_lookup_failure: terminalLookupFailure,
       provider_status: providerStatus || "error",
-      normalized_status: terminalLookupFailure
-        ? "failed"
-        : "delivery_unknown",
+      normalized_status: "delivery_unknown",
       status_reason: terminalLookupFailure
-        ? `Automatic Arkesel status check: Not sent (${
+        ? `Arkesel reference not found; submission remains unverified (${
             providerMessage || "message does not exist"
           }).`
         : `Automatic Arkesel status check could not confirm delivery: ${
@@ -603,4 +601,5 @@ module.exports = {
   startSmsDeliveryStatusSync,
   stopSmsDeliveryStatusSync,
   syncSmsDeliveryStatuses,
+  updateAutomaticStatus,
 };

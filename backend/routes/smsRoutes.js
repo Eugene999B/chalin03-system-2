@@ -12,6 +12,9 @@ const {
   buildArkeselDeliveryCallbackUrl,
   getSmsDeliverySyncConfig,
   getSmsDeliverySyncState,
+  fetchArkeselMessageReports,
+  interpretArkeselReport,
+  updateAutomaticStatus,
 } = require("../services/smsDeliveryStatusService");
 const {
   applySmsStatusTransition,
@@ -860,7 +863,7 @@ async function handleDeliveryReport(req, res) {
   const [matchingLogs] = await runQuery(
     `SELECT id, status
      FROM sms_log
-     WHERE provider_message_id = ?`,
+     WHERE provider_message_id = ? AND LOWER(provider) = 'arkesel'`,
     [providerMessageId]
   );
 
@@ -1039,6 +1042,19 @@ router.get(
     });
   })
 );
+
+router.post("/logs/:id/check-delivery",requireAuth,requireSmsPermission,buildRateLimiter({windowMinutes:5,max:15,message:"Too many delivery checks."}),asyncHandler(async(req,res)=>{
+ const id=Number(req.params.id),branch=Number(req.user?.branch_id||req.user?.default_branch_id);
+ if(!Number.isSafeInteger(id)||id<1||!Number.isSafeInteger(branch)||branch<1)return res.status(400).json({message:"Invalid message or store."});
+ const [rows]=await runQuery("SELECT id,status,provider,provider_message_id FROM sms_log WHERE id=? AND branch_id=? AND archived_at IS NULL LIMIT 1",[id,branch]);
+ const log=rows[0];if(!log)return res.status(404).json({message:"SMS record not found."});
+ if(String(log.provider||"").toLowerCase()!=="arkesel"||!log.provider_message_id)return res.status(409).json({message:"No Arkesel message reference is available. Delivery cannot be verified; do not automatically resend."});
+ const reports=await fetchArkeselMessageReports({messageIds:[log.provider_message_id]});
+ const interpretation=interpretArkeselReport(log.provider_message_id,reports.data?.[log.provider_message_id]);
+ const update=await updateAutomaticStatus({log,interpretation});
+ console.info("Manual SMS delivery check",JSON.stringify({log_id:id,status:update.final_status,report_status:interpretation.normalized_status,report_available:interpretation.has_report}));
+ res.json({status:"success",delivery_status:update.final_status,message:interpretation.status_reason});
+}));
 
 router.get(
   "/logs",
