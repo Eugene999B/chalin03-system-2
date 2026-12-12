@@ -3,10 +3,12 @@ import { useEffect, useState } from "react";
 import axiosClient from "../api/axiosClient";
 import CustomerIdentityEditorPanel from "../components/CustomerIdentityEditorPanel";
 import TopDebtDeskTools from "../components/TopDebtDeskTools";
-import OwnerDebtPortfolio from "../components/OwnerDebtPortfolio";
+import {Link} from "react-router-dom";
+import {useAuth} from "../context/AuthContext";
 import LegacyDebtsPage from "./LegacyDebtsPage";
 
 export default function DebtsPage() {
+  const {user}=useAuth();
   const [refreshKey, setRefreshKey] = useState(0);
   const [mergeEnabled, setMergeEnabled] = useState(true);
 
@@ -28,7 +30,7 @@ export default function DebtsPage() {
         <CustomerIdentityEditorPanel title="Edit Customer Details" />
       </div>
       {mergeEnabled ? null : <style>{`.top-debt-tools__actions button.is-primary{display:none!important;}`}</style>}
-      <OwnerDebtPortfolio />
+      {["admin","manager","auditor"].includes(user?.role)&&<section style={{display:"flex",alignItems:"center",gap:12,flexWrap:"wrap",padding:16,border:"1px solid #8296a577",borderRadius:14,marginBottom:12}}><div style={{flex:"1 1 200px",minWidth:0}}><strong>Owner Debt</strong><p style={{margin:"5px 0 0"}}>Mr Charles Agyapong · Separate site accounts and financial analysis</p></div><Link to="/debts/owner" style={{display:"inline-block",padding:"11px 16px",borderRadius:9,background:"#155b76",color:"#fff",fontWeight:700,textDecoration:"none"}}>Open owner debt dashboard →</Link></section>}
       <TopDebtDeskTools onDataChanged={refreshDebtDesk} />
       <LegacyDebtsPage key={refreshKey} />
     </div>
