@@ -62,6 +62,14 @@ router.get("/export",role,async(req,res)=>{try{
  aging:{name:"Current Debt Aging",columns:[col("label","Due-date aging"),col("count","Open receipts"),col("amount","Outstanding GHS")],rows:r.aging}};
  if(!["xlsx","pdf","word","docx"].includes(format)||!(view==="all"||Object.hasOwn(groups,view)))return res.status(400).json({message:"Invalid export type."});
  const selected=view==="all"?Object.values(groups):[groups[view]];
+ if(format==="xlsx"){
+ const buffer=await require("../services/ownerDebtWorkbookService").buildOwnerDebtWorkbook(r,selected,{view,store:"Store "+branch(req),preparedBy:req.user.full_name});
+ res.set({"Content-Type":"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet","Content-Disposition":`attachment; filename="CHALIN03-Owner-Debt-${view}.xlsx"`,"Cache-Control":"private, no-store"});return res.send(buffer);
+ }
+ if(format==="word"||format==="docx"){
+ const buffer=await require("../services/managementDocxWriter").buildManagementDocx({title:"Owner debt | "+OWNER,description:"Current balances as of "+r.as_of+"; payments and new debt filtered by their own dates. Payment counts represent allocations.",branch:"Store "+branch(req),period:(r.from||"Earliest")+" to "+(r.to||"Latest"),generatedBy:req.user.full_name,dashboardCards:[{label:"Outstanding now",value:"GHS "+r.totals.current_balance.toFixed(2)},{label:"Lifetime debt",value:"GHS "+r.totals.all_time_owed.toFixed(2)},{label:"Lifetime recorded paid",value:"GHS "+r.totals.all_time_paid.toFixed(2)},{label:"Payments in period",value:"GHS "+r.totals.period_payments.toFixed(2)},{label:"Overdue now",value:"GHS "+r.totals.overdue_balance.toFixed(2)}],rows:[],columns:[],sections:selected});
+ res.set({"Content-Type":"application/vnd.openxmlformats-officedocument.wordprocessingml.document","Content-Disposition":`attachment; filename="CHALIN03-Owner-Debt-${view}.docx"`,"Cache-Control":"private, no-store"});return res.send(buffer);
+ }
  const main=selected[0];return await sendAuditExport(res,{format:format==="word"?"docx":format,title:"CHALIN03 | Owner debt — "+OWNER,description:"Separate owner-site accounts. Current and lifetime figures are as of "+r.as_of+"; date filters apply independently to debt creation and payment dates. Payment counts are allocations, not unique cash receipts. No transaction changes.",period:(r.from||"Earliest")+" to "+(r.to||"Latest"),fromDate:r.from,toDate:r.to,branch:"Store "+branch(req),generatedBy:req.user.full_name,filename:"owner-debt-"+view,primarySectionName:main.name,columns:main.columns,rows:main.rows,sections:selected.slice(1),metrics:Object.entries(r.totals).map(([k,v])=>[k.replaceAll("_"," "),v])});
  }catch(e){fail(res,e);}});
 module.exports=router;
