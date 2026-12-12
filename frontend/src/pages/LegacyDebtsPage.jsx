@@ -1575,11 +1575,11 @@ function AccountCard({ account, onOpen, onPay }) {
           {String(account.customer_name || "C").slice(0, 1).toUpperCase()}
         </div>
         <div className="debt-desk__account-copy">
-          <div className="debt-desk__account-title">
-            <strong>{account.customer_name}</strong>
-            {account.owner_site&&<span style={{background:"#e0ecfa",color:"#183b64",borderRadius:6,padding:"4px 8px"}}>Owner site · {account.owner_site.owner}</span>}
+          <div className="debt-desk__account-title" style={{display:"flex",flexWrap:"wrap",gap:6,minWidth:0}}>
+            <strong style={{flex:"1 1 100%",minWidth:0,whiteSpace:"normal",overflowWrap:"anywhere",textOverflow:"clip"}}>{account.customer_name}</strong>
             <span>{accountLabel(account)}</span>
           </div>
+          {account.owner_site&&<div style={{fontSize:".72rem",fontWeight:700,background:"#e0ecfa",color:"#183b64",borderRadius:6,padding:"4px 7px",margin:"6px 0",width:"fit-content",maxWidth:"100%",whiteSpace:"normal",overflowWrap:"anywhere"}}>Owner site · {account.owner_site.owner}</div>}
           <p>
             {account.customer_phone || "No phone"}
             {account.identity_requirements?.required && <b className="debt-desk__needs-id-label"> · Missing details</b>}
