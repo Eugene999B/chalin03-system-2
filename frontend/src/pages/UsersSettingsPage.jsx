@@ -576,8 +576,9 @@ export default function UsersSettingsPage() {
   function staffSmsFeedback(data) {
     const status=data?.account_sms_status ?? data?.invitation_status;
     if (["submitted","accepted","pending","sent","queued","delivered","delivery_unknown"].includes(status)) return status==="delivered"?" SMS delivery confirmed.":status==="delivery_unknown"?" SMS delivery could not be confirmed. Check the SMS Centre.":" SMS submitted; check the SMS Centre for delivery.";
-    if(status==="no_registered_phone") return " No registered phone is available for the notice.";
-    if(["failed","partial","sms_unavailable","not_enabled"].includes(status)) return " SMS notice was not confirmed. Check the SMS Centre.";
+    if(status==="no_registered_phone") return " No valid registered phone is available for the notice. Correct the number in User Settings."
+    if(status==="sms_unavailable")return " Live SMS is unavailable; account change saved. Check SMS Centre.";
+    if(["failed","partial","not_enabled"].includes(status)) return " SMS notice was not sent or confirmed. Check the SMS Centre."
     return "";
   }
 
@@ -613,6 +614,14 @@ export default function UsersSettingsPage() {
     } catch (error) {
       setError(error.response?.data?.message || "Failed to create user.");
     }
+  }
+
+  async function sendCurrentAccountStatus(user) {
+    if(!window.confirm("Send this staff member their current account role by SMS?"))return;
+    setSavingRoleUserId(user.id);setError("");setMessage("");
+    try{const r=await axiosClient.post("/users/"+user.id+"/send-account-status");setMessage(r.data.message+staffSmsFeedback(r.data));}
+    catch(e){setError(e.response?.data?.message||"Account status notice could not be confirmed.");}
+    finally{setSavingRoleUserId(null);}
   }
 
   async function changeUserRole(user) {
@@ -2248,7 +2257,7 @@ This disables login, revokes all active sessions and assigned access, and preser
  {expanded&&<div className="staff-expanded"><h4>Account diagnostics</h4><p>{!user.is_active?"Account disabled. Review the reason before restoring access. Secure offboarding revokes access while preserving historical business records.":user.is_login_locked?"Account locked. The System Administrator can review and unlock it.":user.authenticator_active===false?"No active Authenticator. Staff must complete registered-phone verification and setup.":user.authenticator_active===true?"Authenticator is enrolled. Temporary sign-in limits can still apply.":"Authenticator enrollment could not be checked."}</p>
  {user.security_last_reset_at&&<p>Last security recovery: {formatDate(user.security_last_reset_at)}</p>}
  {canChangeRole&&<div className="staff-role-editor"><label htmlFor={`role-for-user-${user.id}`}>Change Role</label><select id={`role-for-user-${user.id}`} value={nextRole} disabled={isRoleSaving} onChange={event=>setRoleDraftByUser(previous=>({...previous,[user.id]:event.target.value}))}>{Object.entries(roleCards).filter(([role])=>role!=="admin"||isOriginalSystemAdministrator(currentUser)||String(user.role).toLowerCase()==="admin").map(([role,card])=><option key={role} value={role}>{card.title}</option>)}</select><button type="button" className="staff-button secondary" disabled={!roleChanged||isRoleSaving} onClick={()=>changeUserRole(user)}>{isRoleSaving?"Updating…":"Save Role"}</button></div>}
- <div className="staff-management-actions">{canRecover&&<><button type="button" className="staff-button secondary" onClick={()=>openSecurityRecovery(user,"unlock")}>Unlock account</button><button type="button" className="staff-button secondary" onClick={()=>openSecurityRecovery(user,"reenroll")}>Reset Authenticator</button></>}
+ <div className="staff-management-actions">{String(currentUser?.role||"").toLowerCase()==="admin"&&Number(user.is_active)===1&&(!["admin"].includes(user.role)||isOriginalSystemAdministrator(currentUser))&&<button type="button" className="staff-button secondary" disabled={isRoleSaving} onClick={()=>sendCurrentAccountStatus(user)}>Send current role SMS</button>}{canRecover&&<><button type="button" className="staff-button secondary" onClick={()=>openSecurityRecovery(user,"unlock")}>Unlock account</button><button type="button" className="staff-button secondary" onClick={()=>openSecurityRecovery(user,"reenroll")}>Reset Authenticator</button></>}
  {canCurrentUserResetAccounts()&&!protectedAdmin&&passwordlessMode===false&&<button type="button" className="staff-button secondary" onClick={()=>openResetPassword(user)}>Legacy password reset</button>}
  {isOriginalSystemAdministrator(currentUser)&&!protectedAdmin&&user.role==="admin"&&["prepared","invited"].includes(user.privileged_invitation_state)&&<button type="button" className="staff-button primary" onClick={()=>sendPrivilegedInvitation(user.id)}>{user.privileged_invitation_state==="invited"?"Resend setup link":"Activate & send setup link"}</button>}
  {!protectedAdmin&&!["prepared","invited"].includes(user.privileged_invitation_state)&&<button type="button" className="staff-button secondary" disabled={staffStatusBusy!==null} onClick={()=>toggleUserStatus(user.id)}>{staffStatusBusy===user.id?"Updating…":user.is_active?"Temporarily disable":"Activate account"}</button>}

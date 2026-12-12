@@ -8,7 +8,7 @@ const templates=[
  ["Payment reminder","CHALIN03: Kindly review your payment schedule and contact our office if you need assistance. Thank you."]
 ];
 const err=(e)=>e.response?.data?.message||"Request could not be verified. Check history before retrying.";
-export default function TeamSmsCentre({scope="spare-parts",contextKey,canManage=true}){
+export default function TeamSmsCentre({scope="spare-parts",contextKey,canManage=true,onOpenFullHistory}){
  const api="/team-sms/"+scope;
  const [target,setTarget]=useState("staff"),[directory,setDirectory]=useState(null),[mode,setMode]=useState("selected"),[ids,setIds]=useState([]),[query,setQuery]=useState(""),[category,setCategory]=useState("all"),[message,setMessage]=useState(""),[preview,setPreview]=useState(null),[history,setHistory]=useState([]),[confirmation,setConfirmation]=useState(""),[eligible,setEligible]=useState(false),[busy,setBusy]=useState(false),[error,setError]=useState(""),[notice,setNotice]=useState(""),[outcome,setOutcome]=useState(null);
  const [step,setStep]=useState(1),[view,setView]=useState("compose"),[historyBusy,setHistoryBusy]=useState(false);
@@ -36,7 +36,7 @@ export default function TeamSmsCentre({scope="spare-parts",contextKey,canManage=
   setBusy(true);setError("");setNotice("");
   try{
    const {data}=await axiosClient.post(api+"/send",{target,mode,ids,message,...(target==="manual"?{phone:manualPhone}:{}),fingerprint:preview.fingerprint,batch_id:batchRef.current,confirmation,contact_eligible:eligible});
-   setOutcome(data);setNotice(data.message);resetPreview();setStep(1);setView("history");
+   setOutcome(data);setNotice(data.message);resetPreview();setStep(1);if(onOpenFullHistory)onOpenFullHistory();else setView("history");
    const h=await axiosClient.get(api+"/history");setHistory(h.data.messages||[]);
   }catch(e){setError(err(e));try{const h=await axiosClient.get(api+"/history");setHistory(h.data.messages||[]);}catch{/* retain last known history */}}
   finally{setBusy(false);}
@@ -48,7 +48,7 @@ export default function TeamSmsCentre({scope="spare-parts",contextKey,canManage=
  const ready=!!directory&&count>0&&count<=max&&!(mode==="all"&&directory.truncated);
  return <section className="team-sms-centre">
   <header className="team-sms-hero"><div><small>CHALIN03 · COMMUNICATIONS</small><h2>Staff &amp; Customer SMS Centre</h2><p>Verified audiences · message preview · delivery tracking</p></div><span>{directory?.live_sending?"Provider configured":directory?"Sending unavailable":"Checking provider…"}</span></header>
-  <nav className="team-sms-nav" aria-label="SMS campaign views"><button type="button" aria-pressed={view==="compose"} disabled={busy} onClick={()=>setView("compose")}>Compose SMS</button><button type="button" aria-pressed={view==="history"} disabled={busy} onClick={()=>{setView("history");refreshHistory();}}>Delivery history</button></nav>
+  <nav className="team-sms-nav" aria-label="SMS campaign views"><button type="button" aria-pressed={view==="compose"} disabled={busy} onClick={()=>setView("compose")}>Compose SMS</button><button type="button" aria-pressed={view==="history"} disabled={busy} onClick={()=>{if(onOpenFullHistory){onOpenFullHistory();return;}setView("history");refreshHistory();}}>Delivery history</button></nav>
   {error&&<p role="alert" className="team-sms-error">{error}</p>}{notice&&<p role="status">{notice}</p>}
   <div className="team-sms-body" hidden={view!=="compose"}>
    <ol className="team-sms-steps">{["Recipients","Message","Review"].map((label,i)=><li key={label} aria-current={step===i+1?"step":undefined} className={step===i+1?"active":""}><span>{i+1}</span>{label}</li>)}</ol>

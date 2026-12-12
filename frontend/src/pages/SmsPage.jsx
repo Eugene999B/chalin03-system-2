@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import axiosClient from "../api/axiosClient";
 import { useAuth } from "../context/AuthContext";
 import "../styles/sparePartsSmsRedesign.css";
@@ -266,6 +266,13 @@ export default function SmsPage() {
   const [customers, setCustomers] = useState([]);
   const [logs, setLogs] = useState([]);
   const [logTotalCount, setLogTotalCount] = useState(0);
+  const [historyPage,setHistoryPage]=useState(0);
+  const [historySearch,setHistorySearch]=useState("");
+  const [historyFrom,setHistoryFrom]=useState("");
+  const [historyTo,setHistoryTo]=useState("");
+  const [statusCounts,setStatusCounts]=useState([]);
+  const pageSize=50;
+  const historyRequest=useRef(0);
 
   const [targetType, setTargetType] = useState("single");
   const [manualPhone, setManualPhone] = useState("");
@@ -283,7 +290,7 @@ export default function SmsPage() {
 
   const [logStatusFilter, setLogStatusFilter] = useState("all");
   const [logTypeFilter, setLogTypeFilter] = useState("all");
-  const [logView, setLogView] = useState("active");
+  const [logView, setLogView] = useState(isAdministrator?"all":"active");
 
   const [loading, setLoading] = useState(false);
   const [sending, setSending] = useState(false);
@@ -328,37 +335,10 @@ export default function SmsPage() {
     });
   }, [logs, logStatusFilter, logTypeFilter]);
 
-  const smsDashboard = useMemo(() => {
-    const normalizedLogs = logs.map((log) => ({
-      ...log,
-      normalizedStatus: String(log.status || "delivery_unknown").toLowerCase(),
-    }));
-
-    const acceptedCount = normalizedLogs.filter((log) =>
-      ["accepted", "delivered"].includes(log.normalizedStatus)
-    ).length;
-    const deliveredCount = normalizedLogs.filter(
-      (log) => log.normalizedStatus === "delivered"
-    ).length;
-    const failedCount = normalizedLogs.filter((log) =>
-      ["failed", "undelivered", "expired"].includes(log.normalizedStatus)
-    ).length;
-    const unknownCount = normalizedLogs.filter((log) =>
-      ["pending", "delivery_unknown"].includes(log.normalizedStatus)
-    ).length;
-    const estimatedCredits = normalizedLogs.reduce(
-      (sum, log) => sum + Number(log.estimated_credits || 0),
-      0
-    );
-
-    return {
-      acceptedCount,
-      deliveredCount,
-      failedCount,
-      unknownCount,
-      estimatedCredits,
-    };
-  }, [logs]);
+  const smsDashboard=useMemo(()=>{
+    const count=(statuses)=>statusCounts.filter(r=>statuses.includes(r.status)).reduce((n,r)=>n+Number(r.count||0),0);
+    return {acceptedCount:count(["accepted"]),deliveredCount:count(["delivered"]),failedCount:count(["failed","undelivered","expired"]),unknownCount:count(["pending","delivery_unknown"]),estimatedCredits:statusCounts.reduce((n,r)=>n+Number(r.credits||0),0)};
+  },[statusCounts]);
 
   const selectedCount = selectedCustomerIds.length;
 
@@ -454,7 +434,8 @@ export default function SmsPage() {
   }
 
   function escapeCsvValue(value) {
-    const cleanValue = String(value ?? "").replace(/\r?\n|\r/g, " ");
+    const raw = String(value ?? "").replace(/\r?\n|\r/g, " ");
+    const cleanValue=/^[=+@-]/.test(raw)?"'"+raw:raw;
     return `"${cleanValue.replace(/"/g, '""')}"`;
   }
 
@@ -498,8 +479,10 @@ export default function SmsPage() {
     return styles.logStatusUnknown;
   }
 
-  function downloadSmsCsv() {
-    if (filteredLogs.length === 0) {
+  async function downloadSmsCsv() {
+    let exportLogs=[];
+    try{let offset=0;const cap=10000;while(offset<cap){const {data}=await axiosClient.get("/sms/logs",{params:{...historyParams(),limit:200,offset}});const rows=data.logs||[];if(Number(data.total_count)>cap){setError("Select a shorter date range before exporting more than 10,000 records.");return;}exportLogs.push(...rows);offset+=rows.length;if(!rows.length||offset>=Number(data.total_count))break;}}catch{setError("Unable to export complete SMS history.");return;}
+    if (exportLogs.length === 0) {
       setError("No SMS records available to export with the selected filters.");
       setNotice("");
       return;
@@ -526,7 +509,7 @@ export default function SmsPage() {
       "Sent By",
     ];
 
-    const rows = filteredLogs.map((log) => [
+    const rows = exportLogs.map((log) => [
       formatDateTime(log.created_at),
       log.branch_code || currentBranchCode,
       log.branch_name || currentBranchName,
@@ -571,8 +554,11 @@ export default function SmsPage() {
     setError("");
   }
 
+  function historyParams(){return {view:logView,status:logStatusFilter,type:logTypeFilter,q:historySearch,from:historyFrom,to:historyTo};}
+
   async function loadSmsPageData(options = {}) {
     const silent = Boolean(options.silent);
+    const requestId=++historyRequest.current;
 
     if (!silent) {
       setLoading(true);
@@ -581,16 +567,20 @@ export default function SmsPage() {
     }
 
     try {
-      const [statusResponse, customersResponse, logsResponse] =
-        await Promise.all([
+      const [statusResult, customersResult, logsResult] =
+        await Promise.allSettled([
           axiosClient.get("/sms/status"),
           axiosClient.get("/sms/customers"),
-          axiosClient.get(`/sms/logs?limit=50&view=${logView}`),
+          axiosClient.get("/sms/logs",{params:{...historyParams(),limit:pageSize,offset:historyPage*pageSize}}),
         ]);
 
-      setSmsStatus(statusResponse.data.sms || null);
-      setCustomers(customersResponse.data.customers || []);
+      if(requestId!==historyRequest.current)return;
+      if(statusResult.status==="fulfilled")setSmsStatus(statusResult.value.data.sms||null);
+      if(customersResult.status==="fulfilled")setCustomers(customersResult.value.data.customers||[]);
+      if(logsResult.status!=="fulfilled")throw logsResult.reason;
+      const logsResponse=logsResult.value;
       setLogs(logsResponse.data.logs || []);
+      setStatusCounts(logsResponse.data.status_counts||[]);
       setLogTotalCount(
         Number(
           logsResponse.data.total_count ??
@@ -599,11 +589,9 @@ export default function SmsPage() {
         )
       );
     } catch (error) {
-      setError(getFriendlyError(error, "Failed to load SMS page."));
+      if(requestId===historyRequest.current)setError(getFriendlyError(error, "Failed to load SMS history."));
     } finally {
-      if (!silent) {
-        setLoading(false);
-      }
+      if (requestId===historyRequest.current) setLoading(false);
     }
   }
 
@@ -614,9 +602,9 @@ export default function SmsPage() {
       loadSmsPageData({ silent: true });
     }, 30000);
 
-    return () => window.clearInterval(automaticRefresh);
+    return () => {window.clearInterval(automaticRefresh);historyRequest.current++;};
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [branchId, logView]);
+  }, [branchId, logView, historyPage, logStatusFilter, logTypeFilter, historySearch, historyFrom, historyTo]);
 
   function toggleCustomer(customerId) {
     const cleanId = Number(customerId);
@@ -647,6 +635,7 @@ export default function SmsPage() {
   function resetLogFilters() {
     setLogStatusFilter("all");
     setLogTypeFilter("all");
+    setHistorySearch("");setHistoryFrom("");setHistoryTo("");setHistoryPage(0);
   }
 
   function applyTemplate(templateMessage) {
@@ -714,7 +703,7 @@ export default function SmsPage() {
     }
 
     const confirmation = window.prompt(
-      `This permanently deletes ${logTotalCount} archived SMS record(s) for this store. Active SMS records will not be deleted. Type "DELETE ARCHIVED SMS" to continue.`
+      `This permanently deletes ALL archived SMS records for this store, including records outside the selected filters. Active SMS records will not be deleted. Type "DELETE ARCHIVED SMS" to continue.`
     );
 
     if (confirmation === null) return;
@@ -884,8 +873,8 @@ export default function SmsPage() {
   return (
     <div className="boss-mobile-fix sms-centre-v2" style={styles.page}>
       <MobilePageFix />
-      {canManageCampaigns&&<nav className="sms-main-tabs" aria-label="SMS Centre navigation"><button type="button" aria-pressed={smsView==="campaigns"} onClick={()=>setSmsView("campaigns")}>Staff &amp; customer messages</button><button type="button" aria-pressed={smsView==="tools"} onClick={()=>setSmsView("tools")}>Provider, reminders &amp; other tools</button></nav>}
-      {canManageCampaigns&&<div className="sms-campaign-workspace" hidden={smsView!=="campaigns"}><TeamSmsCentre key={String(branchId)} contextKey={branchId} canManage={canManageCampaigns}/></div>}
+      {canManageCampaigns&&<nav className="sms-main-tabs" aria-label="SMS Centre navigation"><button type="button" aria-pressed={smsView==="campaigns"} onClick={()=>setSmsView("campaigns")}>Staff &amp; customer messages</button><button type="button" aria-pressed={smsView==="history"} onClick={()=>{setSmsView("history");setHistoryPage(0);}}>Delivery history</button><button type="button" aria-pressed={smsView==="tools"} onClick={()=>setSmsView("tools")}>Provider, reminders &amp; other tools</button></nav>}
+      {canManageCampaigns&&<div className="sms-campaign-workspace" hidden={smsView!=="campaigns"}><TeamSmsCentre key={String(branchId)} contextKey={branchId} canManage={canManageCampaigns} onOpenFullHistory={()=>{setSmsView("history");setHistoryPage(0);loadSmsPageData({silent:true});}}/></div>}
       <div className="sms-legacy-tools" hidden={canManageCampaigns&&smsView!=="tools"}>
       <DebtReminderSettingsPanel key={"debt-reminders-"+String(branchId)} userRole={user?.role} currentStoreCode={currentBranchCode} currentStoreName={currentBranchName}/>
       <section className="sms-centre-v2__hero" style={styles.hero}>
@@ -1298,21 +1287,24 @@ export default function SmsPage() {
         </div>
       )}
 
-      <section className="sms-centre-v2__history" style={styles.historyPanel}>
+      </div>
+      <section className="sms-centre-v2__history" hidden={canManageCampaigns&&smsView!=="history"} style={styles.historyPanel}>
         <div style={styles.panelHeader}>
           <div>
             <p style={styles.eyebrowDark}>Message History</p>
-            <h2 style={styles.panelTitle}>Recent SMS History</h2>
+            <h2 style={styles.panelTitle}>Complete SMS Delivery History</h2>
             <p style={styles.panelSubtitle}>
               Delivery evidence updates automatically from Arkesel for Sent records. Sent, Delivered and Not sent are shown clearly. Clear History archives records; administrators may restore or permanently delete archived records.
             </p>
           </div>
 
           <div style={styles.historyActions}>
+            {isAdministrator&&<button type="button" className="secondary-button" onClick={()=>{setLogView("all");setHistoryPage(0);}}>All history</button>}
+            <button type="button" className="secondary-button" onClick={()=>loadSmsPageData()}>Refresh history</button>
             <button
               type="button"
               className="secondary-button"
-              onClick={() => setLogView(logView === "active" ? "archived" : "active")}
+              onClick={() => {setLogView(logView === "archived" ? "active" : "archived");setHistoryPage(0);}}
               disabled={!isAdministrator}
               title={
                 isAdministrator
@@ -1320,7 +1312,7 @@ export default function SmsPage() {
                   : "Only an administrator can view archived SMS history"
               }
             >
-              {logView === "active" ? "View Archived" : "View Active"}
+              {logView === "archived" ? "View Active" : "View Archived"}
             </button>
 
             <button
@@ -1378,12 +1370,14 @@ export default function SmsPage() {
           </div>
         </div>
 
+        <div style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(min(100%,130px),1fr))",gap:10,margin:"14px 0"}}>{[["Matching messages",logTotalCount],["Sent / accepted",smsDashboard.acceptedCount],["Delivered",smsDashboard.deliveredCount],["Pending / unknown",smsDashboard.unknownCount],["Not sent / failed",smsDashboard.failedCount]].map(([label,value])=><div key={label} style={{padding:12,border:"1px solid #8296a577",borderRadius:10}}><small>{label}</small><h3 style={{margin:"5px 0"}}>{value}</h3></div>)}</div>
+        <div style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(min(100%,180px),1fr))",gap:10,margin:"14px 0"}}><label>Search phone, message or reference<input style={{width:"100%",minWidth:0}} value={historySearch} onChange={e=>{setHistorySearch(e.target.value);setHistoryPage(0);}} /></label><label>From<input style={{width:"100%",minWidth:0}} type="date" value={historyFrom} onChange={e=>{setHistoryFrom(e.target.value);setHistoryPage(0);}}/></label><label>To<input style={{width:"100%",minWidth:0}} type="date" value={historyTo} onChange={e=>{setHistoryTo(e.target.value);setHistoryPage(0);}}/></label></div>
         <div style={styles.logToolbar}>
           <div>
             <label>Status Filter</label>
             <select
               value={logStatusFilter}
-              onChange={(event) => setLogStatusFilter(event.target.value)}
+              onChange={(event) => {setLogStatusFilter(event.target.value);setHistoryPage(0);}}
             >
               <option value="all">All statuses</option>
               <option value="pending">Pending submission</option>
@@ -1400,7 +1394,7 @@ export default function SmsPage() {
             <label>Type Filter</label>
             <select
               value={logTypeFilter}
-              onChange={(event) => setLogTypeFilter(event.target.value)}
+              onChange={(event) => {setLogTypeFilter(event.target.value);setHistoryPage(0);}}
             >
               <option value="all">All types</option>
               <option value="other">Other / Custom</option>
@@ -1425,11 +1419,11 @@ export default function SmsPage() {
         </div>
 
         <p>
-          Showing <strong>{filteredLogs.length}</strong> of{" "}
-          <strong>{logs.length}</strong>{" "}
-          {logView === "archived" ? "archived" : "active"} SMS records.
+          Showing <strong>{logTotalCount?historyPage*pageSize+1:0}–{historyPage*pageSize+filteredLogs.length}</strong> of{" "}<strong>{logTotalCount}</strong> matching {logView} SMS records in {currentBranchCode}.
         </p>
 
+        <div style={{display:"flex",gap:10,flexWrap:"wrap",alignItems:"center",margin:"10px 0"}}><button type="button" className="secondary-button" disabled={historyPage===0||loading} onClick={()=>setHistoryPage(p=>p-1)}>Previous</button><span>Page {historyPage+1} of {Math.max(1,Math.ceil(logTotalCount/pageSize))}</span><button type="button" className="secondary-button" disabled={(historyPage+1)*pageSize>=logTotalCount||loading} onClick={()=>setHistoryPage(p=>p+1)}>Next</button></div>
+        {error&&<p role="alert">{error}</p>}{notice&&<p role="status">{notice}</p>}
         {logs.length === 0 ? (
           <div style={styles.emptyState}>
             {logView === "archived"
@@ -1449,7 +1443,7 @@ export default function SmsPage() {
               const isFailedSms = ["failed", "undelivered", "expired"].includes(
                 normalizedStatus
               );
-              const canRetrySms = logView === "active" && isFailedSms;
+              const canRetrySms = !log.archived_at && isFailedSms && log.sms_type!=="security_alert" && !/staff-account|invitation|otp|authenticator/i.test(String(log.source_reference||"")) && Boolean(log.recipient_phone);
 
               return (
                 <article
@@ -1461,7 +1455,7 @@ export default function SmsPage() {
                 >
                   <div>
                     <div style={styles.logTitleRow}>
-                      <strong>{log.recipient_phone}</strong>
+                      <strong>{log.recipient_phone||"No registered phone"}</strong>
                       <span
                         style={{
                           ...styles.logStatus,
@@ -1561,7 +1555,6 @@ export default function SmsPage() {
           </div>
         )}
       </section>
-      </div>
     </div>
   );
 }

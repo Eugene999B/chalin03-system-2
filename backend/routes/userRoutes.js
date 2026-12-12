@@ -30,6 +30,30 @@ const router = express.Router();
 const privilegedInvite=require("../services/privilegedStaffInvitationService");
 router.post("/:id/setup-invitation",requireAuth,requireRole("admin"),async(req,res)=>{try{const id=Number(req.params.id);if(!Number.isSafeInteger(id)||id<1)return res.status(400).json({message:"Invalid account."});const result=await privilegedInvite.invite(req,id);return res.json({status:"success",invitation_status:result.status,message:result.accepted?"Setup link submitted. Account is usable only after verification.":"SMS not accepted. Resend after the cooldown."});}catch(e){console.warn("Privileged invitation",e.code||e.name);return res.status(e.statusCode||500).json({message:e.statusCode?e.message:"Could not issue setup invitation."});}});
 
+// Explicit recovery for missed account notices; never replay old credentials or role transitions.
+router.post("/:id/send-account-status",requireAuth,requireRole("admin"),async(req,res)=>{
+ const id=Number(req.params.id);
+ if(!Number.isSafeInteger(id)||id<1)return res.status(400).json({message:"Invalid staff account."});
+ const connection=await pool.getConnection();let locked=false;
+ try{
+ if(String(req.user.role||"").toLowerCase()!=="admin")return res.status(403).json({message:"Administrator required."});
+ const [lock]=await connection.query("SELECT GET_LOCK(?,0) acquired",["staff-status-sms:"+id]);
+ locked=Number(lock[0]?.acquired)===1;if(!locked)return res.status(409).json({message:"Account notice already processing."});
+ const [rows]=await connection.query("SELECT id,role,is_active,primary_workspace_code,category_assignment_status FROM users WHERE id=?",[id]);
+ const target=rows[0];
+ if(!target||target.primary_workspace_code!=="spare_parts"||target.category_assignment_status!=="assigned"||!Number(target.is_active))return res.status(409).json({message:"Select an active Spare Parts staff account."});
+ if(String(target.role).toLowerCase()==="admin"&&!isOriginalSystemAdministrator(req.user))return res.status(403).json({message:"Only the protected administrator may send an administrator account notice."});
+ const marker=await privilegedInvite.state(id);
+ if(marker&&["prepared","invited"].includes(marker.value_text))return res.status(409).json({message:"Complete secure account setup first."});
+ const prefix="staff-account-current_status-"+id+":";
+ const [recent]=await connection.query("SELECT id FROM sms_log WHERE source_reference LIKE ? AND created_at>=DATE_SUB(NOW(),INTERVAL 5 MINUTE) LIMIT 1",[prefix+"%"]);
+ if(recent.length)return res.status(429).json({message:"A status notice was attempted recently. Check SMS history before trying again."});
+ const notice=await notifyStaffAccount({userId:id,event:"current_status",actorId:req.user.id,branchId:getBranchId(req),reference:prefix+crypto.randomUUID()});
+ return res.json({status:"success",account_sms_status:notice.status,message:"Current account status notice processed."});
+ }catch(e){console.warn("Account status SMS request failed",e.code||e.name);return res.status(500).json({message:"Unable to process account status notice."});}
+ finally{if(locked)await connection.query("SELECT RELEASE_LOCK(?)",["staff-status-sms:"+id]).catch(()=>{});connection.release();}
+});
+
 const SYSTEM_ADMIN_ID = Number(process.env.SYSTEM_ADMIN_USER_ID || 1);
 const SYSTEM_ADMIN_USERNAME = String(
   process.env.SYSTEM_ADMIN_USERNAME || "admin"
