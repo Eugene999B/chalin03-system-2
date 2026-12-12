@@ -157,22 +157,6 @@ function escapeHtml(value) {
     .replaceAll("'", "&#039;");
 }
 
-function earlierDate(current, candidate) {
-  if (!candidate) return current || null;
-  if (!current) return candidate;
-  return new Date(candidate).getTime() < new Date(current).getTime()
-    ? candidate
-    : current;
-}
-
-function laterDate(current, candidate) {
-  if (!candidate) return current || null;
-  if (!current) return candidate;
-  return new Date(candidate).getTime() > new Date(current).getTime()
-    ? candidate
-    : current;
-}
-
 function incompleteIdentityFields(name,phone) {
   const parts=String(name||"").trim().split(/\s+/).filter(Boolean);
   const letters=parts.filter(part=>/[\p{L}]{2,}/u.test(part));
@@ -181,95 +165,6 @@ function incompleteIdentityFields(name,phone) {
   const compact=String(phone||"").replace(/[\s-]+/g,"");
   if(!/^(?:\+233\d{9}|233\d{9}|0\d{9})$/.test(compact))fields.push("customer_phone");
   return fields;
-}
-
-function buildDebtDeskAccounts(debts = []) {
-  const accounts = new Map();
-
-  for (const debt of debts) {
-    const customerId = Number(debt.customer_id || 0) || null;
-    const customerKey = customerId
-      ? `customer-${customerId}`
-      : `legacy-${debt.id}`;
-    const balance = numberValue(debt.balance);
-    const amountPaid = numberValue(debt.amount_paid);
-    const amountOwed = numberValue(debt.amount_owed);
-    const open = balance > 0;
-    const authoritativeName=customerId?debt.master_customer_name:debt.debt_customer_name_snapshot;
-    const authoritativePhone=customerId?debt.master_customer_phone:debt.debt_customer_phone_snapshot;
-    const incomplete=incompleteIdentityFields(authoritativeName,authoritativePhone);
-
-    if (!accounts.has(customerKey)) {
-      accounts.set(customerKey, {
-        customer_key: customerKey,
-        customer_id: customerId,
-        customer_name:
-          debt.customer_name || debt.sale_customer_name || "Unnamed Customer",
-        customer_phone:
-          debt.customer_phone || debt.sale_customer_phone || null,
-        customer_location: debt.customer_location || null,
-        debt_count: 0,
-        active_debt_count: 0,
-        partial_debt_count: 0,
-        overdue_count: 0,
-        total_owed: 0,
-        total_paid: 0,
-        outstanding_balance: 0,
-        first_debt_date: null,
-        last_debt_date: null,
-        next_due_date: null,
-        last_payment_at: null,
-        legacy_record: !customerId,
-        identity_requirements:{required:incomplete.length>0,missing_fields:incomplete}
-      });
-    }
-
-    const account = accounts.get(customerKey);
-    account.customer_name =
-      debt.customer_name || debt.sale_customer_name || account.customer_name;
-    account.customer_phone =
-      debt.customer_phone || debt.sale_customer_phone || account.customer_phone;
-    account.customer_location =
-      debt.customer_location || account.customer_location;
-    account.debt_count += 1;
-    account.active_debt_count += open ? 1 : 0;
-    account.partial_debt_count += open && amountPaid > 0 ? 1 : 0;
-    account.overdue_count += open && isOverdueDate(debt.due_date) ? 1 : 0;
-    account.total_owed += amountOwed;
-    account.total_paid += amountPaid;
-    account.outstanding_balance += balance;
-    account.first_debt_date = earlierDate(
-      account.first_debt_date,
-      debt.created_at
-    );
-    account.last_debt_date = laterDate(
-      account.last_debt_date,
-      debt.created_at
-    );
-    if (open && debt.due_date) {
-      account.next_due_date = earlierDate(
-        account.next_due_date,
-        debt.due_date
-      );
-    }
-  }
-
-  return [...accounts.values()]
-    .map((account) => ({
-      ...account,
-      total_owed: Number(account.total_owed.toFixed(2)),
-      total_paid: Number(account.total_paid.toFixed(2)),
-      outstanding_balance: Number(account.outstanding_balance.toFixed(2)),
-    }))
-    .sort((left, right) => {
-      const overdueDifference =
-        numberValue(right.overdue_count) - numberValue(left.overdue_count);
-      if (overdueDifference !== 0) return overdueDifference;
-      return (
-        numberValue(right.outstanding_balance) -
-        numberValue(left.outstanding_balance)
-      );
-    });
 }
 
 function buildDebtDeskSummary(accounts = []) {
@@ -443,14 +338,14 @@ export default function DebtsPage() {
     }
 
     try {
-      // Production compatibility reader: the proven receipt-level endpoint is
-      // grouped in the browser. This avoids the live aggregate-SQL failure while
-      // preserving the current edited customer identity returned by /debts.
-      const response = await axiosClient.get("/debts",{params:{credit_profiles:"1"}});
+      const response=await axiosClient.get("/debts/customers",{params:{include_paid:"true",credit_profiles:"1"}});
       const profiles=response.data.credit_profiles||{};
-      const nextAccounts = buildDebtDeskAccounts(response.data.debts || []).map(account=>({...account,credit_profile:profiles[account.customer_key]||null,owner_site:(response.data.owner_sites||[]).find(site=>Number(site.id)===Number(account.customer_id))||null}));
+      const nextAccounts=(response.data.accounts||[]).map(account=>{
+        const missing=incompleteIdentityFields(account.master_customer_name,account.master_customer_phone);
+        return {...account,identity_requirements:{required:missing.length>0,missing_fields:missing},credit_profile:profiles[account.customer_key]||null,owner_site:(response.data.owner_sites||[]).find(site=>Number(site.id)===Number(account.customer_id))||null};
+      });
       setAccounts(nextAccounts);
-      setSummary(buildDebtDeskSummary(nextAccounts));
+      setSummary({...buildDebtDeskSummary(nextAccounts),collected_today:response.data.summary?.collected_today,collected_this_month:response.data.summary?.collected_this_month});
     } catch (requestError) {
       setError(errorMessage(requestError, "Could not load the Debt Desk."));
     } finally {
