@@ -435,7 +435,7 @@ export default function SmsPage() {
 
   function escapeCsvValue(value) {
     const raw = String(value ?? "").replace(/\r?\n|\r/g, " ");
-    const cleanValue=/^[=+@-]/.test(raw)?"\'"+raw:raw;
+    const cleanValue=/^[=+@-]/.test(raw)?"'"+raw:raw;
     return `"${cleanValue.replace(/"/g, '""')}"`;
   }
 
