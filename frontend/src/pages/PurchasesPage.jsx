@@ -23,6 +23,7 @@ const emptyPurchaseForm = {
 export default function PurchasesPage() {
   const { user, branchId, branchCode, branchName, branchLocation } = useAuth();
   const role = String(user?.role || "").toLowerCase();
+  const canSettleSupplier = ["admin", "manager", "auditor"].includes(role);
 
   const currentStoreCode =
     branchCode ||
@@ -370,6 +371,7 @@ export default function PurchasesPage() {
   }
 
   function openPaymentModal(purchase) {
+    if (!canSettleSupplier) return;
     setMessage("");
     setError("");
 
@@ -402,7 +404,7 @@ export default function PurchasesPage() {
   async function payPurchaseBalance(event) {
     event.preventDefault();
 
-    if (!paymentPurchase) return;
+    if (!canSettleSupplier || !paymentPurchase) return;
 
     setMessage("");
     setError("");
@@ -459,7 +461,7 @@ export default function PurchasesPage() {
     });
   }
 
-  if (role !== "admin" && role !== "manager") {
+  if (!["admin", "manager", "auditor", "staff"].includes(role)) {
     return (
       <div>
         <div className="page-header">
@@ -473,7 +475,7 @@ export default function PurchasesPage() {
         </div>
 
         <div className="error-box">
-          Only admin and manager accounts can record purchases.
+          This account is not authorised to record purchases.
         </div>
       </div>
     );
@@ -868,7 +870,7 @@ export default function PurchasesPage() {
                           View
                         </button>
 
-                        {balance > 0 && (
+                        {canSettleSupplier && balance > 0 && (
                           <button
                             type="button"
                             className="secondary-button"
@@ -1052,7 +1054,7 @@ export default function PurchasesPage() {
             </div>
 
             <div className="modal-actions">
-              {Number(selectedPurchase.balance || 0) > 0 && (
+              {canSettleSupplier && Number(selectedPurchase.balance || 0) > 0 && (
                 <button
                   type="button"
                   onClick={() => {
@@ -1076,7 +1078,7 @@ export default function PurchasesPage() {
         </div>
       )}
 
-      {paymentPurchase && (
+      {canSettleSupplier && paymentPurchase && (
         <div className="modal-backdrop">
           <div className="receipt-modal">
             <div className="modal-header">
