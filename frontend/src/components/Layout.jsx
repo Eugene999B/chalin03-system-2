@@ -245,6 +245,13 @@ export default function Layout({reportingSections=null,children=null} = {}) {
       },
     ];
 
+    if (role === "staff") {
+      sections.push({ title: "Stock & Purchases", items: [
+        { title: "Low Stock / Restock", description: "View stock shortages", path: "/low-stock", icon: "🚨", keywords: "stock restock" },
+        { title: "Purchases", description: "Record supplier purchases and view history", path: "/purchases", icon: "🚚", keywords: "supplier purchases stock" },
+      ] });
+    }
+
     if (canAudit) {
       const auditItems = [
         {
@@ -519,7 +526,7 @@ export default function Layout({reportingSections=null,children=null} = {}) {
         return !page || hasPermission(page.permission);
       }),
     })).filter(section => section.items.length);
-  }, [canManage, canAudit, isAuditor, isAdmin, isSystemAdministrator, hasPermission, reportingSections]);
+  }, [role, canManage, canAudit, isAuditor, isAdmin, isSystemAdministrator, hasPermission, reportingSections]);
 
   const commandItems = useMemo(() => {
     return navigationSections.flatMap((section) =>
@@ -1720,7 +1727,7 @@ export default function Layout({reportingSections=null,children=null} = {}) {
           <SidebarAccountMenu
             displayName={displayName}
             userInitials={userInitials}
-            role={user?.role}
+            role={role === "staff" ? "Sales Personnel" : user?.role}
             currentStoreCode={currentStoreCode}
             currentStoreName={currentStoreName}
             storeAccessLabel={storeAccessLabel}

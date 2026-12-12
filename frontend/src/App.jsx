@@ -289,11 +289,11 @@ export default function App() {
               element={rolePage(["admin"], <WebsiteCommerceControlPage mode="catalogue" />)} />
             <Route
               path="new-sale"
-              element={rolePage(businessWorkRoles, <NewSalePage />)}
+              element={rolePage([...businessWorkRoles, "staff"], <NewSalePage />)}
             />
             <Route
               path="sales-history"
-              element={rolePage([...businessWorkRoles, "auditor"], <SalesHistoryPage />)}
+              element={rolePage([...businessWorkRoles, "staff"], <SalesHistoryPage />)}
             />
             <Route
               path="installments"
@@ -301,7 +301,7 @@ export default function App() {
             />
             <Route
               path="debts"
-              element={rolePage(businessWorkRoles, <DebtsPage />)}
+              element={rolePage([...businessWorkRoles, "staff"], <DebtsPage />)}
             />
 
             <Route path="bank-deposits" element={rolePage(["admin","manager"], <BankDepositsPage />)} />
@@ -362,7 +362,7 @@ export default function App() {
             />
             <Route
               path="low-stock"
-              element={rolePage(sparePartsOperatorRoles, <LowStockPage />)}
+              element={rolePage([...sparePartsOperatorRoles, "staff"], <LowStockPage />)}
             />
             <Route
               path="stock-transfers"
@@ -374,7 +374,7 @@ export default function App() {
             />
             <Route
               path="purchases"
-              element={rolePage(sparePartsOperatorRoles, <PurchasesPage />)}
+              element={rolePage([...sparePartsOperatorRoles, "staff"], <PurchasesPage />)}
             />
             <Route
               path="returns"

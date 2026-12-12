@@ -45,12 +45,12 @@ const roleCards = {
       "Can manage stock, reports, expenses, purchases, returns and business operations.",
   },
   staff: {
-    title: "Staff",
-    subtitle: "General operational access",
-    badge: "Staff Access",
+    title: "Sales Personnel",
+    subtitle: "Sales and stock operations",
+    badge: "Sales Operations",
     icon: "👤",
     tone: "default",
-    description: "Staff access for separately assigned workspaces.",
+    description: "Record sales, customer collections and purchases; view products, stock shortages and daily transaction history. Management approvals and supplier balance settlements remain restricted.",
   },
   cashier: {
     title: "Cashier",
@@ -1812,13 +1812,14 @@ This disables login, revokes all active sessions and assigned access, and preser
                         onChange={handleUserChange}
                       >
                         <option value="cashier">Cashier</option>
+                        <option value="staff">Sales Personnel</option>
                         <option value="auditor">Auditor</option>
                         <option value="manager">Manager</option>
                         <option value="admin">Admin</option>
                       </select>
 
                       <div className="users-role-grid">
-                        {Object.entries(roleCards).filter(([roleKey]) => roleKey !== "staff").map(([roleKey, roleInfo]) => (
+                        {Object.entries(roleCards).map(([roleKey, roleInfo]) => (
                           <button
                             key={roleKey}
                             type="button"
