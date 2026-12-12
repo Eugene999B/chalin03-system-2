@@ -3,7 +3,7 @@ import { useEffect, useState } from "react";
 import axiosClient from "../api/axiosClient";
 import CustomerIdentityEditorPanel from "../components/CustomerIdentityEditorPanel";
 import TopDebtDeskTools from "../components/TopDebtDeskTools";
-import {Link} from "react-router-dom";
+import {Link} from "react-router";
 import {useAuth} from "../context/AuthContext";
 import LegacyDebtsPage from "./LegacyDebtsPage";
 
