@@ -78,6 +78,23 @@ function reviewedStaffInvitationSelection(location) {
     inviteService.includes('safeEqualHex(p.signature,signature(p.id,p.expires,phone,version,env))');
 }
 
+// Preserve the existing privileged audit hash chain. This is not a password digest.
+function reviewedOwnerLedgerIntegrityHash(location) {
+  if (location.uri !== "backend/routes/ownerSecurityRoutes.js") return false;
+  const source = fs.readFileSync(path.resolve(__dirname, "../routes/ownerSecurityRoutes.js"), "utf8");
+  const lines = source.split(/\r?\n/);
+  if (lines[location.line - 1]?.trim() !== '.update(String(value || ""))') return false;
+  const prefix = lines.slice(0, location.line - 1).join("\n");
+  if (!/function hashLedgerEvent\(value\) \{\s*return crypto\s*\.createHash\("sha256"\)\s*$/.test(prefix)) return false;
+  if ((source.match(/\bhashLedgerEvent\s*\(/g) || []).length !== 2) return false;
+  const expected = 'const eventHash = hashLedgerEvent(\n      ' + String.fromCharCode(96,36,123) + 'previousHash || ""}\\n' + String.fromCharCode(36,123) + 'hashPayload}' + String.fromCharCode(96) + '\n    );';
+  if (!source.includes(expected)) return false;
+  return /INSERT INTO privileged_action_ledger\s*\([\s\S]*?previous_event_hash,\s*event_hash,/.test(source) &&
+    /await bcrypt\.hash\(\s*password,\s*12\s*\)/.test(source) &&
+    /await bcrypt\.compare\(\s*password,\s*owner\.password_hash\s*\)/.test(source) &&
+    /function randomToken\(\)\s*\{\s*return crypto\s*\.randomBytes\(32\)/.test(source);
+}
+
 const counts = new Map();
 const violations = [];
 
@@ -110,6 +127,8 @@ for (const result of results) {
   const ruleId = String(result.ruleId || "unknown");
   const location = locationFor(result);
   counts.set(ruleId, Number(counts.get(ruleId) || 0) + 1);
+
+  if (ruleId === "js/insufficient-password-hash" && reviewedOwnerLedgerIntegrityHash(location)) continue;
 
   if (!reviewedRules.has(ruleId)) {
     violations.push(`Unreviewed CodeQL rule ${ruleId} at ${location.uri}:${location.line}`);
