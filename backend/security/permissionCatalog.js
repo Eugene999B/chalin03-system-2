@@ -306,7 +306,7 @@ const SPARE_PARTS_GRANTS = Object.freeze({
     "installments.export",
     "exports.download",
   ],
-  staff: ["workspace.view", "spare_parts.read"],
+  staff: ["workspace.view", "spare_parts.read", "spare_parts.sell"],
 });
 
 const MINING_ROLE_GRANTS = Object.freeze({
