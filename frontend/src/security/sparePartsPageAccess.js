@@ -57,7 +57,8 @@ export const SPARE_PARTS_PAGES = Object.freeze([
       "admin",
       "manager",
       "cashier",
-      "auditor"
+      "auditor",
+      "staff"
     ],
     "gate": null,
     "permission": "page.spare_parts.new_sale.view"
@@ -71,7 +72,8 @@ export const SPARE_PARTS_PAGES = Object.freeze([
       "admin",
       "manager",
       "cashier",
-      "auditor"
+      "auditor",
+      "staff"
     ],
     "gate": null,
     "permission": "page.spare_parts.sales_history.view"
@@ -94,7 +96,8 @@ export const SPARE_PARTS_PAGES = Object.freeze([
       "admin",
       "manager",
       "cashier",
-      "auditor"
+      "auditor",
+      "staff"
     ],
     "gate": null,
     "permission": "page.spare_parts.debts.view"
@@ -120,7 +123,8 @@ export const SPARE_PARTS_PAGES = Object.freeze([
     "roles": [
       "admin",
       "manager",
-      "auditor"
+      "auditor",
+      "staff"
     ],
     "gate": null,
     "permission": "page.spare_parts.low_stock.view"
@@ -133,7 +137,8 @@ export const SPARE_PARTS_PAGES = Object.freeze([
     "roles": [
       "admin",
       "manager",
-      "auditor"
+      "auditor",
+      "staff"
     ],
     "gate": null,
     "permission": "page.spare_parts.purchases.view"
