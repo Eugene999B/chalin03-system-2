@@ -573,6 +573,14 @@ export default function UsersSettingsPage() {
     return "Selected store";
   }
 
+  function staffSmsFeedback(data) {
+    const status=data?.account_sms_status ?? data?.invitation_status;
+    if (["submitted","accepted","pending","sent","queued","delivered","delivery_unknown"].includes(status)) return status==="delivered"?" SMS delivery confirmed.":status==="delivery_unknown"?" SMS delivery could not be confirmed. Check the SMS Centre.":" SMS submitted; check the SMS Centre for delivery.";
+    if(status==="no_registered_phone") return " No registered phone is available for the notice.";
+    if(["failed","partial","sms_unavailable","not_enabled"].includes(status)) return " SMS notice was not confirmed. Check the SMS Centre.";
+    return "";
+  }
+
   async function createUser(event) {
     event.preventDefault();
 
@@ -588,14 +596,14 @@ export default function UsersSettingsPage() {
     }
 
     try {
-      await axiosClient.post("/users", {
+      const response=await axiosClient.post("/users", {
         ...userForm,
         branch_ids: userForm.branch_ids.map((branchId) => Number(branchId)),
         can_access_all_branches:
           userForm.can_access_all_branches || userForm.role === "admin",
       });
 
-      setMessage("User created successfully.");
+      setMessage("User created successfully."+staffSmsFeedback(response.data));
       setUserForm({
         ...emptyUserForm,
         branch_ids: selectedBranchId ? [selectedBranchId] : [],
@@ -636,7 +644,7 @@ export default function UsersSettingsPage() {
         return updated;
       });
       await loadUsers();
-      setMessage(result.data?.message || "Role updated. The user must sign in again.");
+      setMessage((result.data?.message || "Role updated. The user must sign in again.")+staffSmsFeedback(result.data));
     } catch (err) {
       setError(err.response?.data?.message || "Role update failed. Refresh the account to confirm its role.");
     } finally {
@@ -662,8 +670,8 @@ export default function UsersSettingsPage() {
         `/users/${userId}/toggle-status`
       );
 
-      setMessage(response.data.message);
       await loadUsers();
+      setMessage(response.data.message+staffSmsFeedback(response.data));
     } catch (error) {
       setError(error.response?.data?.message || "Failed to change user status.");
     } finally{setStaffStatusBusy(null);}

@@ -1,3 +1,4 @@
+const {notifyStaffAccount}=require("../services/staffAccountNoticeService");
 const express = require("express");
 
 const { pool } = require("../config/db");
@@ -634,6 +635,7 @@ router.put(
       );
 
       await connection.commit();
+      await notifyStaffAccount({userId,event:"permissions_changed",actorId:req.user.id,branchId:req.user.branch_id});
 
       await writeAuditEvent({
         req,
@@ -962,6 +964,7 @@ router.post(
       }
 
       await connection.commit();
+      await notifyStaffAccount({userId,event:"permissions_changed",actorId:req.user.id,branchId:req.user.branch_id});
 
       await writeAuditEvent({
         req,
@@ -1084,6 +1087,7 @@ router.post(
       }
 
       await connection.commit();
+      await notifyStaffAccount({userId,event:"permissions_changed",actorId:req.user.id,branchId:req.user.branch_id});
 
       await writeAuditEvent({
         req,
@@ -1182,6 +1186,7 @@ router.post(
       }
 
       await connection.commit();
+      await notifyStaffAccount({userId,event:"permissions_changed",actorId:req.user.id,branchId:req.user.branch_id});
 
       await writeAuditEvent({
         req,

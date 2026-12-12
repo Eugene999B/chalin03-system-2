@@ -61,7 +61,7 @@ async function invite(req,id){
  await conn.commit();
  const token=issueStaffInvitation({id,phone,version:user.token_version});
  const link=invitationUrl(token,user.default_branch_id);
- const sent=await sendSmsAlertToPhone({branchId:user.default_branch_id,phone,message:"CHALIN03: Set up your administrator account within 24 hours: "+link+" . Verify your phone and Authenticator. Never share codes.",logMessage:"Privileged account setup invitation [LINK REDACTED]",smsType:"security_alert",sentBy:req.user.id,sourceReference:"privileged-invite-"+id+"-"+user.token_version});
+ const sent=await sendSmsAlertToPhone({branchId:user.default_branch_id,phone,message:"CHALIN03: Your Administrator account is ready for setup. Complete setup within 24 hours: "+link+" . Verify your phone and Authenticator. Never share codes.",logMessage:"Privileged account setup invitation [LINK REDACTED]",smsType:"security_alert",sentBy:req.user.id,sourceReference:"privileged-invite-"+id+"-"+user.token_version});
  return {status:sent.status,accepted:sent.ok};
  }catch(e){await conn.rollback().catch(()=>{});throw e;}finally{conn.release();}
 }

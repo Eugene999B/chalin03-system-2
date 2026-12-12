@@ -1,3 +1,4 @@
+const {notifyStaffAccount}=require("./staffAccountNoticeService");
 "use strict";
 const crypto=require("node:crypto");
 const webauthn=require("@simplewebauthn/server");
@@ -132,7 +133,8 @@ function mountStaffPasskeys(router,{challengeRow,digest,sessionFor,tooManyCodeFa
    await db.query("INSERT INTO user_passkeys(user_id,webauthn_user_id,credential_id,public_key,counter,device_type,backed_up,transports,display_name) VALUES(?,?,?,?,?,?,?,?,?)",[u.id,grant.ctx.handle,cred.id,Buffer.from(cred.publicKey),cred.counter,info.credentialDeviceType,info.credentialBackedUp?1:0,JSON.stringify(cred.transports||[]),label]);
    await record(db,req,u.id,"STAFF_PASSKEY_ENROLLED","A new staff passkey was registered after fresh Authenticator confirmation.");
   });
-  res.json({status:"success",message:"Passkey added.",synced:info.credentialDeviceType==="multiDevice"});
+  const notice=await notifyStaffAccount({userId:req.user.id,event:"passkey_added",actorId:req.user.id,branchId:req.user.branch_id});
+  res.json({status:"success",account_sms_status:notice.status,message:"Passkey added.",synced:info.credentialDeviceType==="multiDevice"});
  }));
  // Anonymous discovery: no account lookup, phone number or Authenticator code.
  // The enclosing passwordless router is protected by the existing loginLimiter.
@@ -230,7 +232,8 @@ function mountStaffPasskeys(router,{challengeRow,digest,sessionFor,tooManyCodeFa
    await db.query("UPDATE auth_sessions SET revoked_at=UTC_TIMESTAMP(),revocation_reason='passkey_revoked' WHERE user_id=? AND login_method='passkey' AND revoked_at IS NULL",[u.id]);
    await record(db,req,u.id,"STAFF_PASSKEY_REVOKED","Staff passkey revoked; existing passkey sessions ended.");
   });
-  res.json({status:"success",message:"Passkey removed. Existing passkey sessions have ended."});
+  const notice=await notifyStaffAccount({userId:req.user.id,event:"passkey_removed",actorId:req.user.id,branchId:req.user.branch_id});
+  res.json({status:"success",account_sms_status:notice.status,message:"Passkey removed. Existing passkey sessions have ended."});
  }));
 }
 module.exports={mountStaffPasskeys,relyingParty,userHandle,verifyPasskeyAssertion,discoverableHandleMatches,discoverableOptions,accountPortalHandles};

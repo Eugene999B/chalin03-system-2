@@ -1,3 +1,4 @@
+const {notifyStaffAccount}=require("../services/staffAccountNoticeService");
 "use strict";
 /* Controlled pilot. Requires independent approved schema migration.
  * Original admin bypasses FIRST enrollment SMS only after a recent,
@@ -308,7 +309,9 @@ router.post("/setup/confirm",action(async(req,res)=>{
   id=row.user_id;workspace=row.workspace_code;branch=row.branch_id;await conn.commit();
  }catch(e){await conn.rollback();throw e;}finally{conn.release();}
  const session=await sessionFor(req,id,workspace,branch,verifiedVersion);
- await audit(req,id,"ENROLLED");res.set("Cache-Control","no-store");
+ await audit(req,id,"ENROLLED");
+ const notice=await notifyStaffAccount({userId:id,event:"enrolled",branchId:branch,actorId:id});
+ session.account_sms_status=notice.status;res.set("Cache-Control","no-store");
  return res.json(issueStaffSession(req,res,{...session,recovery_codes:codes.map(x=>x.code),message:"Save your one-time backup codes now; they cannot be viewed again."}));
 }));
 router.post("/verify",action(async(req,res)=>{
@@ -387,6 +390,7 @@ router.post("/account/rotate/confirm",requireAuth,action(async(req,res)=>{
   await conn.commit();
  }catch(e){await conn.rollback();throw e;}finally{conn.release();}
  const session=await sessionFor(req,req.user.id,workspace,branch,newVersion);
+ const notice=await notifyStaffAccount({userId:req.user.id,event:"authenticator_rotated",branchId:branch,actorId:req.user.id});session.account_sms_status=notice.status;
  return res.json(issueStaffSession(req,res,{...session,recovery_codes:codes.map(x=>x.code),message:"Authenticator replaced. Old keys, sessions and backup codes are no longer valid."}));
 }));
 // Staff recovery is deliberately narrower than owner handover. Only the
@@ -433,7 +437,8 @@ router.post("/administrator/revoke-authenticator",requireAuth,action(async(req,r
   }
   await conn.commit();
  }catch(e){await conn.rollback();throw e;}finally{conn.release();}
- return res.json({status:"success",message:mode==="reenroll"?"Staff account reset. Previous Authenticator and sessions revoked. The user must verify their registered phone and enroll again. Permissions are unchanged.":"Staff login restrictions cleared. Existing Authenticator is retained; previous sessions and pending sign-in challenges revoked."});
+ const notice=await notifyStaffAccount({userId:target,event:mode==="reenroll"?"authenticator_reset":"account_unlocked",actorId:req.user.id,branchId:req.user.branch_id});
+ return res.json({status:"success",account_sms_status:notice.status,message:mode==="reenroll"?"Staff account reset. Previous Authenticator and sessions revoked. The user must verify their registered phone and enroll again. Permissions are unchanged.":"Staff login restrictions cleared. Existing Authenticator is retained; previous sessions and pending sign-in challenges revoked."});
 }));
 
 router.get("/account/status",requireAuth,action(async(req,res)=>{
