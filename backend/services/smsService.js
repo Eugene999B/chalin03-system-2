@@ -66,6 +66,9 @@ function normalizeGhanaPhone(phone) {
   }
 
   if (digits.length === 9) {
+    // Eight digits after a leading zero is an incomplete Ghana phone number.
+    // Do not mistake it for a valid nine-digit national significant number.
+    if (digits.startsWith("0")) return "";
     digits = `233${digits}`;
   }
 
@@ -214,6 +217,16 @@ function validateHubtelConfig(config) {
   ensureFetchAvailable();
 }
 
+// The submission response is not delivery evidence. Use the recipient-specific reference.
+function arkeselSubmissionEvidence(response,to){
+ const data=response?.data;
+ const items=Array.isArray(data)?data:data&&typeof data==="object"?[data]:[];
+ const matches=items.filter(x=>x&&typeof x==="object"&&normalizeGhanaPhone(x.recipient||x.phone||x.to)===to);
+ const entry=matches.length===1?matches[0]:items.length===1&&!items[0]?.recipient&&!items[0]?.phone&&!items[0]?.to?items[0]:null;
+ const id=entry?.id||entry?.message_id||entry?.sms_id;
+ const reference=["string","number"].includes(typeof id)?String(id).trim().slice(0,191):"";
+ return {reference:reference||null,accepted:String(response?.status||"").trim().toLowerCase()==="success"&&Boolean(reference)};
+}
 function buildSubmissionResult({ provider, to, message, config, providerResponse }) {
   const evidence = buildSmsEvidence({
     providerResponse,
@@ -222,13 +235,14 @@ function buildSubmissionResult({ provider, to, message, config, providerResponse
     senderId: config.senderId,
   });
 
+  const specific=provider==="arkesel"?arkeselSubmissionEvidence(providerResponse,to):{reference:evidence.provider_message_id,accepted:evidence.status==="accepted"&&Boolean(evidence.provider_message_id)};
   return {
-    success: true,
+    success: specific.accepted,
     provider,
     to,
-    status: evidence.status === "delivered" ? "delivered" : "accepted",
+    status: specific.accepted ? "accepted" : "delivery_unknown",
     providerStatus: evidence.provider_status,
-    providerMessageId: evidence.provider_message_id,
+    providerMessageId: specific.reference,
     senderId: evidence.sender_id,
     encoding: evidence.encoding,
     characterCount: evidence.character_count,

@@ -29,7 +29,7 @@ const SUCCESS_STATUSES = new Set([
 const DELIVERED_STATUSES = new Set([
   "delivered",
   "delivery_success",
-  "delivery successful",
+  "delivery_successful",
   "success_delivered",
 ]);
 
@@ -209,18 +209,13 @@ function normalizeSmsDeliveryStatus(value, fallback = "delivery_unknown") {
     return fallback;
   }
 
-  if (DELIVERED_STATUSES.has(status) || status.includes("delivered")) {
-    if (status.includes("not_") || status.includes("un")) {
-      return "undelivered";
-    }
-    return "delivered";
-  }
+  if (DELIVERED_STATUSES.has(status)) return "delivered";
 
   if (UNDELIVERED_STATUSES.has(status)) {
     return "undelivered";
   }
 
-  if (EXPIRED_STATUSES.has(status) || status.includes("expired")) {
+  if (EXPIRED_STATUSES.has(status)) {
     return "expired";
   }
 
@@ -272,7 +267,7 @@ function buildSmsEvidence({ providerResponse, message, provider, senderId }) {
   const providerStatus = extractProviderStatus(providerResponse);
   const normalizedStatus = normalizeSmsDeliveryStatus(
     providerStatus,
-    provider === "mock" ? "delivery_unknown" : "accepted"
+    "delivery_unknown"
   );
 
   return {

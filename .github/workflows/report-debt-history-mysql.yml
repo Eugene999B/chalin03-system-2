@@ -1,0 +1,58 @@
+name: Report and Debt History MySQL Integration
+on:
+  push:
+    branches: ['agent/dec12-report-debt-history', 'agent/dec12-scoped-financial-analysis', 'agent/dec12-scoped-cash-reconciliation']
+  pull_request:
+    branches: [main, production]
+    paths:
+      - 'backend/services/debtHistoryService.js'
+      - 'backend/services/productScopeReportService.js'
+      - 'backend/services/productScopeFinanceMath.js'
+      - 'backend/services/productScopeOutflowMath.js'
+      - 'backend/routes/productScopeReportRoutes.js'
+      - 'backend/tests/*HistoryMysql.test.js'
+      - 'backend/tests/productScopeReportMysql.test.js'
+permissions:
+  contents: read
+jobs:
+  mysql:
+    strategy:
+      fail-fast: false
+      matrix:
+        suite: [debt, product]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    services:
+      mysql:
+        image: mysql:8.4
+        env:
+          MYSQL_ROOT_PASSWORD: owner_ci_root_fixture
+          MYSQL_DATABASE: owner_ci_fixture
+          MYSQL_USER: owner_ci
+          MYSQL_PASSWORD: owner_ci_fixture
+        ports:
+          - 3306:3306
+        options: >-
+          --health-cmd="mysqladmin ping --silent"
+          --health-interval=10s
+          --health-timeout=5s
+          --health-retries=15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: backend/package-lock.json
+      - working-directory: backend
+        run: npm ci
+      - if: matrix.suite == 'debt'
+        working-directory: backend
+        env:
+          DEBT_HISTORY_DISPOSABLE_MYSQL: 'true'
+        run: node --test tests/debtHistoryMysql.test.js
+      - if: matrix.suite == 'product'
+        working-directory: backend
+        env:
+          PRODUCT_SCOPE_DISPOSABLE_MYSQL: 'true'
+        run: node --test tests/productScopeReportMysql.test.js

@@ -3,12 +3,18 @@ const express = require("express");
 const { pool } = require("../config/db");
 const { requireAuth } = require("../middleware/authMiddleware");
 const { requireRole } = require("../middleware/roleMiddleware");
+const {canChangeMasterPriceDirectly} = require("../services/productPriceApprovalPolicy");
 const { writeAuditEvent } = require("../services/auditTrailService");
 const { validateRequest } = require("../middleware/requestValidationMiddleware");
 const { validatePurchasePaymentRequest } = require("../validation/financialRequestValidators");
 const { validatePurchaseCreateRequest } = require("../validation/operationsRequestValidators");
 
 const router = express.Router();
+const { requirePermission } = require("../middleware/permissionMiddleware");
+function purchaseOperator(req,res,next) {
+  if (String(req.user?.role || "").toLowerCase() !== "staff") return requireRole("admin", "manager")(req,res,next);
+  return requirePermission("page.spare_parts.purchases.view","spare_parts.sell")(req,res,next);
+}
 
 function getBranchId(req) {
   const branchId = Number(req.user?.branch_id || req.user?.default_branch_id || 1);
@@ -88,7 +94,7 @@ function cleanPurchasePaymentMethod(value) {
 router.get(
   "/suppliers",
   requireAuth,
-  requireRole("admin", "manager"),
+  purchaseOperator,
   async (req, res) => {
     try {
       const branchId = getBranchId(req);
@@ -132,7 +138,7 @@ router.get(
 router.post(
   "/suppliers",
   requireAuth,
-  requireRole("admin", "manager"),
+  purchaseOperator,
   async (req, res) => {
     try {
       const branchId = getBranchId(req);
@@ -213,7 +219,7 @@ router.post(
 router.get(
   "/",
   requireAuth,
-  requireRole("admin", "manager"),
+  purchaseOperator,
   async (req, res) => {
     try {
       const branchId = getBranchId(req);
@@ -318,7 +324,7 @@ router.get(
 router.get(
   "/:id",
   requireAuth,
-  requireRole("admin", "manager"),
+  purchaseOperator,
   async (req, res) => {
     try {
       const branchId = getBranchId(req);
@@ -579,7 +585,7 @@ router.patch(
 router.post(
   "/",
   requireAuth,
-  requireRole("admin", "manager"),
+  purchaseOperator,
   validateRequest(validatePurchaseCreateRequest),
   async (req, res) => {
     const connection = await pool.getConnection();
@@ -793,13 +799,14 @@ router.post(
           ]
         );
 
+        // The actual supplier invoice unit cost remains in purchase_items.
+        // Only an administrator/auditor can update the product master cost.
         await connection.query(
-          `UPDATE products
-           SET quantity = quantity + ?,
-               cost_price = ?
-           WHERE id = ?
-           AND branch_id = ?`,
-          [item.quantity, item.cost_price, item.product_id, branchId]
+          "UPDATE products SET quantity=quantity+?," +
+          "cost_price=CASE WHEN ? THEN ? ELSE cost_price END " +
+          "WHERE id=? AND branch_id=?",
+          [item.quantity,await canChangeMasterPriceDirectly(req.user,connection),
+           item.cost_price,item.product_id,branchId]
         );
       }
 

@@ -1,5 +1,8 @@
 import { useEffect, useMemo, useState } from "react";
 import axiosClient from "../api/axiosClient";
+import StaffPlanningPeriods from "../components/StaffPlanningPeriods";
+import ProductScopeReport from "../components/ProductScopeReport";
+import ExecutiveReportingStudio from "../components/ExecutiveReportingStudio";
 import { useAuth } from "../context/AuthContext";
 
 function MobilePageFix() {
@@ -237,29 +240,34 @@ export default function ReportsPage() {
   const [recentStockTransfers, setRecentStockTransfers] = useState([]);
   const [recentStockAdjustments, setRecentStockAdjustments] = useState([]);
 
+  const [excludeProductScope,setExcludeProductScope]=useState(false);
   const [from, setFrom] = useState("");
   const [to, setTo] = useState("");
+  const validPeriod=!(from&&to&&from>to);
+  const [loadedReportKey,setLoadedReportKey]=useState(null);
+  const [scopeRefresh,setScopeRefresh]=useState(0);
+  const reportKey=JSON.stringify([branchId,from,to,scopeRefresh]);
+  function applyPeriod(next={from,to}){
+    if(next.from&&next.to&&next.from>next.to){setError("Start date must be on or before end date.");return;}
+    setFrom(next.from);setTo(next.to);setError("");setScopeRefresh(v=>v+1);
+  }
 
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
 
-  async function loadReports(customFilters = null) {
+  async function loadReports(filters,signal,key) {
     setError("");
     setLoading(true);
-
-    const filters = customFilters || {
-      from,
-      to,
-    };
 
     try {
       const [summaryRes, lowStockRes] = await Promise.all([
         axiosClient.get("/reports/summary", {
-          params: filters,
+          params: filters,signal,
         }),
-        axiosClient.get("/reports/low-stock"),
+        axiosClient.get("/reports/low-stock",{signal}),
       ]);
 
+      if(signal.aborted)return;
       setSummary(summaryRes.data.summary);
       setTopProducts(summaryRes.data.top_products || []);
       setPaymentBreakdown(summaryRes.data.payment_breakdown || []);
@@ -271,21 +279,21 @@ export default function ReportsPage() {
       );
       setRecentStockTransfers(summaryRes.data.recent_stock_transfers || []);
       setRecentStockAdjustments(summaryRes.data.recent_stock_adjustments || []);
+      setLoadedReportKey(key);
     } catch (error) {
-      setError(error.response?.data?.message || "Failed to load reports.");
+      if(!signal.aborted)setError(error.response?.data?.message || "Failed to load reports.");
     } finally {
-      setLoading(false);
+      if(!signal.aborted)setLoading(false);
     }
   }
 
   useEffect(() => {
-    loadReports({
-      from: "",
-      to: "",
-    });
-    // Reload reports when the selected store changes.
+    if(excludeProductScope||!validPeriod)return;
+    const controller=new AbortController();
+    const timer=setTimeout(()=>loadReports({from,to},controller.signal,reportKey),200);
+    return ()=>{clearTimeout(timer);controller.abort();};
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [branchId]);
+  }, [branchId,from,to,excludeProductScope,validPeriod,scopeRefresh,reportKey]);
 
   function formatMoney(value) {
     return `GHS ${Number(value || 0).toFixed(2)}`;
@@ -349,10 +357,7 @@ export default function ReportsPage() {
     setFrom("");
     setTo("");
 
-    loadReports({
-      from: "",
-      to: "",
-    });
+    applyPeriod({from:"",to:""});
   }
 
   const totalBeforeDiscount =
@@ -417,14 +422,34 @@ export default function ReportsPage() {
       note: "Total discount given",
     },
     {
-      label: "Total Sales",
-      value: summary?.total_sales_amount,
-      note: "Sales after discount",
+      label: "Net Sales After Refunds",
+      value: summary?.net_sales_after_refunds ?? summary?.total_sales_amount,
+      note: "Original invoices less recorded refunds on return date",
+    },
+    {
+      label: "Estimated Retained Merchandise Value",
+      value: summary?.net_merchandise_sales,
+      note: "All returned items deducted; stock-only returns do not automatically create a refund or debt credit",
+    },
+    {
+      label: "Gross Profit Before Returns",
+      value: summary?.gross_profit_before_returns,
+      note: "Original sales margin before refund adjustments",
+    },
+    {
+      label: "Refunds",
+      value: summary?.total_refunds,
+      note: "Deducted from gross profit on the return date",
+    },
+    {
+      label: "Returned Stock Cost",
+      value: summary?.recovered_return_cost,
+      note: "Original cost recovered, added back once",
     },
     {
       label: "Gross Profit",
       value: summary?.gross_profit,
-      note: "Profit before expenses",
+      note: "After financial refunds and recovered stock cost; before expenses",
     },
     {
       label: "Expenses",
@@ -434,7 +459,7 @@ export default function ReportsPage() {
     {
       label: "Net Profit",
       value: summary?.net_profit,
-      note: "Final profit",
+      note: "Adjusted gross profit minus expenses",
     },
   ];
 
@@ -459,106 +484,29 @@ export default function ReportsPage() {
   return (
     <div className="boss-mobile-fix" style={styles.page}>
       <MobilePageFix />
-      <section style={styles.hero}>
-        <div style={styles.heroPattern} />
-
-        <div style={styles.heroContent}>
-          <div>
-            <p style={styles.eyebrow}>Management Report Room • {currentStoreCode}</p>
-
-            <h1 style={styles.heroTitle}>Reports</h1>
-
-            <p style={styles.heroSubtitle}>
-              Review sales, discounts, profit, debts, stock adjustments,
-              transfers, top products and low-stock risks for{" "}
-              <strong>{currentStoreName}</strong>
-              {currentStoreLocation ? ` - ${currentStoreLocation}` : ""}.
-              This page is designed as a boardroom-style management report.
-            </p>
-          </div>
-
-          <div style={styles.scoreCard}>
-            <span>📊</span>
-            <div>
-              <strong>{managementScore.value}%</strong>
-              <small>{managementScore.label}</small>
-            </div>
-          </div>
-        </div>
+      <StaffPlanningPeriods user={user} branchKey={branchId}/>
+      <section className="report-shared-period" style={styles.filterPanel}>
+        <h2 style={styles.panelTitle}>Report analysis</h2>
+        <p>{currentStoreCode} — {currentStoreName}</p>
+        <form onSubmit={e=>{e.preventDefault();applyPeriod();}} className="report-period-fields">
+          <label>From date<input type="date" value={from} max={to||undefined} onChange={e=>setFrom(e.target.value)}/></label>
+          <label>To date<input type="date" value={to} min={from||undefined} onChange={e=>setTo(e.target.value)}/></label>
+          <button type="submit" disabled={Boolean(from&&to&&from>to)}>Refresh report</button>
+          <button type="button" className="secondary-button" onClick={clearFilters}>All time</button>
+          <button type="button" className="secondary-button" onClick={()=>{const today=new Date().toISOString().slice(0,10),next={from:today.slice(0,7)+"-01",to:today};setFrom(next.from);setTo(next.to);applyPeriod(next);}}>This month</button>
+        </form>
+        {from&&to&&from>to&&<p role="alert">Start date is after the end date. Correct either date, or choose This month.</p>}
+        {error&&<p role="alert">{error}</p>}
+        <p>{validPeriod?<>Selected period: {from||"Earliest"} — {to||"Latest"}</>:"Choose a valid date range to display analysis."}</p><small>Reports update automatically when dates or product scope change.</small>
+        <label className="report-scope-switch"><input type="checkbox" checked={excludeProductScope} onChange={e=>{setError("");setExcludeProductScope(e.target.checked);setLoadedReportKey(null);}}/><span>Exclude engines and motorbikes</span></label>
       </section>
-
-      <div style={styles.storeNotice}>
-        <span style={styles.noticeIcon}>🏬</span>
-        <div>
-          <strong>
-            Current selected store: {currentStoreCode} — {currentStoreName}
-          </strong>
-          {currentStoreLocation ? <p>{currentStoreLocation}</p> : null}
-          <p>
-            Sales summary, profit, debts, payment breakdown, top products,
-            low-stock reports, stock adjustments and stock transfers are
-            filtered to this selected store only.
-          </p>
-        </div>
-      </div>
-
-      {error && <div className="error-box">{error}</div>}
-
-      <section style={styles.filterPanel}>
-        <div>
-          <p style={styles.eyebrowDark}>Report Period</p>
-          <h2 style={styles.panelTitle}>Date Filter</h2>
-          <p style={styles.panelSubtitle}>
-            Use this filter to review a specific date range, or clear it to see
-            all available report data.
-          </p>
-        </div>
-
-        <div style={styles.filterGrid}>
-          <div>
-            <label>From Date</label>
-            <input
-              type="date"
-              value={from}
-              onChange={(event) => setFrom(event.target.value)}
-            />
-          </div>
-
-          <div>
-            <label>To Date</label>
-            <input
-              type="date"
-              value={to}
-              onChange={(event) => setTo(event.target.value)}
-            />
-          </div>
-
-          <div style={styles.filterActions}>
-            <button type="button" onClick={() => loadReports()} disabled={loading}>
-              {loading ? "Loading..." : "Apply Filter"}
-            </button>
-
-            <button
-              type="button"
-              className="secondary-button"
-              onClick={clearFilters}
-              disabled={loading}
-            >
-              Clear
-            </button>
-
-            <button
-              type="button"
-              className="secondary-button"
-              onClick={() => loadReports()}
-              disabled={loading}
-            >
-              Refresh
-            </button>
-          </div>
-        </div>
-      </section>
-
+      <style>{`.report-period-fields{display:grid;grid-template-columns:repeat(2,minmax(0,1fr)) repeat(3,auto);align-items:end;gap:10px}.report-period-fields label{display:grid;gap:6px;min-width:0}.report-period-fields input[type=date]{width:100%!important;min-width:0!important;max-width:100%!important;box-sizing:border-box;appearance:none;-webkit-appearance:none}.report-scope-switch{display:flex!important;align-items:center;gap:12px;padding:14px 0;font-weight:700}.report-scope-switch input[type=checkbox]{width:22px!important;height:22px!important;min-width:22px!important;min-height:22px!important;flex:0 0 22px;appearance:auto;-webkit-appearance:auto;padding:0!important;margin:0!important;accent-color:#1264b8}@media(max-width:650px){.report-period-fields{grid-template-columns:minmax(0,1fr)}.report-period-fields button{width:100%}}`}</style>
+      {validPeriod&&excludeProductScope&&<ProductScopeReport key={reportKey} branchKey={branchId} from={from} to={to} enabled={true} refreshKey={scopeRefresh}/>}
+      {validPeriod&&!excludeProductScope&&<div>
+      <ExecutiveReportingStudio context="reports" storeCode={currentStoreCode} storeKey={branchId} from={from} to={to} />
+      <div style={styles.storeNotice}><strong>{currentStoreCode} — {currentStoreName}</strong>{currentStoreLocation&&<p>{currentStoreLocation}</p>}</div>
+      {(loading||loadedReportKey!==reportKey)&&!error&&<p role="status">Loading report…</p>}
+      <div hidden={loading||loadedReportKey!==reportKey}>
       <div style={styles.executiveGrid}>
         <section style={styles.healthPanel}>
           <div>
@@ -586,6 +534,10 @@ export default function ReportsPage() {
         <section style={styles.moneyFlowPanel}>
           <p style={styles.eyebrowDark}>Money Flow</p>
           <h2>Profit Pipeline</h2>
+          <p style={{ ...styles.panelSubtitle, marginTop: 6 }}>
+            Sales, expenses and refunds all follow the selected date range. No transactions
+            means zero profit; refunds or expenses on a closed day still count. Stock-only debt credits and any refunded tax require separate reconciliation.
+          </p>
 
           <div style={styles.pipeline}>
             {moneyFlow.map((item) => (
@@ -604,7 +556,7 @@ export default function ReportsPage() {
           <KpiCard
             key={item.label}
             label={item.label}
-            value={formatMoney(item.value)}
+            value={item.value==null?"Not available":formatMoney(item.value)}
             note={item.note}
             icon={item.label === "Outstanding Debts" ? "⚠️" : "💵"}
           />
@@ -890,6 +842,8 @@ export default function ReportsPage() {
           </div>
         )}
       </section>
+      </div>
+      </div>}
     </div>
   );
 }

@@ -12,6 +12,9 @@ const {
   buildArkeselDeliveryCallbackUrl,
   getSmsDeliverySyncConfig,
   getSmsDeliverySyncState,
+  fetchArkeselMessageReports,
+  interpretArkeselReport,
+  updateAutomaticStatus,
 } = require("../services/smsDeliveryStatusService");
 const {
   applySmsStatusTransition,
@@ -860,7 +863,7 @@ async function handleDeliveryReport(req, res) {
   const [matchingLogs] = await runQuery(
     `SELECT id, status
      FROM sms_log
-     WHERE provider_message_id = ?`,
+     WHERE provider_message_id = ? AND LOWER(provider) = 'arkesel'`,
     [providerMessageId]
   );
 
@@ -1040,13 +1043,28 @@ router.get(
   })
 );
 
+router.post("/logs/:id/check-delivery",requireAuth,requireSmsPermission,buildRateLimiter({windowMinutes:5,max:15,message:"Too many delivery checks."}),asyncHandler(async(req,res)=>{
+ const id=Number(req.params.id),branch=Number(req.user?.branch_id||req.user?.default_branch_id);
+ if(!Number.isSafeInteger(id)||id<1||!Number.isSafeInteger(branch)||branch<1)return res.status(400).json({message:"Invalid message or store."});
+ const [rows]=await runQuery("SELECT id,status,provider,provider_message_id FROM sms_log WHERE id=? AND branch_id=? AND archived_at IS NULL LIMIT 1",[id,branch]);
+ const log=rows[0];if(!log)return res.status(404).json({message:"SMS record not found."});
+ if(String(log.provider||"").toLowerCase()!=="arkesel"||!log.provider_message_id)return res.status(409).json({message:"No Arkesel message reference is available. Delivery cannot be verified; do not automatically resend."});
+ const reports=await fetchArkeselMessageReports({messageIds:[log.provider_message_id]});
+ const interpretation=interpretArkeselReport(log.provider_message_id,reports.data?.[log.provider_message_id]);
+ const update=await updateAutomaticStatus({log,interpretation});
+ console.info("Manual SMS delivery check",JSON.stringify({log_id:id,status:update.final_status,report_status:interpretation.normalized_status,report_available:interpretation.has_report}));
+ res.json({status:"success",delivery_status:update.final_status,message:interpretation.status_reason});
+}));
+
 router.get(
   "/logs",
   requireAuth,
   requireSmsPermission,
   asyncHandler(async (req, res) => {
-    const branchId = getBranchId(req);
-    const limit = Math.min(Math.max(Number(req.query.limit || 50), 1), 200);
+    const branchId = Number(req.user?.branch_id||req.user?.default_branch_id);
+    if(!Number.isSafeInteger(branchId)||branchId<1)return res.status(400).json({status:"error",message:"Select a store first."});
+    const limit = Math.min(Math.max(Math.trunc(Number(req.query.limit)||50),1),200);
+    const offset = Math.min(Math.max(Math.trunc(Number(req.query.offset)||0),0),Number.MAX_SAFE_INTEGER);
     const view = cleanSmsHistoryView(req.query.view);
     const isAdmin = getUserRole(req) === "admin";
 
@@ -1064,13 +1082,18 @@ router.get(
           ? "1 = 1"
           : "sl.archived_at IS NULL";
 
-    const [countRows] = await runQuery(
-      `SELECT COUNT(*) AS total_count
-       FROM sms_log sl
-       WHERE sl.branch_id = ?
-         AND ${archiveCondition}`,
-      [branchId]
-    );
+    const filters=[archiveCondition],params=[branchId];
+    const status=String(req.query.status||"all"),type=String(req.query.type||"all"),q=String(req.query.q||"").trim().slice(0,120);
+    if(status!=="all"){filters.push("sl.status = ?");params.push(status);}
+    if(type!=="all"){filters.push("sl.sms_type = ?");params.push(type);}
+    if(q){filters.push("(sl.recipient_phone LIKE ? OR sl.message LIKE ? OR sl.source_reference LIKE ? OR sl.provider_message_id LIKE ?)");params.push(...Array(4).fill("%"+q+"%"));}
+    const from=String(req.query.from||""),to=String(req.query.to||"");
+    if([from,to].some(d=>d&&!/^\d{4}-\d{2}-\d{2}$/.test(d))||(from&&to&&from>to))return res.status(400).json({status:"error",message:"Invalid date range."});
+    if(from){filters.push("sl.created_at >= ?");params.push(from);}
+    if(to){filters.push("sl.created_at < DATE_ADD(?,INTERVAL 1 DAY)");params.push(to);}
+    const condition=filters.join(" AND ");
+    const [countRows] = await runQuery(`SELECT COUNT(*) AS total_count FROM sms_log sl WHERE sl.branch_id = ? AND ${condition}`,params);
+    const [statusRows]=await runQuery(`SELECT sl.status,COUNT(*) count,COALESCE(SUM(sl.estimated_credits),0) credits FROM sms_log sl WHERE sl.branch_id=? AND ${condition} GROUP BY sl.status`,params);
 
     const totalCount = Number(countRows[0]?.total_count || 0);
 
@@ -1114,11 +1137,11 @@ router.get(
         LEFT JOIN users u ON sl.sent_by = u.id
         LEFT JOIN users archive_user ON sl.archived_by = archive_user.id
         WHERE sl.branch_id = ?
-          AND ${archiveCondition}
+          AND ${condition}
         ORDER BY sl.id DESC
-        LIMIT ${limit}
+        LIMIT ${limit} OFFSET ${offset}
       `,
-      [branchId]
+      params
     );
 
     res.json({
@@ -1127,6 +1150,7 @@ router.get(
       view,
       count: logs.length,
       total_count: totalCount,
+      offset, limit, status_counts:statusRows,
       logs,
     });
   })
@@ -2141,6 +2165,8 @@ router.post(
           provider_message_id,
           retry_count,
           original_log_id,
+          source_reference,
+          archived_at,
           created_at
         FROM sms_log
         WHERE id = ?
@@ -2158,6 +2184,7 @@ router.post(
     }
 
     const originalLog = logs[0];
+    if(originalLog.archived_at||originalLog.sms_type==="security_alert"||/staff-account|invitation|otp|authenticator/i.test(String(originalLog.source_reference||"")))return res.status(409).json({status:"error",message:"Archived or security messages cannot be resent from history. Use the original account workflow."});
 
     const retryableStatuses = new Set(["failed", "undelivered", "expired"]);
     const originalStatus = String(originalLog.status || "").toLowerCase();
@@ -2207,5 +2234,7 @@ router.post(
     });
   })
 );
+
+router.use("/finance-campaign", require("./financeCampaignSmsRoutes"));
 
 module.exports = router;

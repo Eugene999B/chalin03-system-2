@@ -1,0 +1,12 @@
+"use strict";
+const test=require("node:test"),assert=require("node:assert/strict");
+const {buildOwnerDebtAnalysis}=require("../services/ownerDebtAnalysisService");
+const {buildOwnerDebtWorkbook}=require("../services/ownerDebtWorkbookService");
+const ExcelJS=require("../services/excelJsCompat");
+const selected=[{id:1,name:"Site A"},{id:2,name:"Site B"}];
+const totals=[{customer_id:1,owed:150,paid:100,balance:50,open_receipts:1,receipt_count:1,overdue_balance:50,overdue_count:1},{customer_id:2,owed:60,paid:20,balance:40,open_receipts:1,receipt_count:1}];
+const debts=[{id:11,customer_id:1,amount_owed:150,amount_paid:100,balance:50,due_date:"2026-11-01",created_at:"2026-10-01"},{id:12,customer_id:2,amount_owed:60,amount_paid:20,balance:40,due_date:"2026-12-25",created_at:"2026-12-02"}];
+const payments=[{id:1,customer_id:1,amount:30,paid_at:"2026-12-01",recorder_id:3,received_by:"Staff A",payment_method:"cash",notes:"[DebtDesk:private] — DEBT-1-20261201000000-ABC123 — payment"},{id:2,customer_id:2,amount:20,paid_at:"2026-12-01",recorder_id:3,received_by:"Staff A",payment_method:"cash"}];
+function result(){return buildOwnerDebtAnalysis({selected,totals,debts:[debts[1]],payments,openDebts:debts,today:"2026-12-12"});}
+test("owner analysis separates current balances from period debt and groups allocations exactly once",()=>{const r=result();assert.equal(r.totals.current_balance,90);assert.equal(r.totals.all_time_paid,120);assert.equal(r.totals.period_debt,60);assert.equal(r.totals.period_payments,50);assert.equal(r.by_recorder[0].amount,50);assert.equal(r.by_date[0].amount,50);assert.equal(r.aging[2].amount,50);assert.equal(r.aging[0].amount,40);assert.equal(r.payments[0].reference,"DEBT-1-20261201000000-ABC123");assert.equal(r.payments[0].notes,"payment");});
+test("owner workbook contains native numeric money cells and individual detail worksheets",async()=>{const r={...result(),as_of:"2026-12-12",from:"2026-12-01",to:"2026-12-12"};const bytes=await buildOwnerDebtWorkbook(r,[{name:"Payment History",columns:[{key:"site",label:"Site"},{key:"amount",label:"Amount GHS"}],rows:r.payments}]);const book=new ExcelJS.Workbook();await book.xlsx.load(bytes);assert.equal(book.getWorksheet("Overview").getCell("A6").value,90);const sheet=book.getWorksheet("Payment History");assert.equal(sheet.getCell("B5").value,30);assert.equal(sheet.getCell("B7").value,50);assert.ok(sheet.getCell("B5").numFmt.includes("GHS"));});

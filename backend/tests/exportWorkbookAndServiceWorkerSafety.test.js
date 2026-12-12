@@ -83,20 +83,41 @@ test("duplicate sanitized worksheet names remain unique", () => {
   assert.equal(second.name, "Stock - Summary (2)");
 });
 
-test("service-worker network failures always resolve to a Response", () => {
+test("service-worker failures resolve to a Response without a synthetic offline navigation page", () => {
   const serviceWorkerSource = read("frontend/public/sw.js");
 
-  assert.match(serviceWorkerSource, /function buildOfflineResponse\(\)/);
+  assert.doesNotMatch(serviceWorkerSource, /function offlineShell\(\)|temporarily offline/);
+  assert.match(serviceWorkerSource, /function failedBuildAsset\(request, status = 410\)/);
   assert.match(serviceWorkerSource, /return new Response\(/);
-  assert.match(serviceWorkerSource, /async function cachedResponseOrOffline/);
-  assert.match(serviceWorkerSource, /return buildOfflineResponse\(\)/);
+  assert.match(serviceWorkerSource, /async function networkBuildAsset\(request\)/);
+  assert.match(serviceWorkerSource, /return failedBuildAsset\(request, 503\)/);
+  assert.match(serviceWorkerSource, /async function networkNavigation\(request\)/);
   assert.match(
     serviceWorkerSource,
-    /return networkResponse \|\| buildOfflineResponse\(\)/
+    /return Response\.error\(\)/
   );
+  assert.match(serviceWorkerSource, /async function networkCoreAsset\(request\)/);
+  assert.match(serviceWorkerSource, /status: 503/);
   assert.doesNotMatch(
     serviceWorkerSource,
     /\.catch\(\(\) => caches\.match\(/,
     "a cache miss must not return undefined to FetchEvent.respondWith"
   );
+});
+
+
+test("unreachable navigation returns native network error and reachable HTML still works", async () => {
+  const vm = require("node:vm");
+  const listeners = {};
+  let networkAvailable = false;
+  const context = vm.createContext({URL, Response, self: {location: {href:"https://work.example.test/sw.js",origin:"https://work.example.test"},addEventListener:(name,fn)=>{listeners[name]=fn;}}, fetch: async()=>{if(!networkAvailable)throw new TypeError("network unavailable");return new Response("<html>online</html>",{headers:{"Content-Type":"text/html"}});}, caches:{open:async()=>({put:async()=>{}}),match:async()=>new Response("stale shell",{headers:{"Content-Type":"text/html"}})}});
+  vm.runInContext(read("frontend/public/sw.js"),context);
+  const navigate=()=>{let result;listeners.fetch({request:{url:"https://work.example.test/dashboard",method:"GET",mode:"navigate"},respondWith:value=>{result=value;}});return result;};
+  const offline=await navigate();
+  assert.equal(offline.type,"error");
+  assert.equal(offline.status,0);
+  networkAvailable=true;
+  const online=await navigate();
+  assert.equal(online.status,200);
+  assert.equal(await online.text(),"<html>online</html>");
 });

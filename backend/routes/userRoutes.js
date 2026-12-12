@@ -1,5 +1,10 @@
+const {notifyStaffAccount,profileEvent}=require("../services/staffAccountNoticeService");
 const express = require("express");
 const bcrypt = require("bcryptjs");
+const crypto=require("node:crypto");
+const {enforced:passwordlessEnforced,pilotEnabled:passwordlessPilotEnabled}=require("../services/staffPasswordlessCrypto");
+const {sendSmsAlertToPhone}=require("../services/smsAlertService");
+const {getSmsConfig}=require("../services/smsService");
 
 const { pool } = require("../config/db");
 const { requireAuth } = require("../middleware/authMiddleware");
@@ -22,6 +27,32 @@ const {
 } = require("../services/userIdentityPreservationService");
 
 const router = express.Router();
+const privilegedInvite=require("../services/privilegedStaffInvitationService");
+router.post("/:id/setup-invitation",requireAuth,requireRole("admin"),async(req,res)=>{try{const id=Number(req.params.id);if(!Number.isSafeInteger(id)||id<1)return res.status(400).json({message:"Invalid account."});const result=await privilegedInvite.invite(req,id);return res.json({status:"success",invitation_status:result.status,message:result.accepted?"Setup link submitted. Account is usable only after verification.":"SMS not accepted. Resend after the cooldown."});}catch(e){console.warn("Privileged invitation",e.code||e.name);return res.status(e.statusCode||500).json({message:e.statusCode?e.message:"Could not issue setup invitation."});}});
+
+// Explicit recovery for missed account notices; never replay old credentials or role transitions.
+router.post("/:id/send-account-status",requireAuth,requireRole("admin"),async(req,res)=>{
+ const id=Number(req.params.id);
+ if(!Number.isSafeInteger(id)||id<1)return res.status(400).json({message:"Invalid staff account."});
+ const connection=await pool.getConnection();let locked=false;
+ try{
+ if(String(req.user.role||"").toLowerCase()!=="admin")return res.status(403).json({message:"Administrator required."});
+ const [lock]=await connection.query("SELECT GET_LOCK(?,0) acquired",["staff-status-sms:"+id]);
+ locked=Number(lock[0]?.acquired)===1;if(!locked)return res.status(409).json({message:"Account notice already processing."});
+ const [rows]=await connection.query("SELECT id,role,is_active,primary_workspace_code,category_assignment_status FROM users WHERE id=?",[id]);
+ const target=rows[0];
+ if(!target||target.primary_workspace_code!=="spare_parts"||target.category_assignment_status!=="assigned"||!Number(target.is_active))return res.status(409).json({message:"Select an active Spare Parts staff account."});
+ if(String(target.role).toLowerCase()==="admin"&&!isOriginalSystemAdministrator(req.user))return res.status(403).json({message:"Only the protected administrator may send an administrator account notice."});
+ const marker=await privilegedInvite.state(id);
+ if(marker&&["prepared","invited"].includes(marker.value_text))return res.status(409).json({message:"Complete secure account setup first."});
+ const prefix="staff-account-current_status-"+id+":";
+ const [recent]=await connection.query("SELECT id FROM sms_log WHERE source_reference LIKE ? AND created_at>=DATE_SUB(NOW(),INTERVAL 5 MINUTE) LIMIT 1",[prefix+"%"]);
+ if(recent.length)return res.status(429).json({message:"A status notice was attempted recently. Check SMS history before trying again."});
+ const notice=await notifyStaffAccount({userId:id,event:"current_status",actorId:req.user.id,branchId:getBranchId(req),reference:prefix+crypto.randomUUID()});
+ return res.json({status:"success",account_sms_status:notice.status,message:"Current account status notice processed."});
+ }catch(e){console.warn("Account status SMS request failed",e.code||e.name);return res.status(500).json({message:"Unable to process account status notice."});}
+ finally{if(locked)await connection.query("SELECT RELEASE_LOCK(?)",["staff-status-sms:"+id]).catch(()=>{});connection.release();}
+});
 
 const SYSTEM_ADMIN_ID = Number(process.env.SYSTEM_ADMIN_USER_ID || 1);
 const SYSTEM_ADMIN_USERNAME = String(
@@ -530,6 +561,9 @@ function normalizeUserRow(user) {
     category_assignment_status: user.category_assignment_status || "assigned",
     category_conflict_reason: user.category_conflict_reason || null,
     branches: user.branches || [],
+    authenticator_active: user.authenticator_active ?? null,
+    privileged_invitation_state:user.privileged_invitation_state||null,
+    security_last_reset_at: user.security_last_reset_at || null,
   };
 }
 
@@ -561,6 +595,10 @@ router.get("/", requireAuth, requireRole("admin"), async (req, res) => {
         updated_at
        FROM users
        WHERE primary_workspace_code = 'spare_parts'
+          OR (
+            role = 'admin'
+            AND category_assignment_status = 'system_admin'
+          )
           OR (id = ? AND username = ? AND role = 'admin')
        ORDER BY created_at DESC`,
       [SYSTEM_ADMIN_ID, SYSTEM_ADMIN_USERNAME]
@@ -630,9 +668,31 @@ router.get("/", requireAuth, requireRole("admin"), async (req, res) => {
       }
     }
 
+    const authByUserId=new Map(),resetByUserId=new Map();
+    if(userIds.length&&isOriginalSystemAdministrator(req.user)){
+      try{
+        if(await tableExists(pool,"staff_passwordless_identities")){
+          const placeholders=userIds.map(()=>"?").join(",");
+          const [enrolled]=await pool.query("SELECT user_id FROM staff_passwordless_identities WHERE user_id IN ("+placeholders+")",userIds);
+          for(const id of userIds)authByUserId.set(Number(id),false);
+          for(const row of enrolled)authByUserId.set(Number(row.user_id),true);
+          const [resets]=await pool.query("SELECT entity_id,MAX(created_at) AS last_reset FROM activity_log WHERE entity_type='user' AND action='STAFF_ACCOUNT_SECURITY_RESET' AND outcome='success' AND entity_id IN ("+placeholders+") GROUP BY entity_id",userIds.map(String));
+          for(const row of resets)resetByUserId.set(Number(row.entity_id),row.last_reset);
+        }
+      }catch(error){console.warn("Staff security status query unavailable:",error.code||error.name);}
+    }
+    const inviteByUserId=new Map();
+    if(isOriginalSystemAdministrator(req.user)&&userIds.length){
+      const keys=userIds.map(id=>"privileged_staff_invite."+id);
+      const [markers]=await pool.query("SELECT setting_key,value_text FROM group_configuration WHERE setting_key IN ("+keys.map(()=>"?").join(",")+")",keys);
+      for(const marker of markers)inviteByUserId.set(Number(marker.setting_key.split(".").at(-1)),marker.value_text);
+    }
     const usersWithBranches = users.map((user) =>
       normalizeUserRow({
         ...user,
+        privileged_invitation_state: inviteByUserId.get(Number(user.id))||null,
+        authenticator_active: authByUserId.get(Number(user.id)) ?? null,
+        security_last_reset_at: resetByUserId.get(Number(user.id)) || null,
         branches: branchesByUserId.get(user.id) || [],
       })
     );
@@ -689,10 +749,13 @@ router.post("/", requireAuth, requireRole("admin"), async (req, res) => {
       });
     }
 
-    if (!cleanFullName || !cleanUsername || !password || !cleanRole) {
+    const passwordlessOnly=passwordlessEnforced();
+    if (!cleanFullName || !cleanUsername || (!password && !passwordlessOnly) || !cleanRole || (passwordlessOnly && !normalizedLoginPhone)) {
       return res.status(400).json({
         status: "error",
-        message: "Full name, username, password and role are required.",
+        message: passwordlessOnly
+          ? "Full name, username, role and a unique Ghana phone are required."
+          : "Full name, username, password and role are required.",
       });
     }
 
@@ -703,7 +766,7 @@ router.post("/", requireAuth, requireRole("admin"), async (req, res) => {
       });
     }
 
-    if (password.length < 6) {
+    if (!passwordlessOnly && password.length < 6) {
       return res.status(400).json({
         status: "error",
         message: "Password must be at least 6 characters.",
@@ -711,7 +774,10 @@ router.post("/", requireAuth, requireRole("admin"), async (req, res) => {
     }
 
     const selectedBranchIds = normalizeBranchIds(branch_ids, branchId);
-    const passwordHash = await bcrypt.hash(password, 10);
+    // Preserve the required DB column, but do not create a usable password for
+    // users invited after the verified passwordless-only cutover.
+    const credential=passwordlessOnly?crypto.randomBytes(48).toString("hex"):password;
+    const passwordHash = await bcrypt.hash(credential, 10);
 
     await connection.beginTransaction();
 
@@ -773,9 +839,35 @@ router.post("/", requireAuth, requireRole("admin"), async (req, res) => {
       accessAllBranches,
     });
 
+    let invitationState="not_enabled";
+    if(passwordlessPilotEnabled()&&normalizedLoginPhone){
+      try {
+        const config=getSmsConfig();
+        if(config.enabled&&config.provider!=="mock"){
+          const {issueStaffInvitation,invitationUrl}=require("../services/staffAccountInvitation");
+          const [identities]=await pool.query("SELECT id,login_phone_normalized,token_version FROM users WHERE id=? LIMIT 1",[result.insertId]);
+          const identity=identities[0];
+          if(!identity||identity.login_phone_normalized!==normalizedLoginPhone)throw Error("Invitation phone unavailable");
+          const token=issueStaffInvitation({id:identity.id,phone:normalizedLoginPhone,version:identity.token_version});
+          const link=invitationUrl(token,selectedBranchIds[0]);
+          const sent=await sendSmsAlertToPhone({branchId,phone:normalizedLoginPhone,
+            message:"CHALIN03: Your staff account was created. Role: "+cleanRole+". Set up within 24 hours: "+link+" . Verify your phone, activate Authenticator and save your recovery codes. Never share this link or codes.",
+            logMessage:"CHALIN03 account setup invitation [LINK REDACTED]",
+            smsType:"security_alert",sentBy:req.user.id,sourceReference:"staff-passwordless-new-account-invite"});
+          invitationState=sent.ok?sent.status:"failed";
+        }else invitationState="sms_unavailable";
+      }catch(error){
+        invitationState="failed";
+        console.warn("Staff invitation delivery failed:",error?.code||error?.name||"error");
+      }
+    }
+
+    const notice=invitationState==="not_enabled"?await notifyStaffAccount({userId:result.insertId,event:"created",actorId:req.user.id,branchId}):null;
     return res.status(201).json({
       status: "success",
       message: "User created successfully.",
+      invitation_status: invitationState,
+      account_sms_status:notice?.status||invitationState,
       user: normalizeUserRow(createdUser),
     });
   } catch (error) {
@@ -799,6 +891,171 @@ router.post("/", requireAuth, requireRole("admin"), async (req, res) => {
     return res.status(500).json({
       status: "error",
       message: "Something went wrong while creating user.",
+    });
+  } finally {
+    connection.release();
+  }
+});
+
+// PATCH /api/users/:id/role
+// Change only the staff role. Identity, password, stock history and existing
+// branch assignments are preserved; a role change revokes stale sessions.
+router.patch("/:id/role", requireAuth, requireRole("admin"), async (req, res) => {
+  const targetUserId = Number(req.params.id);
+  const newRole = cleanText(req.body?.role).toLowerCase();
+  const assignableRoles = new Set(["admin", "manager", "cashier", "auditor", "staff"]);
+  if (!Number.isSafeInteger(targetUserId) || targetUserId < 1 ||
+      !assignableRoles.has(newRole)) {
+    return res.status(400).json({
+      status: "error",
+      message: "Select a valid user and role: Admin, Manager, Cashier, Auditor or Staff.",
+    });
+  }
+  // Role changes on yourself can accidentally remove the ability to manage
+  // the system. The original owner cannot be demoted through this feature.
+  if (targetUserId === Number(req.user?.id)) {
+    return res.status(403).json({
+      status: "error",
+      message: "You cannot change your own role. Ask another authorised administrator.",
+    });
+  }
+
+  const connection = await pool.getConnection();
+  let committed = false;
+  try {
+    await connection.beginTransaction();
+    const [users] = await connection.query(
+      `SELECT id, username, full_name, role, default_branch_id,
+              can_access_all_branches, primary_workspace_code,
+              category_assignment_status, is_active
+       FROM users WHERE id = ? LIMIT 1 FOR UPDATE`,
+      [targetUserId]
+    );
+    const target = users[0];
+    if (!target) {
+      await connection.rollback();
+      return res.status(404).json({ status: "error", message: "User not found." });
+    }
+    if (isOriginalSystemAdministrator(target) ||
+        (targetUserId === SYSTEM_ADMIN_ID &&
+         String(target.username || "").toLowerCase() === SYSTEM_ADMIN_USERNAME)) {
+      await connection.rollback();
+      return res.status(403).json({
+        status: "error",
+        message: "The original System Administrator role is protected.",
+      });
+    }
+    if (String(target.primary_workspace_code || "") !== "spare_parts" ||
+        String(target.category_assignment_status || "") !== "assigned") {
+      await connection.rollback();
+      return res.status(409).json({
+        status: "error",
+        message: "This account belongs to a separate or protected workspace. Use its dedicated staff management page.",
+      });
+    }
+    const [requesters] = await connection.query(
+      "SELECT id, username, role, is_active FROM users WHERE id = ? LIMIT 1",
+      [req.user.id]
+    );
+    const requester = requesters[0];
+    if (!requester || !Number(requester.is_active) ||
+        String(requester.role).toLowerCase() !== "admin") {
+      await connection.rollback();
+      return res.status(403).json({
+        status: "error", message: "An active authorised administrator is required.",
+      });
+    }
+    const originalOwner = isOriginalSystemAdministrator(requester);
+    // Privilege escalation to Administrator is reserved for the owner, even if
+    // another administrator can manage ordinary staff roles.
+    if (newRole === "admin" && !originalOwner) {
+      await connection.rollback();
+      return res.status(403).json({
+        status: "error",
+        message: "Only the original System Administrator may assign the Admin role.",
+      });
+    }
+    const pending=await privilegedInvite.state(targetUserId,connection,true);
+    if(pending&&["prepared","invited"].includes(pending.value_text)){await connection.rollback();return res.status(409).json({message:"Complete the controlled administrator invitation before changing this pending account role."});}
+    const previousRole = String(target.role || "").toLowerCase();
+    if (previousRole === newRole) {
+      await connection.rollback();
+      return res.json({
+        status: "success", changed: false,
+        message: "The user already has that role.",
+        user: normalizeUserRow(await getUserById(targetUserId)),
+      });
+    }
+    if (previousRole === "admin" &&
+        Number(target.is_active) === 1 &&
+        (await activeAdminCountExcluding(connection, targetUserId)) < 1) {
+      await connection.rollback();
+      return res.status(409).json({
+        status: "error", message: "At least one active Administrator must remain.",
+      });
+    }
+
+    // When demoting an administrator, remove its all-store grant and limit
+    // legacy branch rows to the existing default store. Otherwise keep all
+    // branch assignments unchanged: role editing must not silently move staff.
+    const demotingAdmin = previousRole === "admin" && newRole !== "admin";
+    if (demotingAdmin && (!Number.isSafeInteger(Number(target.default_branch_id)) ||
+                           Number(target.default_branch_id) < 1)) {
+      await connection.rollback();
+      return res.status(409).json({
+        status: "error",
+        message: "Assign a default store to this Administrator before changing the role.",
+      });
+    }
+    await connection.query(
+      `UPDATE users SET role = ?,
+              can_access_all_branches = CASE WHEN ? THEN FALSE ELSE can_access_all_branches END,
+              token_version = token_version + 1
+       WHERE id = ?`,
+      [newRole, demotingAdmin ? 1 : 0, targetUserId]
+    );
+    if (demotingAdmin) {
+      await connection.query(
+        `DELETE FROM user_branch_access
+         WHERE user_id = ? AND branch_id <> ?`,
+        [targetUserId, target.default_branch_id]
+      );
+    }
+    await connection.query(
+      `INSERT INTO activity_log (branch_id, user_id, action, details)
+       VALUES (?, ?, 'CHANGE_USER_ROLE', ?)`,
+      [getBranchId(req), req.user.id,
+       `Role changed for user ${target.username} (ID ${targetUserId}): ${previousRole} -> ${newRole}`]
+    );
+    await connection.commit();
+    committed = true;
+
+    // token_version was incremented transactionally, so old tokens cannot
+    // retain permissions even if secondary session cleanup has a problem.
+    try {
+      await revokeAllUserSessions(targetUserId, "role_changed");
+    } catch (cleanupError) {
+      console.error("Role updated; session cleanup warning:", cleanupError);
+    }
+    const updatedUser = await getUserById(targetUserId);
+    const notice=await notifyStaffAccount({userId:targetUserId,event:"role_changed",actorId:req.user.id,branchId:getBranchId(req),details:{previousRole}});
+    return res.json({
+      account_sms_status:notice.status,
+      status: "success",
+      changed: true,
+      message: `Role changed from ${previousRole} to ${newRole}. The user must sign in again.`,
+      user: normalizeUserRow(updatedUser),
+    });
+  } catch (error) {
+    if (!committed) {
+      try { await connection.rollback(); } catch (_rollbackError) {}
+    }
+    console.error("Change user role error:", error);
+    return res.status(500).json({
+      status: "error",
+      message: committed
+        ? "Role was saved, but confirmation could not be loaded. Refresh the user list to verify."
+        : "Could not change the role. No user changes were saved.",
     });
   } finally {
     connection.release();
@@ -865,14 +1122,33 @@ router.put("/:id", requireAuth, requireRole("admin"), async (req, res) => {
       });
     }
 
+    const pending=await privilegedInvite.state(Number(id));
+    if(pending&&["prepared","invited"].includes(pending.value_text))return res.status(409).json({message:"Complete the controlled administrator invitation before editing this pending account."});
+    const isDelegatedSystemAdmin =
+      String(existingUser.role || "").toLowerCase() === "admin" &&
+      String(existingUser.category_assignment_status || "").toLowerCase() ===
+        "system_admin";
+
     if (
       !isOriginalSystemAdministrator(existingUser) &&
+      !isDelegatedSystemAdmin &&
       String(existingUser.primary_workspace_code || "") !== "spare_parts"
     ) {
       return res.status(409).json({
         status: "error",
         message: "This user belongs to another independent business category.",
       });
+    }
+
+    if (isDelegatedSystemAdmin) {
+      const requester = await getUserById(req.user.id);
+      if (!isOriginalSystemAdministrator(requester)) {
+        return res.status(403).json({
+          status: "error",
+          message:
+            "Only the original System Administrator can edit a Delegated System Administrator account.",
+        });
+      }
     }
 
     if (isOriginalSystemAdministrator(existingUser)) {
@@ -985,8 +1261,10 @@ router.put("/:id", requireAuth, requireRole("admin"), async (req, res) => {
     await connection.commit();
 
     const updatedUser = await getUserById(id);
-
+    const change=profileEvent(existingUser,updatedUser,{passwordChanged:Boolean(password&&password.trim())});
+    const notice=change.event?await notifyStaffAccount({userId:Number(id),event:change.event,actorId:req.user.id,branchId,details:change,previousPhone:change.phoneChanged?existingUser.phone:null}):{status:"no_change"};
     return res.json({
+      account_sms_status:notice.status,
       status: "success",
       message: "User updated successfully.",
       user: normalizeUserRow(updatedUser),
@@ -1118,6 +1396,8 @@ router.patch(
         });
       }
 
+      const pendingInvite=await privilegedInvite.state(targetUserId);
+      if(pendingInvite&&["prepared","invited"].includes(pendingInvite.value_text))return res.status(409).json({message:"Use the controlled setup invitation action for this pending administrator."});
       const newStatus = !user.is_active;
 
       if (
@@ -1156,7 +1436,9 @@ router.patch(
           : `Disabled user "${user.username}" and revoked ${revokedSessionCount} active session(s); assigned access was retained for controlled reactivation.`
       );
 
+      const notice=await notifyStaffAccount({userId:targetUserId,event:newStatus?"activated":"disabled",actorId:req.user.id,branchId});
       return res.json({
+        account_sms_status:notice.status,
         status: "success",
         code: newStatus ? "USER_ACTIVATED" : "USER_DISABLED",
         message: newStatus
@@ -1279,8 +1561,9 @@ router.delete("/:id", requireAuth, requireRole("admin"), async (req, res) => {
 
     await connection.commit();
     transactionStarted = false;
-
+    const notice=await notifyStaffAccount({userId:targetUserId,event:"offboarded",actorId:req.user.id,branchId});
     return res.json({
+      account_sms_status:notice.status,
       status: "success",
       code: "USER_DEACTIVATED_PRESERVED",
       message: `User account "${targetUser.username}" was securely offboarded. Login, sessions and assigned access were revoked while historical business and audit records remain linked to the retained identity.`,
