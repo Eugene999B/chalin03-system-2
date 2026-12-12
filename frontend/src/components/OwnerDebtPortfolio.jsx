@@ -6,13 +6,13 @@ const cash=n=>"GHS "+Number(n||0).toLocaleString("en-GH",{minimumFractionDigits:
 export default function OwnerDebtPortfolio({settings=false}){
  const {user}=useAuth(),admin=user?.role==="admin",branch=user?.branch_id;
  const [visible,setVisible]=useState(settings),[data,setData]=useState(null),[sites,setSites]=useState([]),[q,setQ]=useState(""),[candidates,setCandidates]=useState([]),[site,setSite]=useState(""),[from,setFrom]=useState(""),[to,setTo]=useState(""),[view,setView]=useState("all"),[error,setError]=useState(""),[busy,setBusy]=useState(false);
- useEffect(()=>{if(!visible)return;let active=true;axiosClient.get(base+"/sites").then(r=>{if(active)setSites(r.data.sites||[]);}).catch(()=>{if(active)setError("Owner portfolio unavailable.");});return()=>{active=false;};},[visible,branch]);
+ useEffect(()=>{if(!visible||!admin)return;let active=true;axiosClient.get(base+"/sites").then(r=>{if(active)setSites(r.data.sites||[]);}).catch(()=>{if(active)setError("Owner portfolio unavailable.");});return()=>{active=false;};},[visible,branch,admin]);
  const params={site,from,to,view};
  async function load(){setBusy(true);setError("");try{const r=await axiosClient.get(base+"/report",{params});setData(r.data);setSites(r.data.sites||[]);}catch(e){setError(e.response?.data?.message||"Unable to load the report.");}finally{setBusy(false);}}
  async function search(){setBusy(true);setError("");try{const r=await axiosClient.get(base+"/candidates",{params:{q}});setCandidates(r.data.customers||[]);}catch(e){setError(e.response?.data?.message||"Search failed.");}finally{setBusy(false);}}
  async function assign(id,enabled){setBusy(true);setError("");try{const r=await axiosClient.post(base+"/sites",{customer_id:id,enabled});setSites(r.data.sites||[]);setData(null);}catch(e){setError(e.response?.data?.message||"Assignment failed.");}finally{setBusy(false);}}
  async function download(format){setBusy(true);setError("");try{const r=await axiosClient.get(base+"/export",{params:{...params,format},responseType:"blob"});const url=URL.createObjectURL(r.data);const a=document.createElement("a");a.href=url;a.download="owner-debt-"+view+"."+format;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),30000);}catch{setError("Could not download the selected report.");}finally{setBusy(false);}}
- if(!["admin","manager","auditor"].includes(user?.role)||settings&&!admin)return null;
+ if(!admin)return null;
  const field={minWidth:0,padding:10,borderRadius:8,border:"1px solid currentColor",background:"transparent",color:"inherit"};
  const flex={display:"flex",gap:10,flexWrap:"wrap",alignItems:"center"};
  return <section style={{border:"1px solid #8296a5",borderRadius:14,padding:16,margin:"12px 0"}}>
