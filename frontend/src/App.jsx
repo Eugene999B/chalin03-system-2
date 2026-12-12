@@ -35,6 +35,7 @@ import NewSalePage from "./pages/NewSalePage";
 import InstallmentsPage from "./pages/InstallmentsPage";
 import SalesHistoryPage from "./pages/SalesHistoryPage";
 import DebtsPage from "./pages/DebtsPage";
+import OwnerDebtPage from "./pages/OwnerDebtPage";
 import ReportsPage from "./pages/ReportsPage";
 import BusinessOwnershipReportingPage from "./pages/BusinessOwnershipReportingPage";
 import SparePartsUsersSettingsWithDebtRemindersPage from "./pages/SparePartsUsersSettingsWithDebtRemindersPage";
@@ -302,6 +303,7 @@ export default function App() {
               element={rolePage(businessWorkRoles, <DebtsPage />)}
             />
 
+            <Route path="debts/owner" element={rolePage(["admin","manager","auditor"], <OwnerDebtPage />)} />
             <Route path="change-password" element={safe(<ChangePasswordPage />)} />
             <Route path="help" element={safe(<HelpPage />)} />
             <Route
