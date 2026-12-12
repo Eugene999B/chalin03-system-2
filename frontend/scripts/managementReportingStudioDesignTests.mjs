@@ -44,3 +44,14 @@ assert.match(downloadsCss,/ec-publishing-hero/);
 assert.match(audit,/Refresh review/);
 assert.match(audit,/Print \/ save existing audit PDF/);
 console.log("Management reporting studio design and data-integrity source checks passed");
+
+const scoped=source("src/components/ProductScopeReport.jsx");
+assert.doesNotMatch(reports, /appliedPeriod/);
+assert.match(reports, /validPeriod&&excludeProductScope&&<ProductScopeReport key=\{reportKey\} branchKey=\{branchId\} from=\{from\} to=\{to\}/);
+assert.match(reports, /JSON\.stringify\(\[branchId,from,to,scopeRefresh\]\)/);
+assert.match(reports, /loadReports\(\{from,to\},controller.signal,reportKey\)/);
+assert.match(scoped, /params:\{from,to,exclude_engines_motorbikes:"1"\}/);
+assert.match(scoped, /params:\{from,to,exclude_engines_motorbikes:"1",format\}/);
+assert.match(scoped, /controller\.abort\(\)/);
+assert.match(scoped, /String\(r\.data\.from\|\|""\)!==from/);
+console.log("Report date selection and export scope share one source of truth");
