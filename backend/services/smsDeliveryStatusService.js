@@ -571,7 +571,7 @@ function startSmsDeliveryStatusSync({
     if(!Number.isSafeInteger(id)||id<1||!Number.isSafeInteger(userId)||userId<1)return;
     try{
       const db=database||getDefaultDatabase();
-      const [rows]=await db.execute("SELECT sl.id,sl.status,sl.provider,sl.provider_message_id,sl.recipient_phone,u.login_phone_normalized,u.phone,a.username actor_username,a.phone actor_phone,a.login_phone_normalized actor_login_phone,u.username target_username FROM sms_log sl JOIN users u ON u.id=? LEFT JOIN users a ON a.id=sl.sent_by WHERE sl.id=? AND sl.source_reference LIKE 'staff-account-%' LIMIT 1",[userId,id]);
+      const [rows]=await db.execute("SELECT sl.id,sl.status,sl.provider,sl.provider_message_id,sl.recipient_phone,sl.segment_count,sl.sender_id,sl.branch_id,u.login_phone_normalized,u.phone,a.username actor_username,a.phone actor_phone,a.login_phone_normalized actor_login_phone,u.username target_username FROM sms_log sl JOIN users u ON u.id=? LEFT JOIN users a ON a.id=sl.sent_by WHERE sl.id=? AND sl.source_reference LIKE 'staff-account-%' LIMIT 1",[userId,id]);
       const row=rows[0];
       if(!row){logger.info("SMS diagnostic "+JSON.stringify({log_id:id,found:false}));return;}
       const normalize=require("./smsService").normalizeGhanaPhone;
@@ -583,6 +583,17 @@ function startSmsDeliveryStatusSync({
         evidence.report_available=report.has_report;
         evidence.lookup_error=report.lookup_error;
         evidence.provider_report_status=report.normalized_status;
+      }
+      evidence.segments=Number(row.segment_count);
+      const [manual]=await db.execute("SELECT id,status,provider,provider_message_id,segment_count,sender_id FROM sms_log WHERE branch_id=? AND recipient_phone=? AND source_reference LIKE 'team-sms:%' AND id>? AND LOWER(TRIM(message))='hi' ORDER BY id DESC LIMIT 1",[row.branch_id,row.recipient_phone,id]);
+      const comparison=manual[0];
+      if(comparison){
+        evidence.manual={log_id:comparison.id,stored_status:comparison.status,segments:Number(comparison.segment_count),same_provider:comparison.provider===row.provider,same_sender:comparison.sender_id===row.sender_id,has_reference:Boolean(comparison.provider_message_id)};
+        if(String(comparison.provider||"").toLowerCase()==="arkesel"&&comparison.provider_message_id){
+          const reports=await fetchArkeselMessageReports({messageIds:[comparison.provider_message_id],config:getSmsDeliverySyncConfig(),fetchImpl});
+          const report=interpretArkeselReport(comparison.provider_message_id,reports.data?.[comparison.provider_message_id]);
+          evidence.manual.provider_report_status=report.normalized_status;
+        }
       }
       logger.info("SMS diagnostic "+JSON.stringify(evidence));
     }catch(error){logger.warn("SMS diagnostic failed "+JSON.stringify({log_id:id,error:error.code||error.name}));}

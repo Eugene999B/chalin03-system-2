@@ -2,33 +2,36 @@
 const crypto=require("node:crypto");
 const {pool}=require("../config/db");
 const {normalizeGhanaPhone,getSmsConfig}=require("./smsService");
+const {estimateSmsSegments}=require("./smsReliabilityService");
 const {sendSmsAlertToPhone,writeSmsLogSafe}=require("./smsAlertService");
 const ROLES={admin:"Administrator",manager:"Manager",staff:"Staff",cashier:"Cashier",auditor:"Auditor",salesperson:"Salesperson",sales_person:"Salesperson"};
 const roleName=r=>ROLES[String(r||"").toLowerCase()]||"Staff";
 function noticeText(event,details={}){
  const role=roleName(details.role);
  const messages={
- current_status:"Your current CHALIN03 staff role is "+role+". Sign in to review your assigned access.",
- created:"Your staff account has been created. Assigned role: "+role+". Contact your administrator for secure setup.",
- enrolled:"Your Authenticator setup is complete. Your account is ready. Assigned role: "+role+". Keep your recovery codes private.",
- role_changed:"Your staff role changed from "+roleName(details.previousRole)+" to "+role+". Sign in again to review your access.",
- activated:"Your staff account was activated. Assigned role: "+role+". Complete any required security setup before use.",
- disabled:"Your staff account was disabled. Contact your administrator if this was unexpected.",
- offboarded:"Your staff access has been revoked. Contact your administrator for assistance.",
- profile_changed:"Your account details or assigned store access were updated. Review your account in CHALIN03.",
- phone_changed:"The registered phone number on your CHALIN03 staff account was changed.",
- permissions_changed:"Your system permissions were updated. Review your access when you next sign in.",
- delegation_granted:"Your delegated administrator authority was granted or updated. Sign in again to review your access.",
- delegation_revoked:"Your delegated administrator authority was revoked. Sign in again to review your remaining access.",
- authenticator_rotated:"Your Authenticator was replaced. Previous recovery codes and keys are no longer valid.",
- authenticator_reset:"Your Authenticator was reset by an administrator. Verify your registered phone and set up Authenticator again.",
- account_unlocked:"Your account login restrictions were cleared. Your existing Authenticator remains in use.",
+ current_status:"Your current staff role: "+role+". Sign in to review access.",
+ created:"Staff account created. Role: "+role+". Contact admin for setup.",
+ enrolled:"Authenticator setup complete. Role: "+role+". Keep codes private.",
+ role_changed:"Your role changed from "+roleName(details.previousRole)+" to "+role+". Sign in again.",
+ activated:"Account activated. Role: "+role+". Complete security setup.",
+ disabled:"Your staff account was disabled.",
+ offboarded:"Your staff access was revoked.",
+ profile_changed:"Your account details or store access changed. Review your account.",
+ phone_changed:"Your registered staff phone number was changed.",
+ permissions_changed:"Your system permissions changed. Sign in to review access.",
+ delegation_granted:"Your delegated administrator authority was granted or updated.",
+ delegation_revoked:"Your delegated administrator authority was revoked.",
+ authenticator_rotated:"Authenticator replaced. Old recovery codes are invalid.",
+ authenticator_reset:"Authenticator reset. Verify your phone and set it up again.",
+ account_unlocked:"Login restrictions cleared. Your Authenticator remains valid.",
  passkey_added:"A new passkey was added to your account.",
  passkey_removed:"A passkey was removed from your account.",
  password_reset:"Your account credentials were reset by an administrator."
  };
  if(!Object.prototype.hasOwnProperty.call(messages,event))return null;
- return "CHALIN03: "+messages[event]+" If unexpected, contact your administrator. Never share security codes.";
+ const text="CHALIN03: "+messages[event]+" If unexpected, contact admin.";
+ if(estimateSmsSegments(text).segment_count!==1)throw Error("Account notice exceeds one SMS segment.");
+ return text;
 }
 function profileEvent(before,after,{passwordChanged=false}={}){
  const branches=u=>(u?.branches||[]).map(b=>Number(b.id||b.branch_id)).sort((a,b)=>a-b).join(",");

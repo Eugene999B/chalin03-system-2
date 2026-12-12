@@ -53,3 +53,5 @@ test("notice uses valid stored phone fallback and the acting store",async()=>{
  await notifyStaffAccount({userId:12,event:"current_status",branchId:5},a.deps);
  assert.equal(a.messages[0].phone,"+233241234567");assert.equal(a.messages[0].branchId,5);
 });
+
+test("all account notices remain in one GSM SMS segment",()=>{const {estimateSmsSegments}=require("../services/smsReliabilityService");for(const event of ["current_status","created","enrolled","role_changed","activated","disabled","offboarded","profile_changed","phone_changed","permissions_changed","delegation_granted","delegation_revoked","authenticator_rotated","authenticator_reset","account_unlocked","passkey_added","passkey_removed","password_reset"]){const message=noticeText(event,{role:"admin",previousRole:"salesperson"});assert.equal(estimateSmsSegments(message).encoding,"gsm7",event);assert.equal(estimateSmsSegments(message).segment_count,1,event);}});
