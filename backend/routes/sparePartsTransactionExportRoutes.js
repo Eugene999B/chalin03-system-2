@@ -376,7 +376,7 @@ router.get("/price-changes",requireRole("admin","manager","auditor"),async(req,r
   try {
     const [events]=await pool.query(
       "SELECT a.id,a.created_at,a.entity_id,a.action,a.details,a.metadata_json,a.user_id,"+
-      "u.full_name AS actor_name,p.name AS current_product_name,p.category AS current_category "+
+      "u.full_name AS actor_name,p.name AS current_product_name,p.category AS current_category,p.size AS current_size "+
       "FROM activity_log a LEFT JOIN users u ON u.id=a.user_id "+
       "LEFT JOIN products p ON p.id=CAST(a.entity_id AS UNSIGNED) AND p.branch_id=a.branch_id "+
       "WHERE a.branch_id=? AND a.entity_type='product' AND a.outcome='success' "+
@@ -395,7 +395,7 @@ router.get("/price-changes",requireRole("admin","manager","auditor"),async(req,r
     const {excludeEnginesMotorbikes,isEngineOrMotorbike}=require("../services/productReportingScope");
     const excluded=excludeEnginesMotorbikes(req.query.exclude_engines_motorbikes);
     const unknown=excluded?events.filter(e=>!e.current_product_name).length:0;
-    const selected=excluded?events.filter(e=>e.current_product_name&&!isEngineOrMotorbike({name:e.current_product_name,category:e.current_category})):events;
+    const selected=excluded?events.filter(e=>e.current_product_name&&!isEngineOrMotorbike({name:e.current_product_name,category:e.current_category,size:e.current_size})):events;
     const rows=selected.map(e=>{
       const m=parse(e.metadata_json),oldCost=price(m.before?.cost_price),newCost=price(m.after?.cost_price),
         oldSell=price(m.before?.selling_price),newSell=price(m.after?.selling_price);
