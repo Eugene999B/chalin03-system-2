@@ -56,3 +56,5 @@ test("delivery status transitions never downgrade final evidence", () => {
   assert.equal(applySmsStatusTransition("accepted", "delivered"), "delivered");
   assert.equal(applySmsStatusTransition("pending", "accepted"), "accepted");
 });
+
+test("ambiguous delivery phrases never become delivered",()=>{for(const status of ["not_yet_delivered","delivered_pending","previously_delivered_unknown","not confirmed delivered"])assert.notEqual(normalizeSmsDeliveryStatus(status),"delivered");});

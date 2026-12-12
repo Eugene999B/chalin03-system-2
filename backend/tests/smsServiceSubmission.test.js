@@ -85,3 +85,6 @@ test("explicit provider failure is not treated as an accepted submission", async
     );
   });
 });
+
+test("Arkesel HTTP success without a recipient reference is unverified",async()=>{await withSmsEnvironment(async()=>{global.fetch=async()=>({ok:true,status:200,text:async()=>JSON.stringify({status:"success",request_id:"batch-only"})});const r=await sendSms({to:"0241234567",message:"Test"});assert.equal(r.status,"delivery_unknown");assert.equal(r.providerMessageId,null);});});
+test("Arkesel recipient-specific ID is selected, not the outer request ID",async()=>{await withSmsEnvironment(async()=>{global.fetch=async()=>({ok:true,status:200,text:async()=>JSON.stringify({status:"success",id:"batch",data:[{recipient:"233241234567",id:"actual"}]})});const r=await sendSms({to:"0241234567",message:"Test"});assert.equal(r.providerMessageId,"actual");assert.equal(r.status,"accepted");});});

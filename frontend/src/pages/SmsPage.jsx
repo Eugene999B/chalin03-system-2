@@ -455,7 +455,7 @@ export default function SmsPage() {
     const labels = {
       pending: "Pending submission",
       accepted: "Sent",
-      delivered: "Delivered",
+      delivered: "Provider reported delivered",
       undelivered: "Undelivered",
       expired: "Expired",
       failed: "Not sent",
@@ -502,7 +502,7 @@ export default function SmsPage() {
       "Segments",
       "Estimated Credits",
       "Submitted At",
-      "Delivery Confirmed At",
+      "Provider Reported Delivery At",
       "Status Reason",
       "Source Reference",
       "Message",
@@ -962,7 +962,7 @@ export default function SmsPage() {
       <div className="sms-centre-v2__metrics" style={styles.metricsGrid}>
         <MetricCard label="Customers With Phone" value={customers.length} icon="👥" />
         <MetricCard label="Sent" value={smsDashboard.acceptedCount} icon="📤" />
-        <MetricCard label="Delivered" value={smsDashboard.deliveredCount} icon="✅" />
+        <MetricCard label="Provider reported delivered" value={smsDashboard.deliveredCount} icon="✅" />
         <MetricCard label="Unknown / Pending" value={smsDashboard.unknownCount} icon="⏳" />
         <MetricCard label="Failed / Undelivered" value={smsDashboard.failedCount} icon="⚠️" />
         <MetricCard label="Estimated Credits" value={smsDashboard.estimatedCredits} icon="💳" />
@@ -1370,7 +1370,7 @@ export default function SmsPage() {
           </div>
         </div>
 
-        <div style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(min(100%,130px),1fr))",gap:10,margin:"14px 0"}}>{[["Matching messages",logTotalCount],["Sent / accepted",smsDashboard.acceptedCount],["Delivered",smsDashboard.deliveredCount],["Pending / unknown",smsDashboard.unknownCount],["Not sent / failed",smsDashboard.failedCount]].map(([label,value])=><div key={label} style={{padding:12,border:"1px solid #8296a577",borderRadius:10}}><small>{label}</small><h3 style={{margin:"5px 0"}}>{value}</h3></div>)}</div>
+        <div style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(min(100%,130px),1fr))",gap:10,margin:"14px 0"}}>{[["Matching messages",logTotalCount],["Sent / accepted",smsDashboard.acceptedCount],["Provider reported delivered",smsDashboard.deliveredCount],["Pending / unknown",smsDashboard.unknownCount],["Not sent / failed",smsDashboard.failedCount]].map(([label,value])=><div key={label} style={{padding:12,border:"1px solid #8296a577",borderRadius:10}}><small>{label}</small><h3 style={{margin:"5px 0"}}>{value}</h3></div>)}</div>
         <div style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(min(100%,180px),1fr))",gap:10,margin:"14px 0"}}><label>Search phone, message or reference<input style={{width:"100%",minWidth:0}} value={historySearch} onChange={e=>{setHistorySearch(e.target.value);setHistoryPage(0);}} /></label><label>From<input style={{width:"100%",minWidth:0}} type="date" value={historyFrom} onChange={e=>{setHistoryFrom(e.target.value);setHistoryPage(0);}}/></label><label>To<input style={{width:"100%",minWidth:0}} type="date" value={historyTo} onChange={e=>{setHistoryTo(e.target.value);setHistoryPage(0);}}/></label></div>
         <div style={styles.logToolbar}>
           <div>
@@ -1468,13 +1468,14 @@ export default function SmsPage() {
 
                     <p>{log.message}</p>
 
+                    {normalizedStatus==="delivered"&&<small style={{display:"block",margin:"8px 0"}}>The provider reported delivery. This does not independently confirm that the recipient saw or received the message in their inbox.</small>}
                     <div style={styles.logEvidenceGrid}>
                       <small>
                         <strong>Submitted:</strong>{" "}
                         {formatDateTime(log.submitted_at || log.created_at)}
                       </small>
                       <small>
-                        <strong>Delivery confirmed:</strong>{" "}
+                        <strong>Provider reported delivery at:</strong>{" "}
                         {formatDateTime(log.delivery_confirmed_at)}
                       </small>
                       <small>
@@ -1524,6 +1525,7 @@ export default function SmsPage() {
                   </div>
 
                   <div>
+                    {log.provider==="arkesel"&&log.provider_message_id&&!log.archived_at&&<button type="button" className="secondary-button" onClick={async()=>{try{const r=await axiosClient.post("/sms/logs/"+log.id+"/check-delivery");await loadSmsPageData({silent:true});setNotice(r.data.message);}catch(e){setError(e.response?.data?.message||"Provider delivery check failed.");}}}>Check delivery now</button>}
                     {canRetrySms ? (
                       <button
                         type="button"
@@ -1538,7 +1540,7 @@ export default function SmsPage() {
                     ) : (
                       <span style={styles.doneMark}>
                         {normalizedStatus === "delivered"
-                          ? "Confirmed"
+                          ? "Provider reported delivered"
                           : normalizedStatus === "accepted"
                             ? "Sent"
                             : ["failed", "undelivered", "expired"].includes(
