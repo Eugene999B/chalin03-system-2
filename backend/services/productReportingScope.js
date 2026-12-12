@@ -1,9 +1,9 @@
 "use strict";
-// Applies to product name OR product category/type. This deliberately matches
-// any name containing engine, as requested, including engine-related parts.
-const OMIT=/engine|motor[\s_-]*bike/i;
+// Engine exclusion is based ONLY on the actual Excavator Type (products.size).
+// Motorbike exclusion retains the existing motorbike classification.
+const MOTORBIKE=/motor[\s_-]*bike/i;
 function excludeEnginesMotorbikes(value){return value===true||value==="1"||value==="true";}
 function isEngineOrMotorbike(product={}){
- return [product.name,product.category,product.product_type,product.product_name].some(value=>OMIT.test(String(value||"")));
+ return String(product.size??product.excavator_type??"").trim().toLowerCase()==="engine"||[product.name,product.category,product.product_type,product.product_name,product.size].some(value=>MOTORBIKE.test(String(value||"")));
 }
 module.exports={excludeEnginesMotorbikes,isEngineOrMotorbike};

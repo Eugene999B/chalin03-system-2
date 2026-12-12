@@ -50,6 +50,6 @@ function buildScopedFinance({receipts,allLines,eligibleLines,allocations,payment
  const totals=Object.fromEntries(Object.entries(result).map(([k,v])=>[k,k==="initial_evidence_exceptions"?v:v/100]));
  Object.assign(totals,{initial_collections:initial/100,debt_collections:debt/100,total_collections:(initial+debt)/100,collections_less_refunds:money((initial+debt)/100-refunds),current_outstanding:(result.current_balance_exact+result.current_balance_mixed)/100,store_expenses:expense/100,expense_share_rate:ratio===null?null:money(ratio*100),estimated_expenses:share===null?null:share/100,estimated_net_profit:share===null?null:money(margin-share/100)});
  const convert=(rows)=>[...rows.values()].map(x=>({...x,initial:x.initial/100,debt:x.debt/100,total:(x.initial+x.debt)/100}));
- return {totals,channels:convert(channels),daily_collections:convert(daily).sort((a,b)=>b.date.localeCompare(a.date)),payment_rows:paymentRows};
+ return {totals,expense_share_ratio:ratio,channels:convert(channels),daily_collections:convert(daily).sort((a,b)=>b.date.localeCompare(a.date)),payment_rows:paymentRows};
 }
 module.exports={buildScopedFinance};
