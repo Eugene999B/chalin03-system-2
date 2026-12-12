@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import axiosClient from "../api/axiosClient";
 import { useAuth } from "../context/AuthContext";
 import "../styles/sparePartsSmsRedesign.css";
@@ -272,6 +272,7 @@ export default function SmsPage() {
   const [historyTo,setHistoryTo]=useState("");
   const [statusCounts,setStatusCounts]=useState([]);
   const pageSize=50;
+  const historyRequest=useRef(0);
 
   const [targetType, setTargetType] = useState("single");
   const [manualPhone, setManualPhone] = useState("");
@@ -557,6 +558,7 @@ export default function SmsPage() {
 
   async function loadSmsPageData(options = {}) {
     const silent = Boolean(options.silent);
+    const requestId=++historyRequest.current;
 
     if (!silent) {
       setLoading(true);
@@ -565,15 +567,18 @@ export default function SmsPage() {
     }
 
     try {
-      const [statusResponse, customersResponse, logsResponse] =
-        await Promise.all([
+      const [statusResult, customersResult, logsResult] =
+        await Promise.allSettled([
           axiosClient.get("/sms/status"),
           axiosClient.get("/sms/customers"),
           axiosClient.get("/sms/logs",{params:{...historyParams(),limit:pageSize,offset:historyPage*pageSize}}),
         ]);
 
-      setSmsStatus(statusResponse.data.sms || null);
-      setCustomers(customersResponse.data.customers || []);
+      if(requestId!==historyRequest.current)return;
+      if(statusResult.status==="fulfilled")setSmsStatus(statusResult.value.data.sms||null);
+      if(customersResult.status==="fulfilled")setCustomers(customersResult.value.data.customers||[]);
+      if(logsResult.status!=="fulfilled")throw logsResult.reason;
+      const logsResponse=logsResult.value;
       setLogs(logsResponse.data.logs || []);
       setStatusCounts(logsResponse.data.status_counts||[]);
       setLogTotalCount(
@@ -584,11 +589,9 @@ export default function SmsPage() {
         )
       );
     } catch (error) {
-      setError(getFriendlyError(error, "Failed to load SMS page."));
+      if(requestId===historyRequest.current)setError(getFriendlyError(error, "Failed to load SMS history."));
     } finally {
-      if (!silent) {
-        setLoading(false);
-      }
+      if (requestId===historyRequest.current) setLoading(false);
     }
   }
 
@@ -599,7 +602,7 @@ export default function SmsPage() {
       loadSmsPageData({ silent: true });
     }, 30000);
 
-    return () => window.clearInterval(automaticRefresh);
+    return () => {window.clearInterval(automaticRefresh);historyRequest.current++;};
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [branchId, logView, historyPage, logStatusFilter, logTypeFilter, historySearch, historyFrom, historyTo]);
 
@@ -700,7 +703,7 @@ export default function SmsPage() {
     }
 
     const confirmation = window.prompt(
-      `This permanently deletes ${logTotalCount} archived SMS record(s) for this store. Active SMS records will not be deleted. Type "DELETE ARCHIVED SMS" to continue.`
+      `This permanently deletes ALL archived SMS records for this store, including records outside the selected filters. Active SMS records will not be deleted. Type "DELETE ARCHIVED SMS" to continue.`
     );
 
     if (confirmation === null) return;
@@ -1367,6 +1370,7 @@ export default function SmsPage() {
           </div>
         </div>
 
+        <div style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(min(100%,130px),1fr))",gap:10,margin:"14px 0"}}>{[["Matching messages",logTotalCount],["Sent / accepted",smsDashboard.acceptedCount],["Delivered",smsDashboard.deliveredCount],["Pending / unknown",smsDashboard.unknownCount],["Not sent / failed",smsDashboard.failedCount]].map(([label,value])=><div key={label} style={{padding:12,border:"1px solid #8296a577",borderRadius:10}}><small>{label}</small><h3 style={{margin:"5px 0"}}>{value}</h3></div>)}</div>
         <div style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(min(100%,180px),1fr))",gap:10,margin:"14px 0"}}><label>Search phone, message or reference<input style={{width:"100%",minWidth:0}} value={historySearch} onChange={e=>{setHistorySearch(e.target.value);setHistoryPage(0);}} /></label><label>From<input style={{width:"100%",minWidth:0}} type="date" value={historyFrom} onChange={e=>{setHistoryFrom(e.target.value);setHistoryPage(0);}}/></label><label>To<input style={{width:"100%",minWidth:0}} type="date" value={historyTo} onChange={e=>{setHistoryTo(e.target.value);setHistoryPage(0);}}/></label></div>
         <div style={styles.logToolbar}>
           <div>
