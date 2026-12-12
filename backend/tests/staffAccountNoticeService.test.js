@@ -1,7 +1,7 @@
 "use strict";
 const test=require("node:test");
 const assert=require("node:assert/strict");
-const {noticeText,profileEvent,notifyStaffAccount}=require("../services/staffAccountNoticeService");
+const {noticeText,profileEvent,notifyStaffAccount,notifyRoleChange}=require("../services/staffAccountNoticeService");
 const baseline={id:12,role:"staff",phone:"0241234567",is_active:1,branches:[{id:2},{id:1}]};
 function fixture({ok=true,enabled=true,provider="arkesel"}={}){
  const messages=[];
@@ -53,3 +53,6 @@ test("notice uses valid stored phone fallback and the acting store",async()=>{
  await notifyStaffAccount({userId:12,event:"current_status",branchId:5},a.deps);
  assert.equal(a.messages[0].phone,"+233241234567");assert.equal(a.messages[0].branchId,5);
 });
+
+test("role change notifies target and acting administrator separately",async()=>{const calls=[];const deps={notify:async m=>{calls.push(m);return {status:"submitted"};},db:{query:async()=>[[{id:9,phone:"0241234567"},{id:1,phone:"0201234567"}]]}};const r=await notifyRoleChange({targetId:9,actorId:1,branchId:1,previousRole:"staff",targetRole:"manager"},deps);assert.equal(r.actor.status,"submitted");assert.deepEqual(calls.map(c=>[c.userId,c.event]),[[9,"role_changed"],[1,"role_change_confirmed"]]);assert.match(noticeText(calls[1].event,calls[1].details),/staff account #9 from Staff to Manager/);});
+test("same registered number receives only one role notice",async()=>{let n=0;const r=await notifyRoleChange({targetId:9,actorId:1,branchId:1,previousRole:"staff",targetRole:"manager"},{notify:async()=>{n++;return {status:"submitted"};},db:{query:async()=>[[{id:9,phone:"0241234567"},{id:1,phone:"0241234567"}]]}});assert.equal(n,1);assert.equal(r.actor.status,"same_phone");});

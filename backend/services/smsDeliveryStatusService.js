@@ -571,12 +571,12 @@ function startSmsDeliveryStatusSync({
     if(!Number.isSafeInteger(id)||id<1||!Number.isSafeInteger(userId)||userId<1)return;
     try{
       const db=database||getDefaultDatabase();
-      const [rows]=await db.execute("SELECT sl.id,sl.status,sl.provider,sl.provider_message_id,sl.recipient_phone,u.login_phone_normalized,u.phone FROM sms_log sl JOIN users u ON u.id=? WHERE sl.id=? AND sl.source_reference LIKE 'staff-account-%' LIMIT 1",[userId,id]);
+      const [rows]=await db.execute("SELECT sl.id,sl.status,sl.provider,sl.provider_message_id,sl.recipient_phone,u.login_phone_normalized,u.phone,a.username actor_username,a.phone actor_phone,a.login_phone_normalized actor_login_phone,u.username target_username FROM sms_log sl JOIN users u ON u.id=? LEFT JOIN users a ON a.id=sl.sent_by WHERE sl.id=? AND sl.source_reference LIKE 'staff-account-%' LIMIT 1",[userId,id]);
       const row=rows[0];
       if(!row){logger.info("SMS diagnostic "+JSON.stringify({log_id:id,found:false}));return;}
       const normalize=require("./smsService").normalizeGhanaPhone;
       const destination=normalize(row.recipient_phone);
-      const evidence={log_id:id,stored_status:row.status,provider:row.provider,has_reference:Boolean(row.provider_message_id),matches_registered_phone:Boolean(destination&&destination===(normalize(row.login_phone_normalized)||normalize(row.phone)))};
+      const evidence={log_id:id,stored_status:row.status,provider:row.provider,has_reference:Boolean(row.provider_message_id),matches_registered_phone:Boolean(destination&&destination===(normalize(row.login_phone_normalized)||normalize(row.phone))),expected_account_is_actor:String(row.actor_username||"").toLowerCase()===String(process.env.SMS_DIAGNOSTIC_USERNAME||"").toLowerCase(),expected_account_is_target:String(row.target_username||"").toLowerCase()===String(process.env.SMS_DIAGNOSTIC_USERNAME||"").toLowerCase(),expected_phone_is_destination:Boolean(destination&&destination===normalize(process.env.SMS_DIAGNOSTIC_PHONE)),actor_phone_matches_expected:Boolean(normalize(process.env.SMS_DIAGNOSTIC_PHONE)&&normalize(process.env.SMS_DIAGNOSTIC_PHONE)===(normalize(row.actor_login_phone)||normalize(row.actor_phone)))};
       if(String(row.provider||"").toLowerCase()==="arkesel"&&row.provider_message_id){
         const reports=await fetchArkeselMessageReports({messageIds:[row.provider_message_id],config:getSmsDeliverySyncConfig(),fetchImpl});
         const report=interpretArkeselReport(row.provider_message_id,reports.data?.[row.provider_message_id]);

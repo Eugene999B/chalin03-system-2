@@ -653,7 +653,7 @@ export default function UsersSettingsPage() {
         return updated;
       });
       await loadUsers();
-      setMessage((result.data?.message || "Role updated. The user must sign in again.")+staffSmsFeedback(result.data));
+      setMessage((result.data?.message || "Role updated. The user must sign in again.")+" Staff notice:"+staffSmsFeedback(result.data)+(result.data?.actor_sms_status? " Your confirmation:"+(["same_phone","same_account"].includes(result.data.actor_sms_status)?" Same recipient; no duplicate SMS.":staffSmsFeedback({account_sms_status:result.data.actor_sms_status})): ""));
     } catch (err) {
       setError(err.response?.data?.message || "Role update failed. Refresh the account to confirm its role.");
     } finally {

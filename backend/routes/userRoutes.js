@@ -1,4 +1,4 @@
-const {notifyStaffAccount,profileEvent}=require("../services/staffAccountNoticeService");
+const {notifyStaffAccount,profileEvent,notifyRoleChange}=require("../services/staffAccountNoticeService");
 const express = require("express");
 const bcrypt = require("bcryptjs");
 const crypto=require("node:crypto");
@@ -1038,9 +1038,10 @@ router.patch("/:id/role", requireAuth, requireRole("admin"), async (req, res) =>
       console.error("Role updated; session cleanup warning:", cleanupError);
     }
     const updatedUser = await getUserById(targetUserId);
-    const notice=await notifyStaffAccount({userId:targetUserId,event:"role_changed",actorId:req.user.id,branchId:getBranchId(req),details:{previousRole}});
+    const notices=await notifyRoleChange({targetId:targetUserId,actorId:req.user.id,branchId:getBranchId(req),previousRole,targetRole:newRole});
     return res.json({
-      account_sms_status:notice.status,
+      account_sms_status:notices.target.status,
+      actor_sms_status:notices.actor.status,
       status: "success",
       changed: true,
       message: `Role changed from ${previousRole} to ${newRole}. The user must sign in again.`,

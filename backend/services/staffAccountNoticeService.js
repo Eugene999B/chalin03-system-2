@@ -11,6 +11,7 @@ function noticeText(event,details={}){
  current_status:"Your current CHALIN03 staff role is "+role+". Sign in to review your assigned access.",
  created:"Your staff account has been created. Assigned role: "+role+". Contact your administrator for secure setup.",
  enrolled:"Your Authenticator setup is complete. Your account is ready. Assigned role: "+role+". Keep your recovery codes private.",
+ role_change_confirmed:"You changed staff account #"+Number(details.targetId)+" from "+roleName(details.previousRole)+" to "+roleName(details.targetRole)+". The role update was saved.",
  role_changed:"Your staff role changed from "+roleName(details.previousRole)+" to "+role+". Sign in again to review your access.",
  activated:"Your staff account was activated. Assigned role: "+role+". Complete any required security setup before use.",
  disabled:"Your staff account was disabled. Contact your administrator if this was unexpected.",
@@ -71,4 +72,17 @@ async function notifyStaffAccount({userId,event,actorId=null,branchId=null,detai
  return finish(status,{submitted:["submitted","delivered"].includes(status)?1:0,log_id:value?.log_id||null});
  }catch(e){console.warn("Staff account SMS unavailable:",JSON.stringify({user_id:Number(userId),event,error:e.code||e.name}));return {status:"failed"};}
 }
-module.exports={noticeText,profileEvent,notifyStaffAccount};
+async function notifyRoleChange({targetId,actorId,branchId,previousRole,targetRole,previousPhone=null,phoneChanged=false},deps={}){
+ const sendNotice=deps.notify||notifyStaffAccount,db=deps.db||pool;
+ const target=await sendNotice({userId:targetId,event:"role_changed",actorId,branchId,previousPhone,details:{previousRole,phoneChanged}},deps);
+ if(Number(targetId)===Number(actorId))return {target,actor:{status:"same_account"}};
+ try{
+ const [rows]=await db.query("SELECT id,login_phone_normalized,phone FROM users WHERE id IN (?,?)",[targetId,actorId]);
+ const phone=id=>{const u=rows.find(x=>Number(x.id)===Number(id));return normalizeGhanaPhone(u?.login_phone_normalized)||normalizeGhanaPhone(u?.phone);};
+ const a=phone(actorId),t=phoneChanged?normalizeGhanaPhone(previousPhone):phone(targetId);
+ if(a&&t&&a===t)return {target,actor:{status:"same_phone"}};
+ const actor=await sendNotice({userId:actorId,event:"role_change_confirmed",actorId,branchId,details:{targetId,previousRole,targetRole}},deps);
+ return {target,actor};
+ }catch(e){console.warn("Role change confirmation unavailable",e.code||e.name);return {target,actor:{status:"failed"}};}
+}
+module.exports={noticeText,profileEvent,notifyStaffAccount,notifyRoleChange};
