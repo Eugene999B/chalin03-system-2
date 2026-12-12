@@ -1,13 +1,14 @@
 name: Report and Debt History MySQL Integration
 on:
   push:
-    branches: ['agent/dec12-report-debt-history', 'agent/dec12-scoped-financial-analysis']
+    branches: ['agent/dec12-report-debt-history', 'agent/dec12-scoped-financial-analysis', 'agent/dec12-scoped-cash-reconciliation']
   pull_request:
     branches: [main, production]
     paths:
       - 'backend/services/debtHistoryService.js'
       - 'backend/services/productScopeReportService.js'
       - 'backend/services/productScopeFinanceMath.js'
+      - 'backend/services/productScopeOutflowMath.js'
       - 'backend/routes/productScopeReportRoutes.js'
       - 'backend/tests/*HistoryMysql.test.js'
       - 'backend/tests/productScopeReportMysql.test.js'

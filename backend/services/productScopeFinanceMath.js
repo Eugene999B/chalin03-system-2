@@ -32,7 +32,7 @@ function buildScopedFinance({receipts,allLines,eligibleLines,allocations,payment
    if(!period(r.date))continue;
    const a=allocationMap.get(r.sale_id)||[],recorded=a.reduce((s,x)=>s+cents(x.amount),0),initial=cents(r.initial_paid_reconstructed);
    // Preserved tender is primary; do not invent a missing channel or count lifetime paid again.
-   if(recorded>cents(r.total)||recorded>cents(r.paid_lifetime)||a.some(x=>cents(x.amount)<0)){
+   if(recorded>cents(r.total)||recorded>cents(r.paid_lifetime)||recorded+cents(r.debt_payments_lifetime)>cents(r.paid_lifetime)||a.some(x=>cents(x.amount)<0)){
      result.initial_evidence_exceptions++;result.unclassified_initial+=recorded;
    }else{
      for(const x of a)record("initial",r.date,x.payment,portion(r.sale_id,x.amount),"recorded",r.receipt);

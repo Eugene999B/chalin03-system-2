@@ -30,9 +30,13 @@ async function loadProductScope({database,branchId,query={}}){
  const pa=[branch];
  const [payments]=await connection.query("SELECT dp.id,dp.paid_at,dp.amount,dp.payment_method,d.sale_id,s.receipt_number FROM debt_payments dp JOIN debts d ON d.id=dp.debt_id AND d.branch_id=dp.branch_id LEFT JOIN sales s ON s.id=d.sale_id AND s.branch_id=d.branch_id WHERE dp.branch_id=? AND (s.id IS NULL OR (s.sale_status='completed' AND COALESCE(s.is_voided,0)=0))"+dates("dp.paid_at",from,to,pa)+" ORDER BY dp.id LIMIT 20001",pa);
  const ea=[branch];
- const [expenses]=await connection.query("SELECT COALESCE(SUM(e.amount),0) amount FROM expenses e WHERE e.branch_id=? AND COALESCE(e.is_voided,0)=0 AND COALESCE(e.is_reversal,0)=0"+dates("e.expense_date",from,to,ea),ea);
+ const [expenses]=await connection.query("SELECT e.id,e.category,e.amount,e.funding_source,e.affects_daily_closing,e.payment_method,e.expense_date FROM expenses e WHERE e.branch_id=? AND COALESCE(e.is_voided,0)=0 AND COALESCE(e.is_reversal,0)=0"+dates("e.expense_date",from,to,ea)+" ORDER BY e.id LIMIT 20001",ea);
+ const ia=[branch],invoiceDates=dates("pu.purchase_date",from,to,ia),ppa=[],supplierDates=dates("pp.paid_at",from,to,ppa);
+ const [purchaseRows]=await connection.query("SELECT pu.id purchase_id,pu.purchase_date,pu.total_amount,pu.balance,pi.id item_id,pi.line_total,pi.product_name,p.name current_name,p.category FROM purchases pu LEFT JOIN purchase_items pi ON pi.purchase_id=pu.id LEFT JOIN products p ON p.id=pi.product_id AND p.branch_id=pu.branch_id WHERE pu.branch_id=? AND ((1=1"+invoiceDates+") OR EXISTS(SELECT 1 FROM purchase_payments pp WHERE pp.purchase_id=pu.id AND pp.branch_id=pu.branch_id"+supplierDates+")) ORDER BY pu.id,pi.id LIMIT 20001",[...ia,...ppa]);
+ const ppArgs=[branch];
+ const [supplierPayments]=await connection.query("SELECT pp.id,pp.purchase_id,pp.amount,pp.paid_at,pp.payment_method,pu.invoice_number FROM purchase_payments pp LEFT JOIN purchases pu ON pu.id=pp.purchase_id AND pu.branch_id=pp.branch_id WHERE pp.branch_id=?"+dates("pp.paid_at",from,to,ppArgs)+" ORDER BY pp.id LIMIT 20001",ppArgs);
  await connection.commit();
- if([raw,returns,stock,allocations,payments].some(r=>r.length>20000))throw Object.assign(Error("Choose a smaller date range; maximum 20,000 source rows."),{statusCode:422});
+ if([raw,returns,stock,allocations,payments,expenses,purchaseRows,supplierPayments].some(r=>r.length>20000))throw Object.assign(Error("Choose a smaller date range; maximum 20,000 source rows."),{statusCode:422});
  // Allocate receipt-wide discount and tax BEFORE applying any product filter.
  const evidence=new Map(raw.map(r=>[Number(r.source_line),r]));
  const re=new Map(returns.map(r=>[Number(r.return_id),r]));
@@ -48,8 +52,11 @@ async function loadProductScope({database,branchId,query={}}){
  const refunds=returned.filter(r=>r.return_type==="Financial refund"&&r.refund_amount>0);
  const missingCostLines=lines.filter(r=>{const e=evidence.get(r.source_line);return e?.cost_price_at_sale==null||Number(e.cost_price_at_sale)<=0;}).length;
  const totals={missing_cost_lines:missingCostLines,gross:sum(lines,"gross"),discount:sum(lines,"discount"),margin_rate:sum(lines,"net")>0?money(100*sum(lines,"profit")/sum(lines,"net")):0,receipts:new Set(lines.map(r=>r.sale_id)).size,quantity:sum(lines,"qty"),pretax:sum(lines,"net"),tax:sum(lines,"tax"),invoice:sum(lines,"receipt_amount"),historical_cost:sum(lines,"cost"),margin_before_returns:sum(lines,"profit"),refunds:sum(refunds,"refund_amount"),recovered_cost:sum(refunds,"recovered_stock_cost_estimate"),indicative_margin_after_refunds:money(sum(lines,"profit")-sum(refunds,"refund_amount")+sum(refunds,"recovered_stock_cost_estimate")),low_stock_count:lowStock.length,omitted_sale_lines:periodAllLines.length-lines.length,omitted_returns:allReturns.length-returned.length,source_exceptions:source.exceptions.length};
- const finance=require("./productScopeFinanceMath").buildScopedFinance({receipts:source.receipts,allLines,eligibleLines,allocations,payments,from,to,expenses:expenses[0]?.amount,margin:totals.indicative_margin_after_refunds,refunds:totals.refunds});
- Object.assign(totals,finance.totals);
+ const finance=require("./productScopeFinanceMath").buildScopedFinance({receipts:source.receipts,allLines,eligibleLines,allocations,payments,from,to,expenses:sum(expenses,'amount'),margin:totals.indicative_margin_after_refunds,refunds:totals.refunds});
+ const outflows=require("./productScopeOutflowMath").buildScopedOutflows({purchaseRows,payments:supplierPayments,expenses,includeProduct:r=>!excluded||matches({...r,name:r.current_name}),from,to,expenseShareRate:finance.totals.expense_share_rate,collections:finance.totals.total_collections,refunds:totals.refunds});
+ Object.assign(totals,finance.totals,outflows.totals);
+ if(missingCostLines>0){totals.estimated_net_profit=null;totals.profit_incomplete=true;}
+ finance.purchase_evidence=outflows.purchaseEvidence;finance.expense_evidence=outflows.expenseEvidence;
  return {branch,from,to,excluded,totals,finance,products:groupRows(lines,"item",["net","cost","profit"]),daily:groupRows(lines,"date",["net","cost","profit"]).sort((a,b)=>b.name.localeCompare(a.name)),return_summary:groupRows(returned,"item",["refund_amount","recovered_stock_cost_estimate"]),lines,returns:returned,low_stock:lowStock};
  }catch(e){await connection.rollback().catch(()=>{});throw e;}finally{connection.release();}
 }

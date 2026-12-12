@@ -22,6 +22,8 @@ export default function ProductScopeReport({branchKey,from="",to="",enabled,refr
  ["Gross profit after refunds",money(data.totals.indicative_margin_after_refunds),"Indicative, using historical item costs"],
  ["Estimated net profit",money(data.totals.estimated_net_profit),"After allocated store expenses"],
  ["Money received less refunds",money(data.totals.collections_less_refunds),"Not a cash balance"],
+ ["Money after business-funded expenses",money(data.totals.net_collections_after_system_expenses),"Estimated scoped cash movement"],
+ ["After supplier payments (scenario)",money(data.totals.net_after_recorded_supplier_payments),"Assumes all scoped supplier payments use business funds"],
  ["Current outstanding debt",money(data.totals.current_outstanding),"On receipts created in selected period"]]} />
  <Metrics title="Collections and debt" items={[
  ["Collected at sale",money(data.totals.initial_collections)],
@@ -44,12 +46,29 @@ export default function ProductScopeReport({branchKey,from="",to="",enabled,refr
  ["Total active store expenses",money(data.totals.store_expenses),"Whole store; not only spare parts"],
  ["Allocated expense estimate",money(data.totals.estimated_expenses)],
  ["Expense allocation share",data.totals.expense_share_rate==null?"Not available":data.totals.expense_share_rate+"%","Share of pretax sales"]]} />
+ <Metrics title="Purchases and business money" items={[
+ ["New stock purchases",money(data.totals.purchase_value),"Invoice dates; not an extra profit deduction"],
+ ["Supplier payments in period",money(data.totals.purchase_paid),"Actual paid dates, including older invoices"],
+ ["Supplier payments: included-only",money(data.totals.purchase_paid_exact)],
+ ["Supplier payments: mixed estimate",money(data.totals.purchase_paid_mixed)],
+ ["Supplier balance on period purchases",money(data.totals.purchase_current_payable)],
+ ["Unclassified supplier payments",money(data.totals.purchase_unclassified_paid)],
+ ["Unclassified purchase value",money(data.totals.purchase_unclassified_value)],
+ ["Unclassified supplier balance",money(data.totals.purchase_unclassified_payable)],
+ ["Business-funded expenses (whole store)",money(data.totals.expense_system)],
+ ["Today's receipts used (whole store)",money(data.totals.expense_today_receipts)],
+ ["Owner-funded expenses (whole store)",money(data.totals.expense_external)],
+ ["Unpaid expenses (whole store)",money(data.totals.expense_unpaid)],
+ ["Unknown expense funding",money(data.totals.expense_unknown)],
+ ["Estimated scoped business-funded expenses",money(data.totals.estimated_system_expenses)],
+ ["Supplier payments without funding evidence",money(data.totals.purchase_funding_unknown)]]}/>
+ <p>Stock purchases affect inventory, not profit until sold. Supplier payments have no recorded funding source; the after-purchase money figure is a scenario, not a verified cash balance. Expenses funded by the owner or still unpaid reduce profit, but not recorded business funds.</p>
  <Metrics title="Sales and inventory" items={[
  ["Receipts containing included items",data.totals.receipts],["Units sold",data.totals.quantity],
  ["Sales before discounts",money(data.totals.gross)],["Discounts",money(data.totals.discount)],
  ["Allocated tax",money(data.totals.tax)],["Invoice sales including tax",money(data.totals.invoice)],
  ["Current low stock",data.totals.low_stock_count],["Excluded sale lines",data.totals.omitted_sale_lines]]}/>
- {data.totals.missing_cost_lines>0&&<p role="alert">Historical cost missing or zero on {data.totals.missing_cost_lines} included line(s). Profit may be overstated.</p>}
+ {data.totals.missing_cost_lines>0&&<p role="alert">Historical cost missing or zero on {data.totals.missing_cost_lines} included line(s). Gross profit is incomplete; estimated net profit is withheld until cost evidence is reconciled.</p>}
  <details className="ps-detail"><summary>Calculation basis and data quality</summary><p>Receipts containing only included products use the recorded payment amount. Mixed receipts use the included share of invoice value; this is an estimate, not evidence of product-specific payments. Legacy initial tender can be reconstructed from lifetime paid less recorded debt repayments and is reported separately. General store expenses are allocated by the included share of pretax sales; no estimate is shown if the store has no positive sales. Refund-adjusted profit is indicative because refunded tax and recovered costs may require reconciliation.</p><p>{data.totals.initial_evidence_exceptions} initial-payment evidence exceptions; {data.totals.source_exceptions} source reconciliation exceptions; {data.totals.omitted_returns} excluded returns.</p></details>
  <FinanceTable title="Collections by payment method" rows={data.finance?.channels||[]} field="method"/>
  <FinanceTable title="Daily collections and debt payments" rows={data.finance?.daily_collections||[]} field="date"/>
