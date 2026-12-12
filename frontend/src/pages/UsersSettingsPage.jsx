@@ -576,8 +576,9 @@ export default function UsersSettingsPage() {
   function staffSmsFeedback(data) {
     const status=data?.account_sms_status ?? data?.invitation_status;
     if (["submitted","accepted","pending","sent","queued","delivered","delivery_unknown"].includes(status)) return status==="delivered"?" SMS delivery confirmed.":status==="delivery_unknown"?" SMS delivery could not be confirmed. Check the SMS Centre.":" SMS submitted; check the SMS Centre for delivery.";
-    if(status==="no_registered_phone") return " No registered phone is available for the notice.";
-    if(["failed","partial","sms_unavailable","not_enabled"].includes(status)) return " SMS notice was not confirmed. Check the SMS Centre.";
+    if(status==="no_registered_phone") return " No valid registered phone is available for the notice. Correct the number in User Settings."
+    if(status==="sms_unavailable")return " Live SMS is unavailable; account change saved. Check SMS Centre.";
+    if(["failed","partial","not_enabled"].includes(status)) return " SMS notice was not sent or confirmed. Check the SMS Centre."
     return "";
   }
 
