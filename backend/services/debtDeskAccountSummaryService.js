@@ -3,8 +3,8 @@ const roundMoney=x=>Number(Number(x||0).toFixed(2));
 async function loadDebtDeskAccounts(database,branchId, { includePaid = false } = {}) {
   const [linked] = await database.query(
     `SELECT
-       CONCAT('customer-', COALESCE(s.customer_id, d.customer_id)) AS customer_key,
-       COALESCE(s.customer_id, d.customer_id) AS customer_id,
+       CONCAT('customer-', MAX(COALESCE(s.customer_id, d.customer_id))) AS customer_key,
+       MAX(COALESCE(s.customer_id, d.customer_id)) AS customer_id,
        COALESCE(
          MAX(NULLIF(c.name, '')),
          MAX(NULLIF(d.customer_name, '')),
