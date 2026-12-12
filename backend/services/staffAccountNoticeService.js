@@ -51,7 +51,7 @@ async function notifyStaffAccount({userId,event,actorId=null,branchId=null,detai
  const recipients=[];
  // A changed number has not yet been proven by its new holder. Send the
  // security warning to the previous registered number only, without names.
- if(old&&old!==phone){recipients.push([old,noticeText("phone_changed")]);}
+ if(details.phoneChanged||old&&old!==phone){if(old)recipients.push([old,noticeText("phone_changed")]);}
  else if(phone)recipients.push([phone,message]);
  if(!recipients.length)return {status:"no_registered_phone"};
  const ref=reference||"staff-account-"+event+"-"+crypto.randomUUID();
