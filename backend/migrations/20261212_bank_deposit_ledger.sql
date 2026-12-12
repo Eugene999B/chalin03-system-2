@@ -1,4 +1,5 @@
--- Additive only. Apply after verified backup and restore rehearsal.
+-- ADDITIVE MIGRATION ONLY.
+-- BACKUP REQUIRED: Fresh verified SQL and signed full-system backups; separate verified restore rehearsal before applying.
 CREATE TABLE IF NOT EXISTS bank_deposits (
  id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
  branch_id INT NOT NULL,
