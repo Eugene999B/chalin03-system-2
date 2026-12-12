@@ -17,7 +17,7 @@ function noticeText(event,details={}){
  disabled:"Your staff account was disabled.",
  offboarded:"Your staff access was revoked.",
  profile_changed:"Your account details or store access changed. Review your account.",
- phone_changed:"Your registered staff phone number was changed.",
+ phone_changed:"Your registered phone number was changed.",
  permissions_changed:"Your system permissions changed. Sign in to review access.",
  delegation_granted:"Your delegated administrator authority was granted or updated.",
  delegation_revoked:"Your delegated administrator authority was revoked.",
