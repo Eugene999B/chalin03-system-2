@@ -575,6 +575,13 @@ export default function UsersSettingsPage() {
 
   function staffSmsFeedback(data) {
     const status=data?.account_sms_status ?? data?.invitation_status;
+    const guide=data?.invitation_guide_status;
+    const accepted=["submitted","accepted","pending","sent","queued","delivered"];
+    if(guide && guide!=="not_sent" && (accepted.includes(status)||status==="delivery_unknown")){
+      if(!accepted.includes(guide)&&guide!=="delivery_unknown")return " Activation link submitted, but setup instructions SMS failed. Check SMS Centre.";
+      if(status==="delivery_unknown"||guide==="delivery_unknown")return " Activation link and instructions SMS attempted; delivery not confirmed. Check SMS Centre.";
+      return " Activation link and setup instructions SMS submitted. Check SMS Centre for delivery.";
+    }
     if (["submitted","accepted","pending","sent","queued","delivered","delivery_unknown"].includes(status)) return status==="delivered"?" SMS delivery confirmed.":status==="delivery_unknown"?" SMS delivery could not be confirmed. Check the SMS Centre.":" SMS submitted; check the SMS Centre for delivery.";
     if(status==="no_registered_phone") return " No valid registered phone is available for the notice. Correct the number in User Settings."
     if(status==="sms_unavailable")return " Live SMS is unavailable; account change saved. Check SMS Centre.";
