@@ -15,6 +15,8 @@ test("recording roles cannot read statements or analysis",async()=>{
 });
 test("direction is derived server-side, input is validated and fee is not double-counted",()=>{
  const m=s.validateMovement("momo",{...base,direction:"out"});assert.equal(m.direction,"in");assert.equal(m.reference_key,"tx-001");
+ assert.throws(()=>s.validateMovement("momo",{...base,levy:"1.20"}),/E-Levy is not supported/);
+ assert.equal(s.validateMovement("momo",{...base,levy:"0"}).charges,"1.25");
  for(const p of [{amount:"0"},{amount:"-3"},{amount:"0.001"},{transaction_date:"2026-02-30"},{transaction_date:"2099-01-01"},{transaction_time:"25:00"},{transaction_type:"withdrawal"},{transaction_type:"fee",charges:"2"}])assert.throws(()=>s.validateMovement("momo",{...base,...p}));
  assert.equal(s.validateMovement("bank",{...base,transaction_type:"withdrawal"}).direction,"out");
  assert.equal(s.validateAccount("bank",{provider:"Test Bank",account_name:"Company",account_last4:"0012",opening_date:"2026-08-01",opening_balance:"-1.25",opening_reference:"Original statement"}).opening_balance,"-1.25");
