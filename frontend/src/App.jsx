@@ -304,7 +304,8 @@ export default function App() {
               element={rolePage([...businessWorkRoles, "staff"], <DebtsPage />)}
             />
 
-            <Route path="bank-deposits" element={rolePage(["admin","manager"], <BankDepositsPage />)} />
+            <Route path="bank-deposits" element={rolePage([...businessWorkRoles,"staff"], <BankDepositsPage kind="bank" />)} />
+            <Route path="momo-accounts" element={rolePage([...businessWorkRoles,"staff"], <BankDepositsPage kind="momo" />)} />
             <Route path="debts/owner" element={rolePage(adminOnlyRoles, <OwnerDebtPage />)} />
             <Route path="change-password" element={safe(<ChangePasswordPage />)} />
             <Route path="help" element={safe(<HelpPage />)} />
