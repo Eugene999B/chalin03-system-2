@@ -170,7 +170,8 @@ const SPARE_PARTS_PAGES = Object.freeze([
     "gate": null,
     "permission": "page.spare_parts.expenses.view"
   },
-  {"id":"bank_deposits","label":"Bank Deposits","path":"/bank-deposits","group":"Finance and audit","roles":["admin","manager"],"gate":null,"permission":"page.spare_parts.bank_deposits.view"},
+  {"id":"bank_deposits","label":"Bank Accounts","path":"/bank-deposits","group":"Money registers","roles":["admin","manager","auditor","staff","cashier"],"gate":null,"permission":"page.spare_parts.bank_deposits.view"},
+  {"id":"momo_accounts","label":"MoMo Accounts","path":"/momo-accounts","group":"Money registers","roles":["admin","manager","auditor","staff","cashier"],"gate":null,"permission":"page.spare_parts.momo_accounts.view"},
   {
     "id": "daily_closing",
     "label": "Daily Closing",
