@@ -28,7 +28,8 @@ const {
 
 const router = express.Router();
 const privilegedInvite=require("../services/privilegedStaffInvitationService");
-router.post("/:id/setup-invitation",requireAuth,requireRole("admin"),async(req,res)=>{try{const id=Number(req.params.id);if(!Number.isSafeInteger(id)||id<1)return res.status(400).json({message:"Invalid account."});const result=await privilegedInvite.invite(req,id);return res.json({status:"success",invitation_status:result.status,message:result.accepted?"Setup link submitted. Account is usable only after verification.":"SMS not accepted. Resend after the cooldown."});}catch(e){console.warn("Privileged invitation",e.code||e.name);return res.status(e.statusCode||500).json({message:e.statusCode?e.message:"Could not issue setup invitation."});}});
+const {sendSetupInvitation,invitationFeedback}=require("../services/staffInvitationSmsService");
+router.post("/:id/setup-invitation",requireAuth,requireRole("admin"),async(req,res)=>{try{const id=Number(req.params.id);if(!Number.isSafeInteger(id)||id<1)return res.status(400).json({message:"Invalid account."});const result=await privilegedInvite.invite(req,id);return res.json({status:"success",invitation_status:result.status,guide_status:result.guide_status,message:invitationFeedback(result)});}catch(e){console.warn("Privileged invitation",e.code||e.name);return res.status(e.statusCode||500).json({message:e.statusCode?e.message:"Could not issue setup invitation."});}});
 
 // Explicit recovery for missed account notices; never replay old credentials or role transitions.
 router.post("/:id/send-account-status",requireAuth,requireRole("admin"),async(req,res)=>{
@@ -839,7 +840,7 @@ router.post("/", requireAuth, requireRole("admin"), async (req, res) => {
       accessAllBranches,
     });
 
-    let invitationState="not_enabled";
+    let invitationState="not_enabled",invitationGuideState="not_sent";
     if(passwordlessPilotEnabled()&&normalizedLoginPhone){
       try {
         const config=getSmsConfig();
@@ -850,11 +851,8 @@ router.post("/", requireAuth, requireRole("admin"), async (req, res) => {
           if(!identity||identity.login_phone_normalized!==normalizedLoginPhone)throw Error("Invitation phone unavailable");
           const token=issueStaffInvitation({id:identity.id,phone:normalizedLoginPhone,version:identity.token_version});
           const link=invitationUrl(token,selectedBranchIds[0]);
-          const sent=await sendSmsAlertToPhone({branchId,phone:normalizedLoginPhone,
-            message:"CHALIN03: Your staff account was created. Role: "+cleanRole+". Set up within 24 hours: "+link+" . Verify your phone, activate Authenticator and save your recovery codes. Never share this link or codes.",
-            logMessage:"CHALIN03 account setup invitation [LINK REDACTED]",
-            smsType:"security_alert",sentBy:req.user.id,sourceReference:"staff-passwordless-new-account-invite"});
-          invitationState=sent.ok?sent.status:"failed";
+          const sent=await sendSetupInvitation({branchId,phone:normalizedLoginPhone,link,sentBy:req.user.id,sourceReference:"staff-passwordless-new-account-invite-"+identity.id});
+          invitationState=sent.accepted?sent.status:"failed";invitationGuideState=sent.guide_status;
         }else invitationState="sms_unavailable";
       }catch(error){
         invitationState="failed";
@@ -867,6 +865,7 @@ router.post("/", requireAuth, requireRole("admin"), async (req, res) => {
       status: "success",
       message: "User created successfully.",
       invitation_status: invitationState,
+      invitation_guide_status: invitationGuideState,
       account_sms_status:notice?.status||invitationState,
       user: normalizeUserRow(createdUser),
     });

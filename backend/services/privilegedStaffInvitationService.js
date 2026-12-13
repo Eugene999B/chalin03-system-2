@@ -3,7 +3,7 @@ const crypto=require("node:crypto"),bcrypt=require("bcryptjs");
 const {pool}=require("../config/db");
 const {SYSTEM_ADMIN_ID,isOriginalSystemAdministrator}=require("../security/systemAdminIdentity");
 const {normalizeGhanaPhone,getSmsConfig}=require("./smsService");
-const {sendSmsAlertToPhone}=require("./smsAlertService");
+const {sendSetupInvitation}=require("./staffInvitationSmsService");
 const {issueStaffInvitation,invitationUrl}=require("./staffAccountInvitation");
 const {DELEGATED_CAPABILITIES,grantDelegatedAuthority}=require("./delegatedAdministrationService");
 const {writeAuditEvent}=require("./auditTrailService");
@@ -61,8 +61,7 @@ async function invite(req,id){
  await conn.commit();
  const token=issueStaffInvitation({id,phone,version:user.token_version});
  const link=invitationUrl(token,user.default_branch_id);
- const sent=await sendSmsAlertToPhone({branchId:user.default_branch_id,phone,message:"CHALIN03: Your Administrator account is ready for setup. Complete setup within 24 hours: "+link+" . Verify your phone and Authenticator. Never share codes.",logMessage:"Privileged account setup invitation [LINK REDACTED]",smsType:"security_alert",sentBy:req.user.id,sourceReference:"privileged-invite-"+id+"-"+user.token_version});
- return {status:sent.status,accepted:sent.ok};
+ return await sendSetupInvitation({branchId:user.default_branch_id,phone,link,sentBy:req.user.id,sourceReference:"privileged-invite-"+id+"-"+user.token_version,privileged:true});
  }catch(e){await conn.rollback().catch(()=>{});throw e;}finally{conn.release();}
 }
 async function completeIfPending(db,id){
