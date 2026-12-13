@@ -28,7 +28,6 @@ CREATE TABLE IF NOT EXISTS treasury_movements (
  transaction_type ENUM('deposit','withdrawal','transfer_received','transfer_sent','cash_in','cash_out','fee','payment','debit','debt_repayment','refund_received','refund_sent','nonfinancial') NOT NULL,
  amount DECIMAL(14,2) NOT NULL,
  charges DECIMAL(14,2) NOT NULL DEFAULT 0,
- levy DECIMAL(14,2) NOT NULL DEFAULT 0,
  provider_transaction_id VARCHAR(120) NOT NULL DEFAULT '',
  provider_reference VARCHAR(250) NOT NULL DEFAULT '',
  sender_name VARCHAR(150) NOT NULL DEFAULT '',
@@ -57,7 +56,7 @@ CREATE TABLE IF NOT EXISTS treasury_movements (
  UNIQUE KEY uq_treasury_reference (account_id,reference_key),
  INDEX idx_treasury_period (branch_id,account_id,transaction_date,id),
  CONSTRAINT fk_treasury_movement_account FOREIGN KEY(branch_id,account_id) REFERENCES treasury_accounts(branch_id,id),
- CONSTRAINT chk_treasury_amount CHECK((amount>0 OR (transaction_type='nonfinancial' AND amount=0 AND charges=0 AND levy=0)) AND charges>=0 AND levy>=0)
+ CONSTRAINT chk_treasury_amount CHECK((amount>0 OR (transaction_type='nonfinancial' AND amount=0 AND charges=0)) AND charges>=0)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 CREATE TABLE IF NOT EXISTS treasury_reconciliations (
  id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
