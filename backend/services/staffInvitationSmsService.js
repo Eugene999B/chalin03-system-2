@@ -1,6 +1,6 @@
 "use strict";
 // Separate submissions: the private link stays in the first SMS only.
-const SETUP_GUIDE="CHALIN03 Setup: 1. Install Google Authenticator from Play Store/App Store. 2. Open SMS 1 link. Tap Send verification code, enter SMS code. 3. Copy Manual setup key. Open Authenticator, tap +, Enter a setup key. Name: CHALIN03. Paste key, choose Time based, tap Add. 4. Enter its 6 digits on the website, tap Activate Authenticator, save backup codes. 5. Open dashboard, Add a passkey, verify code, use face, finger or phone PIN. Keep codes private.";
+const SETUP_GUIDE="CHALIN03 (2/2): 1. Install Google Authenticator from Play Store/App Store. 2. Open SMS 1 link. Tap Send verification code, enter SMS code. 3. Copy Manual setup key. Open Authenticator, tap +, Enter a setup key. Name: CHALIN03. Paste key, choose Time based, tap Add. 4. Enter its 6 digits on the website, tap Activate Authenticator, save backup codes. 5. Open dashboard, Add a passkey, verify code, use face, finger or phone PIN. Keep codes private.";
 async function sendSetupInvitation({branchId,phone,link,sentBy,sourceReference,privileged=false},send=require("./smsAlertService").sendSmsAlertToPhone){
  const common={branchId,phone,smsType:"security_alert",sentBy};
  const invitation=await send({...common,message:"CHALIN03 (1/2): Activate your "+(privileged?"Administrator":"staff")+" account within 24 hours: "+link+" . Follow the next SMS. Keep this link private.",logMessage:"CHALIN03 setup invitation [LINK REDACTED]",sourceReference});
