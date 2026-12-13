@@ -15,6 +15,8 @@ test("recording roles cannot read statements or analysis",async()=>{
 });
 test("direction is derived server-side, input is validated and fee is not double-counted",()=>{
  const m=s.validateMovement("momo",{...base,direction:"out"});assert.equal(m.direction,"in");assert.equal(m.reference_key,"tx-001");
+ const minimal=s.validateMovement("momo",{account_id:1,transaction_date:"2026-08-05",transaction_type:"transfer_received",amount:"10.00"});
+ assert.match(minimal.reference,/^CH03-/);assert.equal(minimal.counterparty,"Not specified");assert.equal(minimal.narration,"");assert.equal(minimal.charges,"0.00");
  assert.throws(()=>s.validateMovement("momo",{...base,levy:"1.20"}),/E-Levy is not supported/);
  assert.equal(s.validateMovement("momo",{...base,levy:"0"}).charges,"1.25");
  for(const p of [{amount:"0"},{amount:"-3"},{amount:"0.001"},{transaction_date:"2026-02-30"},{transaction_date:"2099-01-01"},{transaction_time:"25:00"},{transaction_type:"withdrawal"},{transaction_type:"fee",charges:"2"}])assert.throws(()=>s.validateMovement("momo",{...base,...p}));

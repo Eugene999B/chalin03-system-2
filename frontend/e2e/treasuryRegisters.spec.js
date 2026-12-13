@@ -26,7 +26,9 @@ test("mobile manager records a bank withdrawal without ever fetching statement d
  await page.getByLabel("Amount (GHS)",{exact:true}).fill("50.00");
  await page.getByLabel("Transaction ID / slip reference").fill("TEST-WITHDRAWAL");
  await page.getByLabel("Sender, recipient or source").fill("Fixture recipient");
- await page.getByLabel("Purpose / narration").fill("Fixture withdrawal");
+ await expect(page.getByLabel("Provider balance before (if shown, GHS)")).toHaveCount(0);
+ await expect(page.getByLabel("Purpose / narration")).toHaveCount(0);
+ await expect(page.getByLabel("Sender name",{exact:true})).toHaveCount(0);
  await page.getByRole("button",{name:"Record transaction",exact:true}).last().click();
  await expect(page.getByText("Transaction #42 saved.",{exact:false})).toBeVisible();
  expect(requests.some(x=>/\/report|\/export|\/legacy-accounts|\/reconciliations/.test(x))).toBe(false);
