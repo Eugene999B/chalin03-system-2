@@ -5,6 +5,7 @@ const {requirePermission}=require("../middleware/permissionMiddleware");
 const {writeAuditEvent}=require("../services/auditTrailService");
 const {sendAuditExport}=require("../services/sparePartsAuditExportService");
 const service=require("../services/treasuryRegisterService");
+const {sendTreasuryStatementPdf}=require("../services/treasuryStatementPdf");
 const {changeStatus}=require("../services/bankDepositService");
 const router=express.Router({mergeParams:true});
 const kind=req=>req.params.kind;
@@ -34,6 +35,7 @@ function exportRows(rows){return rows.map(x=>({date:x.transaction_date,time:x.tr
 router.get("/export",reviewer,handler(async(req,res)=>{
  const format=req.query.format||"pdf",mode=req.query.mode||"statement";if(!["pdf","xlsx","docx"].includes(format)||!["statement","analysis"].includes(mode))return res.status(400).json({message:"Invalid export format or report type."});
  const r=await service.report(pool,branch(req),kind(req),req.user,req.query),a=r.account,isStatement=mode==="statement",display=kind(req)==="bank"?"Bank":"MoMo",title="CHALIN03 "+display+(isStatement?" Statement":" Account Analysis");
+ if(isStatement&&format==="pdf")return sendTreasuryStatementPdf(res,{report:r,kind:kind(req),branch:req.sparePartsBranch.branch_code+" — "+req.sparePartsBranch.name,generatedBy:req.user.full_name||req.user.username});
  const rows=exportRows(r.rows.filter(x=>!isStatement||x.status!=="voided"));
  const columns=[col("date","Date",1.2),col("time","Time"),col("reference","Reference",1.8),col("type","Type",1.3),col("counterparty","Counterparty",1.8),col("narration","Narration",2.4),col("credit","Credit GHS"),col("debit","Debit GHS"),col("charges","Fees GHS"),col("balance","Balance GHS"),col("status","Status")];
  const breakdownCols=[col("label","Group",2),col("count","Transactions"),col("inflow","Received GHS"),col("outflow","Sent GHS"),col("charges","Charges GHS"),col("net","Net GHS")];
