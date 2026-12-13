@@ -5,9 +5,9 @@ const {requireRole}=require("../middleware/roleMiddleware");
 const {requirePermission}=require("../middleware/permissionMiddleware");
 const {writeAuditEvent}=require("../services/auditTrailService");
 const {sendAuditExport}=require("../services/sparePartsAuditExportService");
-const {report,createDeposit,changeStatus}=require("../services/bankDepositService");
+const {report,changeStatus}=require("../services/bankDepositService");
 const router=express.Router();
-router.use(requireRole("admin","manager"),requirePermission("page.spare_parts.bank_deposits.view"));
+router.use(requireRole("admin","auditor"),requirePermission("page.spare_parts.bank_deposits.view"));
 const branch=req=>req.sparePartsBranch.id;
 const audit=req=>async(connection,id,action)=>{
  const result=await writeAuditEvent({connection,req,branchId:branch(req),userId:req.user.id,entityType:"bank_deposit",entityId:String(id),action,details:action+" #"+id,severity:"notice"});
@@ -15,7 +15,7 @@ const audit=req=>async(connection,id,action)=>{
 };
 const handler=fn=>async(req,res)=>{try{res.set("Cache-Control","private,no-store");await fn(req,res);}catch(e){console.warn("Bank deposits",e.code||e.name);if(res.headersSent)return res.end();res.status(e.statusCode||(e.code==="ER_NO_SUCH_TABLE"?503:500)).json({message:e.statusCode?e.message:e.code==="ER_NO_SUCH_TABLE"?"Bank deposit ledger migration is not yet installed.":"Bank deposit request could not be completed."});}};
 router.get("/",handler(async(req,res)=>res.json(await report(pool,branch(req),req.query))));
-router.post("/",handler(async(req,res)=>res.status(201).json(await createDeposit(pool,branch(req),req.user,req.body,audit(req)))));
+router.post("/",(_req,res)=>res.status(410).json({message:"Use the new Bank Accounts transaction form."}));
 router.post("/:id/verify",requireRole("admin"),handler(async(req,res)=>res.json(await changeStatus(pool,branch(req),req.user,req.params.id,"verify",req.body,audit(req)))));
 router.post("/:id/void",requireRole("admin"),handler(async(req,res)=>res.json(await changeStatus(pool,branch(req),req.user,req.params.id,"void",req.body,audit(req)))));
 router.get("/export",handler(async(req,res)=>{
