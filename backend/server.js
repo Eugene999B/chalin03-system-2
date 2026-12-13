@@ -353,6 +353,7 @@ app.use(
   reconcileCreditReturnDebts,
   debtReminderRoutes
 );
+app.use("/api/treasury/:kind", requireAuth, sparePartsBoundary, requireSparePartsBranchContext, require("./routes/treasuryRegisterRoutes"));
 app.use("/api/bank-deposits", requireAuth, sparePartsBoundary, requireSparePartsBranchContext, require("./routes/bankDepositRoutes"));
 app.use("/api/owner-debt", requireAuth, sparePartsBoundary, require("./routes/ownerDebtPortfolioRoutes"));
 app.use("/api/reports/product-scope", requireAuth, sparePartsBoundary, require("./routes/productScopeReportRoutes"));

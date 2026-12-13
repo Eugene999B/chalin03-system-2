@@ -252,6 +252,10 @@ export default function Layout({reportingSections=null,children=null} = {}) {
       ] });
     }
 
+    sections.push({title:"Money Registers",items:[
+      {title:"Bank Accounts",description:"Record bank deposits, withdrawals and transfers",path:"/bank-deposits",icon:"🏦",keywords:"bank deposit withdrawal transfer statement"},
+      {title:"MoMo Accounts",description:"Record mobile money received and sent",path:"/momo-accounts",icon:"📱",keywords:"momo mobile money wallet transfer statement"},
+    ]});
     if (canAudit) {
       const auditItems = [
         {
@@ -343,7 +347,7 @@ export default function Layout({reportingSections=null,children=null} = {}) {
       }
 
       if (canManage) {
-        auditItems.unshift({title:"Bank Deposits",description:"Record bank deposits and review money deposited by date, bank and staff",path:"/bank-deposits",icon:"🏦",keywords:"bank deposits cash transfer money bank slip statement reconciliation"});
+
         auditItems.unshift({
           title: "Employment & HR Documents",
           description: "Prepare new-hire letters before worker registration",

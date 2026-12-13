@@ -9,9 +9,9 @@ const staff={id:999,role:"staff",workspace_code:"spare_parts",workspace_role:"st
 test("Sales Personnel defaults allow normal store work without management privileges",()=>{
  const base=getEffectivePermissions(staff);
  const pages=defaultSparePartsPagePermissions(staff,base);
- for(const id of ["dashboard","products","new_sale","sales_history","debts","online_orders","low_stock","purchases","notifications","help"])assert.ok(pages.includes("page.spare_parts."+id+".view"),id);
+ for(const id of ["dashboard","products","new_sale","sales_history","debts","online_orders","low_stock","purchases","notifications","help","bank_deposits","momo_accounts"])assert.ok(pages.includes("page.spare_parts."+id+".view"),id);
  assert.ok(base.includes("spare_parts.sell"));
- for(const id of ["returns","expenses","bank_deposits","daily_closing","stock_transfers","reports","audit_accounting","users_settings","backup","user_permissions","security_centre","payroll"])assert.ok(!pages.includes("page.spare_parts."+id+".view"),id);
+ for(const id of ["returns","expenses","daily_closing","stock_transfers","reports","audit_accounting","users_settings","backup","user_permissions","security_centre","payroll"])assert.ok(!pages.includes("page.spare_parts."+id+".view"),id);
  for(const grant of ["spare_parts.manage","spare_parts.audit","users.manage","backup.restore","security.admin","notifications.manage"])assert.ok(!base.includes(grant),grant);
 });
 test("Sales Personnel frontend and backend page catalogs stay in sync",()=>{
