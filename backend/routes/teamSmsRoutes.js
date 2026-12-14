@@ -23,7 +23,13 @@ async function audience(scope,req,target){
  if(target==="staff"){
   const where=scope==="spare_parts"?"AND (u.default_branch_id=? OR u.can_access_all_branches=1 OR EXISTS (SELECT 1 FROM user_branch_access a WHERE a.user_id=u.id AND a.branch_id=? AND a.can_access=1))":"";
   const workspace=scope==="spare_parts"?"spare_parts":"equipment_hire";
-  const [staff]=await pool.query("SELECT u.id,u.full_name AS name,u.phone,u.role AS category FROM users u WHERE u.is_active=1 AND u.primary_workspace_code=? AND u.category_assignment_status='assigned' "+where+" ORDER BY u.full_name,u.id LIMIT 1001",[workspace,...(scope==="spare_parts"?[branch(scope,req),branch(scope,req)]:[])]);
+  // Explicit communication-only exception for the verified pending administrator.
+  // No user activation, authentication, permissions or workspace access is modified.
+  // A disabled account with an enrolled/revoked invitation is never eligible here.
+  const pendingLinda=scope==="spare_parts"
+    ?" OR (u.id=17 AND LOWER(TRIM(u.full_name))='madam linda' AND u.role='admin' AND u.is_active=0 AND EXISTS (SELECT 1 FROM group_configuration g WHERE g.setting_key=CONCAT('privileged_staff_invite.',u.id) AND g.value_text='invited'))"
+    :"";
+  const [staff]=await pool.query("SELECT u.id,u.full_name AS name,u.phone,CASE WHEN u.is_active=0 THEN 'Admin - pending activation (SMS only)' ELSE u.role END AS category FROM users u WHERE (u.is_active=1"+pendingLinda+") AND u.primary_workspace_code=? AND u.category_assignment_status='assigned' "+where+" ORDER BY u.full_name,u.id LIMIT 1001",[workspace,...(scope==="spare_parts"?[branch(scope,req),branch(scope,req)]:[])]);
   const [owners]=await pool.query("SELECT id,full_name,role,is_active,phone FROM users WHERE LOWER(TRIM(full_name))=? AND is_active=1 LIMIT 2",[BOSS_NAME]);
   const owner=owners.length===1&&hasVerifiedBossIdentity(owners[0],owners)?owners[0]:null;
   // The verified company owner is a cross-workspace communication recipient, not a change to account access.
