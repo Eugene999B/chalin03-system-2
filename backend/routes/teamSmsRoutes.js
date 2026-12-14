@@ -3,7 +3,6 @@ const express=require("express"),crypto=require("node:crypto");
 const {pool}=require("../config/db");
 const {requireRole}=require("../middleware/roleMiddleware");
 const {requirePermission}=require("../middleware/permissionMiddleware");
-const {buildRateLimiter}=require("../middleware/securityMiddleware");
 const {getSmsConfig,sendSms}=require("../services/smsService");
 const {estimateSmsSegments}=require("../services/smsReliabilityService");
 const {listFinanceCustomers}=require("../services/equipmentFinanceCustomerPortfolioService");
@@ -12,7 +11,6 @@ const {MAX_BATCH,uniqueRecipients,fingerprint,chooseRecipients,messageText,class
 const {BOSS_NAME,hasVerifiedBossIdentity}=require("../services/saleDiscountAuthorizationService");
 const handle=fn=>(req,res,next)=>Promise.resolve(fn(req,res)).catch(next);
 const fail=(res,status,message)=>res.status(status).json({status:"error",message});
-const limiter=buildRateLimiter({windowMinutes:15,max:6,message:"Campaign submission limit reached; review delivery history before sending again."});
 function live(c){return c.enabled&&Boolean(c.senderId)&&((c.provider==="arkesel"&&Boolean(c.arkeselApiKey))||(c.provider==="hubtel"&&Boolean(c.hubtelClientId&&c.hubtelClientSecret)));}
 function branch(scope,req){return scope==="spare_parts"?Number(req.user.branch_id):null;}
 function prefix(scope,req){return "team-sms:"+scope+":"+(branch(scope,req)||"company")+":";}
@@ -79,7 +77,7 @@ function createTeamSmsRouter(scope){
   const [rows]=await pool.query("SELECT id,recipient_phone,message,status,provider_message_id,created_at,status_reason,source_reference FROM sms_log WHERE source_reference LIKE ? AND archived_at IS NULL ORDER BY id DESC LIMIT 150",[prefix(scope,req)+"%"]);
   res.json({status:"success",messages:rows.map(r=>({...r,recipient_phone:maskPhone(r.recipient_phone)}))});
  }));
- router.post("/send",limiter,handle(async(req,res)=>{
+ router.post("/send",handle(async(req,res)=>{
   if(req.body.confirmation!=="SEND MESSAGES"||req.body.contact_eligible!==true)return fail(res,400,"Confirm recipient eligibility and type SEND MESSAGES.");
   const batch=String(req.body.batch_id||"");
   if(!/^[a-f0-9-]{36}$/i.test(batch))return fail(res,400,"Invalid submission identifier.");
