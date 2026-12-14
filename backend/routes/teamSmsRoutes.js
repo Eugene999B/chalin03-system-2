@@ -12,7 +12,8 @@ const {MAX_BATCH,uniqueRecipients,fingerprint,chooseRecipients,messageText,class
 const {BOSS_NAME,hasVerifiedBossIdentity}=require("../services/saleDiscountAuthorizationService");
 const handle=fn=>(req,res,next)=>Promise.resolve(fn(req,res)).catch(next);
 const fail=(res,status,message)=>res.status(status).json({status:"error",message});
-const limiter=buildRateLimiter({windowMinutes:15,max:6,message:"Campaign submission limit reached; review delivery history before sending again."});
+// Allow routine management reporting series without disabling bulk-SMS safeguards.
+const limiter=buildRateLimiter({windowMinutes:15,max:60,message:"60 SMS campaign submissions allowed per 15 minutes. Check delivery history before retrying."});
 function live(c){return c.enabled&&Boolean(c.senderId)&&((c.provider==="arkesel"&&Boolean(c.arkeselApiKey))||(c.provider==="hubtel"&&Boolean(c.hubtelClientId&&c.hubtelClientSecret)));}
 function branch(scope,req){return scope==="spare_parts"?Number(req.user.branch_id):null;}
 function prefix(scope,req){return "team-sms:"+scope+":"+(branch(scope,req)||"company")+":";}
