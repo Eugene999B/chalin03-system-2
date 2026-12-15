@@ -7,3 +7,5 @@
 728c71d3059c7b980e62ae1d7b8b529219edb037:backend/tests/chalinOneAiSafety.test.js:generic-api-key:88
 # Historical fake-ledger fixture. KEY populates only the test request's idempotency_key.
 df1de5807b796dcbcfffad46c0067b554e7858c1:backend/tests/equipmentFinanceReadyCashBehaviour.test.js:generic-api-key:8
+# Verified false positive: public localStorage sound preference name, never a credential.
+825570f1de419df548936b1be8569335d1535cf2:frontend/src/components/ChristmasExperience.jsx:generic-api-key:8
