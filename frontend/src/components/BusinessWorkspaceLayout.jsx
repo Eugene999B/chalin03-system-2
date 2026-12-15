@@ -1,3 +1,4 @@
+import {ChristmasGreeting} from "./ChristmasExperience";
 import { useEffect, useMemo, useState } from "react";
 import { NavLink, Outlet, useLocation, useNavigate } from "react-router";
 import { useAuth } from "../context/AuthContext";
@@ -243,6 +244,7 @@ export default function BusinessWorkspaceLayout({
             <button type="button" onClick={switchBusiness}>Switch Business</button>
           </div>
         </header>
+        <ChristmasGreeting kind="portal"/>
         <main className="bwl-content"><DebtorIdentityStaffAnnouncement /><Outlet /></main>
       </div>
     </div>

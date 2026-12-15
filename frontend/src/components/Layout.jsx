@@ -1,3 +1,4 @@
+import {ChristmasGreeting} from "./ChristmasExperience";
 import { useEffect, useMemo, useState } from "react";
 import { Outlet, useLocation, useNavigate } from "react-router";
 import { getSparePartsPageByPath } from "../security/sparePartsPageAccess";
@@ -1743,6 +1744,7 @@ export default function Layout({reportingSections=null,children=null} = {}) {
       </aside>
 
       <main className="premium-main">
+        <ChristmasGreeting kind="portal"/>
         {!isMobile && (
           <div className="premium-main-topbar">
             <div style={{ minWidth: 0 }}>

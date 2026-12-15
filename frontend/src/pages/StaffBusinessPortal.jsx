@@ -1,3 +1,5 @@
+import {ChristmasGreeting, ChristmasLoading} from "../components/ChristmasExperience";
+import {christmasSeason} from "../utils/christmasCarols";
 import {useAuth} from "../context/AuthContext";
 import {useLocation,Navigate,Link} from "react-router";
 import Layout from "../components/Layout";
@@ -20,6 +22,7 @@ const paths=sections.flatMap(s=>s.items.map(i=>i.path));
 const titles={"/":"Dashboard","/sales-history":"Sales history","/debts":"Debts","/reports":"Reports","/exports":"Exports","/users-settings":"Settings"};
 function ResearchContent({branchId,branchName,page}){
  return <div className="staff-business-content">
+ <ChristmasGreeting kind="portal"/>
  <header className="staff-business-header"><div><small>CHALIN03 · {branchName||branchId}</small><h1>{titles[page]}</h1><p>Research scenario · 40% sales volume reduction · Actual ledger unchanged</p></div><span>Spare Parts</span></header>
  {page==="/"&&<div className="staff-business-shortcuts">{sections[0].items.filter(i=>i.path!=="/").map(i=><Link key={i.path} to={i.path}><span>{i.icon}</span><strong>{i.title}</strong><small>{i.description}</small></Link>)}</div>}
  <StaffSalesResearch key={branchId} branchId={branchId} page={page}/>
@@ -28,6 +31,7 @@ function ResearchContent({branchId,branchName,page}){
 export default function StaffBusinessPortal(){
  const {user,isLoggedIn,loading,logout,branchId,branchName,isSparePartsWorkspace,mustChangePassword}=useAuth();
  const location=useLocation();
+ if(loading&&christmasSeason())return <ChristmasLoading message="Restoring your secure Chalin 03 session…"/>;
  if(loading)return <main role="status" style={{minHeight:"100vh",display:"grid",placeItems:"center"}}>Restoring your secure Chalin 03 session…</main>;
  if(!isLoggedIn||!user)return <LoginPage/>;
  if(user.is_original_system_administrator!==true||mustChangePassword||!isSparePartsWorkspace||!branchId)return <main className="ccp" style={{maxWidth:680,margin:"48px auto"}}><h2>CHALIN03 · Staff portal</h2><p role="alert">This reporting workspace requires an authorized original administrator session in a selected Spare Parts store, with account security setup completed.</p><button onClick={()=>logout()}>Sign out</button></main>;

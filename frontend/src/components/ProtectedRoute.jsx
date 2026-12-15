@@ -1,3 +1,5 @@
+import {ChristmasLoading} from "./ChristmasExperience";
+import {christmasSeason} from "../utils/christmasCarols";
 import { Navigate, useLocation } from "react-router";
 import { useAuth } from "../context/AuthContext";
 
@@ -13,6 +15,7 @@ export default function ProtectedRoute({ children }) {
     loading,
   } = useAuth();
 
+  if (loading && christmasSeason()) return <ChristmasLoading message="Restoring your secure Chalin 03 session…"/>;
   if (loading) {
     return (
       <div

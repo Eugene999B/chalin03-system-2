@@ -1,4 +1,5 @@
 import {useState} from "react";
+import {ChristmasGreeting} from "../components/ChristmasExperience";
 import PublicPageMeta from "../components/PublicPageMeta";
 import PublicContactPanel from "../components/PublicContactPanel";
 import RealPhoto from "../components/RealPhoto";
@@ -45,6 +46,7 @@ export default function CompanyExperienceV3(){
     <a className="ce-work-link" href={siteHref("work")}>Staff portal</a>
    </nav>
   </header>
+  <ChristmasGreeting kind="home"/>
   <section className="ce-hero">
    <div className="ce-hero__copy"><div className="ce-eyebrow">Dunkwa, Ghana</div>
     <h1>CHALIN03<br/><span>Company Limited</span></h1>
