@@ -239,7 +239,7 @@ export default function Layout({reportingSections=null,children=null} = {}) {
           },
         ];
 
-    if (["cashier","staff"].includes(role)) mainWorkItems.push({title:"Refund Requests",description:"Submit customer refunds for administrator review",path:"/returns",icon:"↩️",keywords:"returns refund request approval"});
+    if (["cashier","staff"].includes(role)) mainWorkItems.push({title:"Refund Requests",description:"Submit customer refunds for manager or administrator review",path:"/returns",icon:"↩️",keywords:"returns refund request approval"});
     const sections = [
       {
         title: isAuditor ? "Auditor Work" : "Main Work",
