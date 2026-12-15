@@ -5,7 +5,7 @@ import {CHRISTMAS_CAROLS,carolNotes,christmasSeason} from "../utils/christmasCar
 import "../styles/christmasExperience.css";
 
 const SNOW=Array.from({length:20},(_,i)=>({left:(i*37.7)%100,delay:-(i*1.83)%17,duration:10+(i%6)*2,size:3+(i%4)*2}));
-const preferenceKey="chalin03-christmas-sound";
+const soundStorageName="chalin03-christmas-sound";
 function stored(key,fallback){try{return localStorage.getItem(key)||fallback;}catch{return fallback;}}
 function remember(key,value){try{localStorage.setItem(key,value);}catch{/* storage can be disabled */}}
 function speakGreeting(){
@@ -77,7 +77,7 @@ export default function ChristmasExperience(){
  const {isLoggedIn,loading}=useAuth();
  const location=useLocation();
  const [season,setSeason]=useState(()=>christmasSeason());
- const [sound,setSound]=useState(()=>stored(preferenceKey,"on")!=="off");
+ const [sound,setSound]=useState(()=>stored(soundStorageName,"on")!=="off");
  const [playing,setPlaying]=useState(false),[track,setTrack]=useState(0),[volume,setVolume]=useState(.25),[expanded,setExpanded]=useState(false),[blocked,setBlocked]=useState(false),[retry,setRetry]=useState(0),[minimized,setMinimized]=useState(false);
  const audio=useRef(null),greeted=useRef(false);
  const hostname=window.location.hostname;
@@ -122,8 +122,8 @@ export default function ChristmasExperience(){
  },[portal,sound,track,volume,retry]);
  useEffect(()=>()=>{stopAudio(audio.current);audio.current?.ctx.close().catch(()=>{});audio.current=null;},[]);
  async function toggle(){
-  if(playing){try{window.speechSynthesis?.cancel();}catch{/* optional voice */}setSound(false);remember(preferenceKey,"off");stopAudio(audio.current);setPlaying(false);return;}
-  setSound(true);remember(preferenceKey,"on");
+  if(playing){try{window.speechSynthesis?.cancel();}catch{/* optional voice */}setSound(false);remember(soundStorageName,"off");stopAudio(audio.current);setPlaying(false);return;}
+  setSound(true);remember(soundStorageName,"on");
   try{
    const Audio=window.AudioContext||window.webkitAudioContext;
    if(!Audio){setBlocked(true);return;}
