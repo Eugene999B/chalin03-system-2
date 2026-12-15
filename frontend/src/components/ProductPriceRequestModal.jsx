@@ -59,7 +59,7 @@ export default function ProductPriceRequestModal({product,onClose,onSubmitted,di
       </header>
       {success?<div className="ppr-success" role="status">
         <strong>{directManager?"Price updated":"Request awaiting approval"}</strong><p>{success}</p>
-        <p>{directManager?"Stakeholder alerts are recorded. Check the SMS status above.":"An administrator can review this in Approval Centre."}</p>
+        <p>{directManager?"Stakeholder alerts are recorded. Check the SMS status above.":"An administrator or authorized manager can review this in Approval Centre."}</p>
         <button type="button" onClick={onClose}>Done</button>
       </div>:<form className="ppr-body" onSubmit={submit}>
         <p className="ppr-explainer">{directManager?"Prices take effect immediately and the Boss, administrators and auditor are notified. Current stock, completed receipts and customer balances are not altered.":"Your request will be reviewed before the product price changes. Current stock, completed receipts and customer balances are not altered."}</p>

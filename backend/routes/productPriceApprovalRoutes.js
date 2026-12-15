@@ -6,7 +6,7 @@ const {pool} = require("../config/db");
 const {writeAuditEvent} = require("../services/auditTrailService");
 const {BOSS_NAME,hasVerifiedBossIdentity}=require("../services/saleDiscountAuthorizationService");
 const {sendOwnerSmsAlert}=require("../services/smsAlertService");
-const {notifyPriceChange,recordManagerRoleAlerts}=require("../services/priceChangeStakeholderSms");
+const {notifyPriceChange,recordManagerRoleAlerts,recordManagerStakeholderAlerts}=require("../services/priceChangeStakeholderSms");
 const {operationalApprovalExecutionMiddleware} = require("../middleware/operationalApprovalExecutionMiddleware");
 const {createOperationalRequest,hashPayload} = require("../services/operationalApprovalService");
 const {
@@ -61,7 +61,7 @@ async function queuePriceRequest(req, connection, product, after, reason){
     payload:{product_id:Number(product.id),product_name:product.name,before,after,price_fields:changed},
     notificationMessage:(req.user?.full_name||req.user?.username||"Employee")+
       " requested master price change for "+product.name+" ("+changeSummary(before,after)+
-      "). Administrator review required."
+      "). Authorized administrator or manager review required."
   });
 }
 
@@ -202,7 +202,7 @@ async function executeApprovedPrice({req,branchId,productId,approvalId,approvedB
     await connection.beginTransaction();
     const [requests]=await connection.query(
       "SELECT id,branch_id,entity_id,requested_by,reviewed_by,status,execution_status,"+
-      "approval_kind,approval_payload_json,approval_payload_hash,execution_token_hash FROM audit_unlock_requests "+
+      "approval_kind,reason,approval_payload_json,approval_payload_hash,execution_token_hash FROM audit_unlock_requests "+
       "WHERE id=? LIMIT 1 FOR UPDATE",[approvalId]);
     const approval=requests[0];
     if(!approval||approval.approval_kind!=="product_price_change"||
@@ -260,6 +260,10 @@ async function executeApprovedPrice({req,branchId,productId,approvalId,approvedB
       metadata:{approval_id:approvalId,before:current,after,
         requested_by:approval.requested_by,approved_by:approval.reviewed_by}
     });
+    const managerReviewer=(req.approvalExecution?.reviewer_role||req.user?.role)==="manager";
+    const reviewerName=req.approvalExecution?.reviewer_name||req.user?.full_name||req.user?.username||"#"+approvedBy;
+    const managerAlert=managerReviewer?{branchId,actorId:approvedBy,reference:"manager-approved-price-"+approvalId,title:"Manager approved staff price change",message:reviewerName+" approved "+product.name+" at "+(req.user?.branch_name||"Store "+branchId)+": "+changeSummary(current,after)+"; requested by employee #"+approval.requested_by+". Reason: "+(approval.reason||"Recorded in request "+approvalId),actionPath:"/products",sourceType:"product_price_change",metadata:{approval_id:approvalId,product_id:productId,before:current,after,manager_id:approvedBy,requested_by:approval.requested_by,reason:approval.reason||null}}:null;
+    if(managerAlert)await recordManagerStakeholderAlerts(connection,managerAlert);
     await connection.query(
       "UPDATE audit_unlock_requests SET execution_status='executed',executed_at=NOW(),"+
       "execution_result_json=?,execution_error=NULL,execution_token_hash=NULL "+
@@ -267,8 +271,8 @@ async function executeApprovedPrice({req,branchId,productId,approvalId,approvedB
       [JSON.stringify({product_id:productId,old_prices:current,new_prices:after}),approvalId]
     );
     await connection.commit();
-    const notification=await notifyPriceChange({branchId,actorId:approvedBy,reference:"approved-price-"+approvalId,message:product.name+": "+changeSummary(current,after)+"; requested by #"+approval.requested_by+", approved by "+(req.user?.full_name||"#"+approvedBy)});
-    return {notification,status:"success",message:"Approved price change is now active. Historical receipts remain untouched.",
+    const notification=await notifyPriceChange(managerAlert||{branchId,actorId:approvedBy,reference:"approved-price-"+approvalId,message:product.name+": "+changeSummary(current,after)+"; requested by #"+approval.requested_by+", approved by "+reviewerName});
+    return {notification,status:"success",message:managerAlert?"Price changed; Boss, administrator and auditor alerts recorded. Stakeholder SMS status: "+notification.status+".":"Approved price change is now active. Historical receipts remain untouched.",
       product_id:productId,old_prices:current,new_prices:after};
   }catch(e){
     await connection.rollback().catch(()=>{});

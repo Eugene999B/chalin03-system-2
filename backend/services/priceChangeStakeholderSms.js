@@ -10,13 +10,15 @@ async function recordManagerRoleAlerts(connection,{branchId,actorId,reference,ti
   await connection.query("INSERT INTO notifications (notification_key,workspace_code,branch_id,target_role,category,notification_type,severity,title,message,action_path,source_type,source_reference,status,auto_generated,occurred_at,metadata_json,created_by) VALUES (?,'spare_parts',?,?,'approval','approval_request','high',?,?,?, ?,?,'active',TRUE,NOW(),?,?) ON DUPLICATE KEY UPDATE message=VALUES(message),metadata_json=VALUES(metadata_json)",[reference+"."+role,branchId,role,title,message.slice(0,1200),actionPath,sourceType,reference,JSON.stringify(metadata),actorId]);
  }
 }
-async function recordManagerRefundAlerts(connection,change){
+async function recordManagerStakeholderAlerts(connection,change){
+ const {actionPath,sourceType}=change;
  const [bosses]=await connection.query("SELECT id,full_name,role,is_active FROM users WHERE LOWER(TRIM(full_name))=? AND is_active=1 LIMIT 2",[BOSS_NAME]);
  const boss=bosses[0];
- if(!hasVerifiedBossIdentity(boss,bosses))throw Object.assign(new Error("The Boss notification account could not be verified. Contact the administrator."),{statusCode:409,code:"REFUND_ALERT_OWNER_UNVERIFIED"});
- await connection.query("INSERT INTO notifications (notification_key,workspace_code,branch_id,target_user_id,category,notification_type,severity,title,message,action_path,source_type,source_reference,status,auto_generated,occurred_at,metadata_json,created_by) VALUES (?,'spare_parts',?,?,'approval','approval_request','high',?,?,'/returns','return_refund',?,'active',TRUE,NOW(),?,?) ON DUPLICATE KEY UPDATE message=VALUES(message),metadata_json=VALUES(metadata_json)",[change.reference+".boss",change.branchId,boss.id,change.title,change.message.slice(0,1200),change.reference,JSON.stringify(change.metadata),change.actorId]);
- await recordManagerRoleAlerts(connection,{...change,actionPath:"/returns",sourceType:"return_refund"});
+ if(!hasVerifiedBossIdentity(boss,bosses))throw Object.assign(new Error("The Boss notification account could not be verified. Contact the administrator."),{statusCode:409,code:sourceType==="return_refund"?"REFUND_ALERT_OWNER_UNVERIFIED":"PRICE_ALERT_OWNER_UNVERIFIED"});
+ await connection.query("INSERT INTO notifications (notification_key,workspace_code,branch_id,target_user_id,category,notification_type,severity,title,message,action_path,source_type,source_reference,status,auto_generated,occurred_at,metadata_json,created_by) VALUES (?,'spare_parts',?,?,'approval','approval_request','high',?,?,?,?,?,'active',TRUE,NOW(),?,?) ON DUPLICATE KEY UPDATE message=VALUES(message),metadata_json=VALUES(metadata_json)",[change.reference+".boss",change.branchId,boss.id,change.title,change.message.slice(0,1200),actionPath,sourceType,change.reference,JSON.stringify(change.metadata),change.actorId]);
+ await recordManagerRoleAlerts(connection,change);
 }
+const recordManagerRefundAlerts=(connection,change)=>recordManagerStakeholderAlerts(connection,{...change,actionPath:"/returns",sourceType:"return_refund"});
 async function notifyStakeholderChange({branchId,actorId,message,reference,kind="price"},db=pool,send=sendSmsAlertToPhone){
  const ref=reference||kind+"-"+crypto.randomUUID();
  try{
@@ -34,4 +36,4 @@ async function notifyStakeholderChange({branchId,actorId,message,reference,kind=
 }
 const notifyPriceChange=(change,db=pool,send=sendSmsAlertToPhone)=>notifyStakeholderChange({...change,kind:"price"},db,send);
 const notifyRefundChange=(change,db=pool,send=sendSmsAlertToPhone)=>notifyStakeholderChange({...change,kind:"refund"},db,send);
-module.exports={notifyPriceChange,notifyRefundChange,recordManagerRoleAlerts,recordManagerRefundAlerts};
+module.exports={notifyPriceChange,notifyRefundChange,recordManagerRoleAlerts,recordManagerRefundAlerts,recordManagerStakeholderAlerts};
