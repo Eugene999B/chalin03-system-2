@@ -14,6 +14,8 @@ import GroupExecutiveLayout from "./layouts/GroupExecutiveLayout";
 import PageErrorBoundary from "./components/PageErrorBoundary";
 
 import LoginPage from "./pages/LoginPage";
+import ChristmasExperience, { ChristmasLoading } from "./components/ChristmasExperience";
+import { christmasSeason } from "./utils/christmasCarols";
 import PublicCookiePreferences from "./components/PublicCookiePreferences";
 import StaffAccountSecurityPage from "./pages/StaffAccountSecurityPage";
 import { StaffPasskeyPrompt } from "./components/StaffPasskeyManager";
@@ -129,6 +131,7 @@ const EQUIPMENT_HIRE_WORKSPACE = ["equipment_hire"];
 const ALL_WORKSPACES = ["spare_parts", "mining", "equipment_hire"];
 
 function RouteLoadingFallback() {
+  if (christmasSeason()) return <ChristmasLoading message="Loading workspace…" />;
   return (
     <div
       role="status"
@@ -253,6 +256,7 @@ export default function App() {
     <AuthProvider>
       <WorkspaceContextProvider>
         <BrowserRouter>
+        <ChristmasExperience />
         <PublicCookiePreferences />
         <StaffPasskeyPrompt/>
         {typeof window !== "undefined" && window.location.hostname === "staff.chalin03.com" ? <StaffBusinessPortal /> : <Routes>
