@@ -1,3 +1,4 @@
+import {ChristmasGreeting, ChristmasLoading} from "../components/ChristmasExperience";
 import { useEffect, useMemo, useState } from "react";
 import { Navigate } from "react-router";
 import axiosClient from "../api/axiosClient";
@@ -297,6 +298,8 @@ export default function StaffPasswordlessLogin({ allowSignedInSetup = false, tur
             </div>
           </aside>
           <section className="gate4__access">
+            <ChristmasGreeting kind="login"/>
+            {busy&&<ChristmasLoading compact message="Secure verification in progress…"/>}
             <div className="gate4__access-heading">
               <div><small>Secure access</small><h2>{title}</h2><p>{subtitle}</p></div>
             </div>
