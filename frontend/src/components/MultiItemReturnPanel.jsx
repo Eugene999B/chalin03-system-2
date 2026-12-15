@@ -248,7 +248,7 @@ export default function MultiItemReturnPanel({
   }
 
   function validate() {
-    if (requestOnly && outcome !== "refund") return "Submit a refund request for administrator review.";
+    if (requestOnly && outcome !== "refund") return "Submit a refund request for manager or administrator review.";
     if (!saleId) {
       return "Select the customer's receipt first.";
     }
@@ -404,7 +404,7 @@ export default function MultiItemReturnPanel({
       await onResult({
         message:
           outcome === "refund"
-            ? `${completed} refund request${completed === 1 ? "" : "s"} ${manager ? "prepared for your confirmation in Approval Centre" : "sent for administrator approval"}. No stock or refund records change until confirmation.`
+            ? `${completed} refund request${completed === 1 ? "" : "s"} ${manager ? "prepared for your confirmation in Approval Centre" : "sent for manager or administrator approval"}. No stock or refund records change until confirmation.`
             : `${completed} returned product${completed === 1 ? "" : "s"} recorded successfully.`,
         error: "",
         pendingApproval: outcome === "refund",
@@ -609,7 +609,7 @@ export default function MultiItemReturnPanel({
             </option>}
 
             <option value="refund">
-              {manager ? "Financial refund — confirm in Approval Centre" : "Financial refund — send to admin"}
+              {manager ? "Financial refund — confirm in Approval Centre" : "Financial refund — send for review"}
             </option>
           </select>
         </label>
@@ -618,10 +618,10 @@ export default function MultiItemReturnPanel({
       {outcome === "refund" ? (
         <section className="returns-batch-approval">
           <h3>
-            {manager ? "Manager confirmation" : "Administrator approval"}
+            {manager ? "Manager confirmation" : "Manager or administrator approval"}
           </h3>
           <p>
-            {manager ? "Confirm your prepared refund with your own credentials in Approval Centre. The Boss, administrators and auditor are notified when it executes." : "An administrator reviews the request in Approval Centre. No stock or money record changes until approval."}
+            {manager ? "Confirm your prepared refund with your own credentials in Approval Centre. The Boss, administrators and auditor are notified when it executes." : "An manager or administrator reviews the request in Approval Centre. No stock or money record changes until approval."}
           </p>
 
           <div className="returns-control-grid">
@@ -713,7 +713,7 @@ export default function MultiItemReturnPanel({
             ? "Sending Approval Requests…"
             : "Saving Selected Returns…"
           : outcome === "refund"
-          ? `Send ${selectedLines.length || ""} Refund Request${selectedLines.length === 1 ? "" : "s"} ${manager ? "for Confirmation" : "to Admin"}`
+          ? `Send ${selectedLines.length || ""} Refund Request${selectedLines.length === 1 ? "" : "s"} ${manager ? "for Confirmation" : "for Approval"}`
           : `Save ${selectedLines.length || ""} Selected Return${selectedLines.length === 1 ? "" : "s"}`}
       </button>
     </form>
