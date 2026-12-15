@@ -1,0 +1,61 @@
+// Verified Commons source files; media is streamed unchanged, not re-recorded.
+// Each credit is visible in the seasonal portal preferences. No synthetic music fallback.
+export const CHRISTMAS_RECORDINGS=[
+  {
+    "title": "Deck the Halls",
+    "file": "Deck the Halls (USAFB Concert Band).ogg",
+    "artist": "United States Air Force Band and Singing Sergeants",
+    "license": "Public domain"
+  },
+  {
+    "title": "Jingle Bells",
+    "file": "Jingle Bells (ISRC USUAN1100187).mp3",
+    "artist": "Kevin MacLeod (incompetech.com)",
+    "license": "CC BY 3.0"
+  },
+  {
+    "title": "Auld Lang Cha Cha Cha",
+    "file": "Auld Lang Cha Cha Cha.ogg",
+    "artist": "Airmen of Note; arrangement Joe Jackson",
+    "license": "Public domain"
+  },
+  {
+    "title": "Christmas Back Home",
+    "file": "Christmas Back Home - Wild Blue Country - United States Air Force Band of the Rockies.mp3",
+    "artist": "United States Air Force Band of the Rockies",
+    "license": "Public domain"
+  },
+  {
+    "title": "O Holy Night",
+    "file": "Cantique de Noël (O Holy Night) - Concert Band - United States Air Force Band of the Golden West.mp3",
+    "artist": "United States Air Force Band of the Golden West",
+    "license": "Public domain"
+  },
+  {
+    "title": "We Wish You a Merry Christmas",
+    "file": "We Wish you a Merry Christmas (ISRC USUAN1100369).mp3",
+    "artist": "Kevin MacLeod (incompetech.com)",
+    "license": "CC BY 3.0"
+  },
+  {
+    "title": "O Little Town of Bethlehem",
+    "file": "Oh, Little Town of Bethlehem (ISRC USUAN1100307).mp3",
+    "artist": "Kevin MacLeod (incompetech.com)",
+    "license": "CC BY 3.0"
+  },
+  {
+    "title": "Jingle Bells — Calm",
+    "file": "Jingle Bells (Calm) (ISRC USUAN1100188).mp3",
+    "artist": "Kevin MacLeod (incompetech.com)",
+    "license": "CC BY 3.0"
+  }
+];
+export function recordingSource(track){return "https://commons.wikimedia.org/wiki/Special:FilePath/"+encodeURIComponent(track.file.replaceAll(" ","_"));}
+export function recordingCredit(track){return "https://commons.wikimedia.org/wiki/File:"+encodeURIComponent(track.file.replaceAll(" ","_"));}
+export function christmasCountdown(now=new Date()){
+ const year=now.getUTCFullYear(),month=now.getUTCMonth(),day=now.getUTCDate();
+ if(month===11&&day<25)return {label:"Christmas Day",days:25-day};
+ if(month===11&&day===25)return {label:"Christmas Day",days:0};
+ if(month===11)return {label:"New Year",days:Math.ceil((Date.UTC(year+1,0,1)-Date.UTC(year,month,day))/86400000)};
+ return {label:"New Year",days:0};
+}
