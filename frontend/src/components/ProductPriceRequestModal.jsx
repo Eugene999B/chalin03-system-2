@@ -35,7 +35,7 @@ export default function ProductPriceRequestModal({product,onClose,onSubmitted,di
     if(!Number.isFinite(Number(cost))||Number(cost)<0||!Number.isFinite(Number(selling))||Number(selling)<0)
       return setError("Enter valid, non-negative prices.");
     if(reason.trim().length<12)return setError("Explain the price change in at least 12 characters.");
-    if(!window.confirm(directManager?"Apply these prices now and notify the Boss?":"Submit the proposed prices for independent approval? The current prices will not change yet."))return;
+    if(!window.confirm(directManager?"Apply these prices now and notify the Boss, administrators and auditor?":"Submit the proposed prices for independent approval? The current prices will not change yet."))return;
     setBusy(true);
     try{
       const response=await axiosClient.post("/products/"+product.id+"/price-change-request",{
@@ -59,10 +59,10 @@ export default function ProductPriceRequestModal({product,onClose,onSubmitted,di
       </header>
       {success?<div className="ppr-success" role="status">
         <strong>{directManager?"Price updated":"Request awaiting approval"}</strong><p>{success}</p>
-        <p>{directManager?"The Boss alert is recorded. Check the SMS status above.":"Boss, System Administrator or Auditor can review this in Approval Centre."}</p>
+        <p>{directManager?"Stakeholder alerts are recorded. Check the SMS status above.":"An administrator can review this in Approval Centre."}</p>
         <button type="button" onClick={onClose}>Done</button>
       </div>:<form className="ppr-body" onSubmit={submit}>
-        <p className="ppr-explainer">{directManager?"Prices take effect immediately and the Boss is notified. Current stock, completed receipts and customer balances are not altered.":"Your request will be reviewed before the product price changes. Current stock, completed receipts and customer balances are not altered."}</p>
+        <p className="ppr-explainer">{directManager?"Prices take effect immediately and the Boss, administrators and auditor are notified. Current stock, completed receipts and customer balances are not altered.":"Your request will be reviewed before the product price changes. Current stock, completed receipts and customer balances are not altered."}</p>
         <div className="ppr-prices">
           <label>Proposed cost price (GHS)
             <small>Current: {money(product.cost_price)}</small>
@@ -86,7 +86,7 @@ export default function ProductPriceRequestModal({product,onClose,onSubmitted,di
         <div className="ppr-footer">
           <button type="button" className="ppr-secondary" onClick={onClose} disabled={busy}>Cancel</button>
           <button type="submit" disabled={busy||!change||reason.trim().length<12}>
-            {busy?"Saving...":directManager?"Save Price & Notify Boss":"Send for Approval"}
+            {busy?"Saving...":directManager?"Save Price & Notify":"Send for Approval"}
           </button>
         </div>
       </form>}

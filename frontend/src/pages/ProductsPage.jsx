@@ -253,7 +253,7 @@ export default function ProductsPage() {
   const canAddOrEdit = role === "admin" || role === "manager" || role === "auditor";
   const canDelete = role === "admin";
   const canUseVerifiedBossControls = useSaleDiscountPermission(user?.id, branchId);
-  const canChangePriceDirectly = role === "auditor" || canUseVerifiedBossControls;
+  const canChangePriceDirectly = canUseVerifiedBossControls;
 
   const [products, setProducts] = useState([]);
   const [form, setForm] = useState(emptyForm);
@@ -1150,8 +1150,8 @@ export default function ProductsPage() {
               <div className="warning-box">
                 Editing product details does not change stock.
                 <strong> {canChangePriceDirectly
-                  ? "Boss, Administrator and Auditor price changes are direct and audited."
-                  : role === "manager" ? "Manager price changes take effect immediately and notify the Boss; other product details must be saved separately." : "Changes to existing cost or selling prices require Boss, Administrator or Auditor approval."}</strong>
+                  ? "Verified Boss and System Administrator price changes are direct and audited."
+                  : role === "manager" ? "Manager price changes take effect immediately and notify the Boss, administrators and auditor; other product details must be saved separately." : "Changes to existing cost or selling prices require administrator approval."}</strong>
                 Stock remains {form.quantity || 0}. Use Receive / Restock or Adjust / Correct for verified stock movement.
               </div>
             )}
@@ -1225,7 +1225,7 @@ export default function ProductsPage() {
                   placeholder="Explain the cost, margin or market reason; leave blank if prices are unchanged." />
                 <small>{canChangePriceDirectly
                   ? "Approved roles change prices directly; every change is audit-recorded."
-                  : role === "manager" ? "Changes apply immediately; the Boss receives an alert." : "A proposed price edit creates a pending approval; the current prices remain live."}</small>
+                  : role === "manager" ? "Changes apply immediately; the Boss, administrators and auditor receive alerts." : "A proposed price edit creates a pending approval; the current prices remain live."}</small>
               </label>
             )}
 

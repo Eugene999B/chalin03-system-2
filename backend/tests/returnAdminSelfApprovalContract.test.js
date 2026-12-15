@@ -9,11 +9,11 @@ const source = fs.readFileSync(
   "utf8"
 );
 
-test("System Administrator can approve their own financial return while manager self-approval remains blocked", () => {
+test("System Administrator and manager can confirm their own refunds using verified execution", () => {
   assert.match(source, /const approverRole = String\(approver\.role \|\| ""\)\.toLowerCase\(\)/);
   assert.match(source, /const samePerson = Number\(approver\.id\) === Number\(currentUserId\)/);
-  assert.match(source, /if \(samePerson && approverRole !== "admin"\)/);
-  assert.match(source, /Only a System Administrator can approve their own financial refund/);
+  assert.match(source, /if \(samePerson && approverRole !== "admin" && !managerConfirmation\)/);
+  assert.match(source, /Only an Administrator or a Manager with verified Approval Centre confirmation/);
   assert.doesNotMatch(
     source,
     /if \(Number\(approver\.id\) === Number\(currentUserId\)\) \{\s*return \{ error: "The person recording the return cannot approve the same financial refund\." \};/

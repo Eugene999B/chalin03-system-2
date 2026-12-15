@@ -64,7 +64,7 @@ test("refund submission uses the same historical, discounted and taxed limit as 
 test("read-only refund quote is branch-limited and accounts for previous returns and pending requests", () => {
   const source = section(returns, '"/sales/:saleId/refund-quote"', "// GET /api/returns");
   assert.match(source, /requireAuth/);
-  assert.match(source, /requireRole\("admin", "manager"\)/);
+  assert.match(source, /requireRole\("admin", "manager", "cashier", "staff", "auditor"\)/);
   assert.match(source, /saleId, branchId/);
   assert.match(source, /listActiveReturnReservations/);
   assert.match(source, /historicalItemGross: items\[0\]\.historical_item_gross/);
