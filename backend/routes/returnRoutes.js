@@ -11,6 +11,7 @@ const { listActiveReturnReservations } = require("../services/operationalApprova
 const { validateRequest } = require("../middleware/requestValidationMiddleware");
 const { validateReturnCreateRequest } = require("../validation/financialRequestValidators");
 const { calculateReturnLimit } = require("../services/sparePartsReturnLimitService");
+const {recordManagerRefundAlerts,notifyRefundChange}=require("../services/priceChangeStakeholderSms");
 
 const router = express.Router();
 
@@ -41,7 +42,7 @@ async function verifyIndependentReturnApprover(
   const password = String(approverPassword || "");
 
   if (!username || (!password&&!approvalExecution)) {
-    return { error: "Independent manager username and password are required for a financial refund." };
+    return { error: "Authorized reviewer credentials are required for a financial refund." };
   }
 
   const [rows] = await connection.query(
@@ -59,16 +60,19 @@ async function verifyIndependentReturnApprover(
     return { error: "Independent refund approver was not found or is inactive." };
   }
   const approverRole = String(approver.role || "").toLowerCase();
-  const auditorApproval = approverRole === "auditor" &&
-    approvalExecution?.approval_kind === "return_refund";
-  if (!["admin", "manager"].includes(approverRole) && !auditorApproval) {
-    return { error: "Refund approver must be an active administrator, manager or auditor reviewing through the Approval Centre." };
+  const managerConfirmation = approverRole === "manager" &&
+    approvalExecution?.approval_kind === "return_refund" &&
+    Number(approvalExecution.approved_by)===Number(approver.id) &&
+    Number(approvalExecution.requested_by)===Number(currentUserId) &&
+    Number(approver.id)===Number(currentUserId);
+  if (approverRole !== "admin" && !managerConfirmation) {
+    return { error: "Refunds require an administrator or the manager confirming their own request through the Approval Centre." };
   }
 
   const samePerson = Number(approver.id) === Number(currentUserId);
-  if (samePerson && approverRole !== "admin") {
+  if (samePerson && approverRole !== "admin" && !managerConfirmation) {
     return {
-      error: "Only a System Administrator can approve their own financial refund.",
+      error: "Only an Administrator or a Manager with verified Approval Centre confirmation can approve their own financial refund.",
     };
   }
 
@@ -115,7 +119,7 @@ async function logActivity(userId, branchId, action, details) {
 router.get(
   "/sales",
   requireAuth,
-  requireRole("admin", "manager"),
+  requireRole("admin", "manager", "cashier", "staff", "auditor"),
   async (req, res) => {
     try {
       const branchId = getBranchId(req);
@@ -190,7 +194,7 @@ router.get(
 router.get(
   "/sales/:saleId/items",
   requireAuth,
-  requireRole("admin", "manager"),
+  requireRole("admin", "manager", "cashier", "staff", "auditor"),
   async (req, res) => {
     try {
       const branchId = getBranchId(req);
@@ -314,7 +318,7 @@ router.get(
 router.get(
   "/sales/:saleId/refund-quote",
   requireAuth,
-  requireRole("admin", "manager"),
+  requireRole("admin", "manager", "cashier", "staff", "auditor"),
   async (req, res) => {
     try {
       const branchId = getBranchId(req);
@@ -577,6 +581,7 @@ router.post(
   requireAuth,
   restoreOperationalExecutionActor,
   requireRole("admin", "manager"),
+  (req,res,next)=>["admin","manager"].includes(String(req.user?.role||"").toLowerCase())?next():res.status(403).json({status:"error",message:"This account can submit a refund request but cannot execute returns."}),
   validateRequest(validateReturnCreateRequest),
   async (req, res) => {
     const connection = await pool.getConnection();
@@ -945,6 +950,18 @@ router.post(
         approvedBy: approver?.id || null,
       });
 
+      let managerRefundAlert=null;
+      if(cleanReturnType==="refund"&&String(approver?.role||"").toLowerCase()==="manager"){
+        const actor=approver.full_name||approver.username||"Manager "+approver.id;
+        const store=req.user?.branch_name||"Store "+branchId;
+        managerRefundAlert={
+          branchId,actorId:approver.id,reference:"manager-refund-"+returnResult.insertId,title:"Manager processed customer refund",
+          message:actor+" processed GHS "+finalRefundAmount.toFixed(2)+" refund by "+finalRefundMethod.toUpperCase()+" for receipt "+sales[0].receipt_number+" at "+store+"; "+cleanQuantity+" x "+saleItem.product_name+". Reason: "+cleanReason,
+          metadata:{return_id:returnResult.insertId,sale_id:cleanSaleId,product_id:cleanProductId,refund_amount:finalRefundAmount,refund_method:finalRefundMethod,reason:cleanReason,manager_id:approver.id,requested_by:req.user.id,approval_request_id:req.approvalExecution?.request_id||null}
+        };
+        await recordManagerRefundAlerts(connection,managerRefundAlert);
+      }
+
       if (req.approvalExecution?.request_id) {
         const durableExecutionResult = {
           return_id: returnResult.insertId,
@@ -975,10 +992,12 @@ router.post(
       }
 
       await connection.commit();
+      const notification=managerRefundAlert?await notifyRefundChange(managerRefundAlert):null;
 
       return res.status(201).json({
         status: "success",
-        message: "Return recorded successfully. Stock has been increased.",
+        notification,
+        message: managerRefundAlert?"Refund recorded. Boss, administrator and auditor alerts recorded; stakeholder SMS status: "+notification.status+".":"Return recorded successfully. Stock has been increased.",
         return_record: {
           branch_id: branchId,
           sale_id: cleanSaleId,
@@ -999,6 +1018,7 @@ router.post(
     } catch (error) {
       await connection.rollback();
 
+      if(error.statusCode)return res.status(error.statusCode).json({status:"error",code:error.code,message:error.message});
       console.error("Create return error:", error);
 
       return res.status(500).json({

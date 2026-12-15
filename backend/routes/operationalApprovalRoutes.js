@@ -5,7 +5,6 @@ const {executeApprovedPrice}=require("./productPriceApprovalRoutes");
 const {canReviewOperationalKind,managerCanReviewRequest}=require("../services/operationalReviewerPolicy");
 const {verifyStaffProtectedAction}=require("../services/staffProtectedActionService");
 const {legacyStaffLoginRetired}=require("../services/staffRecoveryPolicy");
-const {canChangeMasterPriceDirectly} = require("../services/productPriceApprovalPolicy");
 const { calculateReturnLimit } = require("../services/sparePartsReturnLimitService");
 const { canApplySaleDiscount, discountApprovalRequired } =
   require("../services/saleDiscountAuthorizationService");
@@ -30,22 +29,6 @@ const router = express.Router();
 const ALLOWED_PAYMENT_TYPES = new Set(["cash", "momo", "bank", "credit", "mixed"]);
 const ALLOWED_REFUND_METHODS = new Set(["cash", "momo", "bank", "other"]);
 
-function requireManagerOrAdmin(req, res, next) {
-  if (["admin", "manager"].includes(getRole(req))) return next();
-  return res.status(403).json({
-    status: "error",
-    message: "Only managers and administrators can submit protected approval requests.",
-  });
-}
-
-function requireAdministrator(req, res, next) {
-  if (getRole(req) === "admin") return next();
-  return res.status(403).json({
-    status: "error",
-    message: "Only an administrator can approve or reject protected actions.",
-  });
-}
-
 // Access to the centre is category-scoped by its parent router. Staff see
 // only their own requests; delegated reviewers see eligible requests in their selected store.
 function requireEmployee(req,res,next) {
@@ -54,33 +37,16 @@ function requireEmployee(req,res,next) {
 }
 
 async function requireAuthorizedReviewer(req,res,next) {
-  const role=getRole(req);
-  if(role==="admin") {
-    const requestId=positiveInteger(req.params.id);
-    if(!requestId)return res.status(400).json({status:"error",message:"Select a valid request."});
-    try{
-      const [rows]=await pool.query("SELECT approval_kind FROM audit_unlock_requests WHERE id=? LIMIT 1",[requestId]);
-      if(!rows.length)return res.status(404).json({status:"error",message:"Approval request not found."});
-      if(rows[0].approval_kind==="product_price_change" &&
-         !(await canChangeMasterPriceDirectly(req.user,pool))){
-        return res.status(403).json({status:"error",code:"PRICE_REVIEWER_NOT_AUTHORIZED",
-          message:"Only the verified Boss, System Administrator or Auditor may approve product prices."});
-      }
-      return next();
-    }catch(error){return sendError(res,error,"Could not verify the price reviewer.");}
-  }
-  if(role==="manager"||role==="auditor"){
-    const id=positiveInteger(req.params.id);if(!id)return res.status(400).json({status:"error",message:"Select a valid request."});
-    try{const [rows]=await pool.query("SELECT approval_kind,branch_id,requested_by FROM audit_unlock_requests WHERE id=? LIMIT 1",[id]);const request=rows[0];
-      if(!request||Number(request.branch_id)!==getBranchId(req)||!canReviewOperationalKind(role,request.approval_kind))return res.status(403).json({status:"error",code:"REVIEWER_NOT_AUTHORIZED",message:"This request requires another authorized reviewer in the selected store."});
-      if(!managerCanReviewRequest(role,getUserId(req),request))return res.status(403).json({status:"error",code:"SELF_APPROVAL_FORBIDDEN",message:"You cannot approve or reject your own request. Ask another authorized manager, auditor or administrator."});
-      return next();
-    }catch(error){return sendError(res,error,"Could not verify reviewer authority.");}
-  }
-  return res.status(403).json({
-    status:"error",code:"REVIEWER_NOT_AUTHORIZED",
-    message:"Only an authorized administrator, manager or auditor can review eligible requests."
-  });
+  const role=getRole(req),id=positiveInteger(req.params.id);
+  if(!["admin","manager"].includes(role))return res.status(403).json({status:"error",code:"REVIEWER_NOT_AUTHORIZED",message:"Only administrators review staff requests. Managers may confirm their own refunds."});
+  if(!id)return res.status(400).json({status:"error",message:"Select a valid request."});
+  try{
+    const [rows]=await pool.query("SELECT approval_kind,branch_id,requested_by FROM audit_unlock_requests WHERE id=? LIMIT 1",[id]);
+    const request=rows[0];
+    if(!request)return res.status(404).json({status:"error",message:"Approval request not found."});
+    if(!canReviewOperationalKind(role,request.approval_kind)||(role==="manager"&&Number(request.branch_id)!==getBranchId(req))||!managerCanReviewRequest(role,getUserId(req),request))return res.status(403).json({status:"error",code:"REVIEWER_NOT_AUTHORIZED",message:"This request requires an authorized administrator or the manager who submitted the refund."});
+    return next();
+  }catch(error){return sendError(res,error,"Could not verify reviewer authority.");}
 }
 
 function sendError(res, error, fallback) {
@@ -376,7 +342,7 @@ async function createReturnRefundRequest(req, res) {
       duplicate: created.duplicate,
       message: created.duplicate
         ? "This refund request is already waiting for independent approval."
-        : "Refund request sent for authorized review. No stock or refund record has changed yet.",
+        : getRole(req)==="manager" ? "Refund prepared. Confirm it with your own credential in Approval Centre to process it and notify the Boss, administrators and auditor." : "Refund request sent for administrator review. No stock or refund record has changed yet.",
       request: {
         id: created.request.id,
         request_code: created.request.request_code,
@@ -732,7 +698,7 @@ async function executeApprovedRequest(req, res) {
 
     return res.json({
       status: "success",
-      message: "Request approved and the protected action was executed successfully.",
+      message: responseBody?.notification ? responseBody.message : "Request approved and the protected action was executed successfully.",
       request_id: requestId,
       action_result: responseBody,
     });
@@ -794,17 +760,17 @@ router.get(
 
 router.post(
   "/operational/return-refund",
-  requireManagerOrAdmin,
+  requireEmployee,
   createReturnRefundRequest
 );
 router.post(
   "/operational/sale-edit/:saleId",
-  requireManagerOrAdmin,
+  requireEmployee,
   createSaleEditRequest
 );
 router.post(
   "/operational/sale-void/:saleId",
-  requireManagerOrAdmin,
+  requireEmployee,
   createSaleVoidRequest
 );
 router.post(

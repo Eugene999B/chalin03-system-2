@@ -383,7 +383,7 @@ export default function App() {
             />
             <Route
               path="returns"
-              element={rolePage(sparePartsOperatorRoles, <ReturnsPage />)}
+              element={rolePage([...sparePartsOperatorRoles, "cashier", "staff"], <ReturnsPage />)}
             />
             <Route
               path="daily-closing"

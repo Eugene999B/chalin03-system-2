@@ -6,7 +6,7 @@ const {pool} = require("../config/db");
 const {writeAuditEvent} = require("../services/auditTrailService");
 const {BOSS_NAME,hasVerifiedBossIdentity}=require("../services/saleDiscountAuthorizationService");
 const {sendOwnerSmsAlert}=require("../services/smsAlertService");
-const {notifyPriceChange}=require("../services/priceChangeStakeholderSms");
+const {notifyPriceChange,recordManagerRoleAlerts}=require("../services/priceChangeStakeholderSms");
 const {operationalApprovalExecutionMiddleware} = require("../middleware/operationalApprovalExecutionMiddleware");
 const {createOperationalRequest,hashPayload} = require("../services/operationalApprovalService");
 const {
@@ -61,12 +61,12 @@ async function queuePriceRequest(req, connection, product, after, reason){
     payload:{product_id:Number(product.id),product_name:product.name,before,after,price_fields:changed},
     notificationMessage:(req.user?.full_name||req.user?.username||"Employee")+
       " requested master price change for "+product.name+" ("+changeSummary(before,after)+
-      "). Boss, System Administrator or Auditor review required."
+      "). Administrator review required."
   });
 }
 
 // Explicit manager price changes only; no permission expansion for purchases,
- // restocking, discounts, refunds or approval of another employee's request.
+// restocking, discounts or approval of another employee's request.
 async function applyManagerPrice({req,connection,product,after,reason}){
   const branchId=branchIdOf(req), actorId=idValue(req.user?.id);
   if(req.user?.role!=="manager"||!actorId||!branchId||Number(product.branch_id)!==branchId)throw Object.assign(new Error("Manager price change is restricted to your assigned store."),{statusCode:403,code:"MANAGER_PRICE_SCOPE"});
@@ -84,6 +84,7 @@ async function applyManagerPrice({req,connection,product,after,reason}){
   await writeAuditEvent({req,connection,branchId,userId:actorId,action:"MANAGER_PRODUCT_MASTER_PRICE_CHANGE",details:message,workspaceCode:"spare_parts",entityType:"product",entityId:String(product.id),actionType:"product_price_direct",outcome:"success",severity:"high",metadata:{reference,before,after,reason:cleanReason,boss_user_id:boss.id}});
   // The in-app alert and price change are committed together. No silent changes.
   await connection.query("INSERT INTO notifications (notification_key,workspace_code,branch_id,target_user_id,category,notification_type,severity,title,message,action_path,source_type,source_reference,status,auto_generated,occurred_at,metadata_json,created_by) VALUES (?,'spare_parts',?,?,'approval','approval_request','high',?,?,'/products','product_price_change',?,'active',TRUE,NOW(),?,?)",[reference,branchId,boss.id,"Manager changed product price",message.slice(0,1200),reference,JSON.stringify({product_id:product.id,before,after,reason:cleanReason,manager_id:actorId}),actorId]);
+  await recordManagerRoleAlerts(connection,{branchId,actorId,reference,title:"Manager changed product price",message,actionPath:"/products",sourceType:"product_price_change",metadata:{product_id:product.id,before,after,reason:cleanReason,manager_id:actorId}});
   return {reference,branchId,actorId,before,after,message};
 }
 async function notifyManagerPriceOwner(change,send=sendOwnerSmsAlert){
@@ -96,7 +97,7 @@ async function managerPriceResponse(req,res,connection,product,after,reason){
   const change=await applyManagerPrice({req,connection,product,after,reason});
   await connection.commit();
   const notification=await notifyPriceChange(change);
-  return res.json({status:"success",pending_approval:false,product_id:product.id,old_prices:change.before,new_prices:change.after,notification,message:"Price updated immediately. Boss notification recorded; stakeholder SMS status: "+notification.status+". Other product details were not changed."});
+  return res.json({status:"success",pending_approval:false,product_id:product.id,old_prices:change.before,new_prices:change.after,notification,message:"Price updated immediately. Boss, administrator and auditor alerts recorded; stakeholder SMS status: "+notification.status+". Other product details were not changed."});
 }
 
 async function sendRequest(req,res){

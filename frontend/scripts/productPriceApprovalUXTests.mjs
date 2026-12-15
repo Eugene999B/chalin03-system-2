@@ -23,7 +23,7 @@ assert.match(css,/@media\(max-width:620px\)/);
 assert.match(css,/min-height:44px/);
 assert.match(launcher,/product_price_change/);
 assert.match(launcher,/canReviewRequest/);
-assert.match(launcher,/role === "auditor"/);
+assert.match(launcher,/if \(!isAdmin\) return false/);
 assert.match(launcher,/canApplyDiscount/);
 assert.match(launcher,/Price comparison/);
 assert.match(app,/businessWorkRoles, "staff"/);

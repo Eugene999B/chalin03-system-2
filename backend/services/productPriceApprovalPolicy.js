@@ -2,15 +2,14 @@
 
 /**
  * Product master price governance, separate from historical sale or purchase prices.
- * Only Administrators (including the original System Administrator/boss) and
- * Auditors may change a stocked product's master prices directly.
+ * Direct generic product writes remain restricted to verified Boss/owner.
+ * Managers use a dedicated reason-and-notification price-change route.
  */
 const {canApplySaleDiscount} = require("./saleDiscountAuthorizationService");
 // Owner and Boss are verified against server-side identity; ordinary admins
 // have NO special master-price authority.
 async function canChangeMasterPriceDirectly(user,connection) {
   const role=String(user?.role || "").trim().toLowerCase();
-  if(role==="auditor") return true;
   if(role!=="admin") return false;
   return canApplySaleDiscount(user,connection);
 }

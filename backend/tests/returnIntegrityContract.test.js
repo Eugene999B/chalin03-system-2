@@ -25,9 +25,9 @@ test("one active financial return request reserves a sale item across users and 
   assert.match(approvalRoutes, /Approve\/retry it or reject it before creating another return request/);
 });
 
-test("System Administrator can close their own duplicate or failed return request but other self-review stays blocked", () => {
+test("Administrators and managers can close their own duplicate or failed refund but other self-review stays blocked", () => {
   assert.match(approvalService, /const adminReturnSelfRejection =[\s\S]*getRole\(req\) === "admin"[\s\S]*request\.approval_kind === "return_refund"/);
-  assert.match(approvalService, /if \(selfReview && !adminReturnSelfRejection\)/);
+  assert.match(approvalService, /if \(selfReview && !adminReturnSelfRejection && !managerReturnSelfRejection\)/);
   assert.match(approvalService, /execution_status = 'rejected'/);
 });
 

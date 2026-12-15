@@ -9,11 +9,11 @@ const {actionRoute}=require("../services/operationalApprovalService");
 const root=path.resolve(__dirname,"../..");
 const read=p=>fs.readFileSync(path.join(root,p),"utf8");
 
-test("verified owner, Boss and Auditor are the only direct master price authorities",async()=>{
+test("verified owner and Boss are the only generic direct master price authorities",async()=>{
  assert.equal(await canChangeMasterPriceDirectly({role:"manager"}),false);
  assert.equal(await canChangeMasterPriceDirectly({role:"cashier"}),false);
  assert.equal(await canChangeMasterPriceDirectly({role:"staff"}),false);
- assert.equal(await canChangeMasterPriceDirectly({role:"auditor"}),true);
+ assert.equal(await canChangeMasterPriceDirectly({role:"auditor"}),false);
  assert.equal(await canChangeMasterPriceDirectly({id:1,username:"admin",role:"admin"}),true);
  const db={query:async()=>[[{id:57,full_name:"Agyapong Charles",role:"admin",is_active:1}]]};
  assert.equal(await canChangeMasterPriceDirectly({id:57,username:"boss",role:"admin"},db),true);
@@ -62,14 +62,14 @@ test("manager product editor, purchasing and restock cannot overwrite master pri
  assert.match(purchases,/cost_price=CASE WHEN \? THEN \? ELSE cost_price END/);
 });
 
-test("auditors may review eligible store approvals; price and owner-only controls remain separate",()=>{
+test("auditors may observe eligible store approvals; administrators review protected pricing",()=>{
  const approval=read("backend/routes/operationalApprovalRoutes.js");
  const service=read("backend/services/operationalApprovalService.js");
  assert.match(approval,/REVIEWER_NOT_AUTHORIZED/);
- assert.match(service,/AUDITOR_KINDS/);
- assert.match(approval,/PRICE_REVIEWER_NOT_AUTHORIZED/);
+ assert.match(service,/AUDIT_VISIBLE_KINDS/);
+ assert.match(approval,/canReviewOperationalKind/);
  assert.match(approval,/requireEmployee/);
- assert.match(service,/approvalKind === "product_price_change"/);
+ assert.match(service,/priceReviewSessionVerified/);
  assert.match(service,/userCanAccessBranch/);
  assert.match(service,/SELF_APPROVAL_FORBIDDEN/);
  assert.match(service,/bcrypt\.compare/);
@@ -173,7 +173,22 @@ test("manager direct price change is store scoped, audited and alerts verified b
  assert.equal(alert.args[2],57);
  assert.match(alert.args[4],/Test Manager.*Tread Locker.*50.00.*25.00/);
  assert.equal(calls.some(x=>x.sql.includes("INSERT INTO audit_unlock_requests")),false);
+ assert.deepEqual(calls.filter(x=>x.sql.startsWith("INSERT INTO notifications")&&x.sql.includes("target_role")).map(x=>x.args[2]),["admin","auditor"]);
  const status=await notifyManagerPriceOwner(change,async data=>{assert.equal(data.ownerOnly,true);assert.equal(data.branchId,1);assert.match(data.message,/25.00/);return {status:"accepted"};});
  assert.deepEqual(status,{in_app:"recorded",sms:"accepted"});
  assert.equal((await notifyManagerPriceOwner(change,async()=>{throw Error("network");})).sms,"unknown");
+});
+
+test("manager refund alerts target verified Boss, admins and auditors; SMS deduplicates and reports partial submission",async()=>{
+ const {recordManagerRefundAlerts,notifyRefundChange}=require("../services/priceChangeStakeholderSms");
+ const boss={id:57,full_name:"Agyapong Charles",role:"admin",is_active:1,phone:"0241234567"};
+ const calls=[];const db={query:async(sql,args)=>{calls.push({sql,args});if(sql.includes("LOWER(TRIM(full_name))"))return [[boss]];if(sql.includes("SELECT DISTINCT"))return [[boss,{id:20,role:"admin",phone:"0201234567"},{id:21,role:"auditor",phone:"0271234567"}]];return [{affectedRows:1}];}};
+ const change={branchId:1,actorId:17,reference:"manager-refund-5",title:"Manager refund",message:"Test Manager refunded GHS 25.00. Receipt Test-1.",metadata:{return_id:5,manager_id:17}};
+ await recordManagerRefundAlerts(db,change);
+ const alerts=calls.filter(x=>x.sql.startsWith("INSERT INTO notifications"));
+ assert.equal(alerts[0].args[2],57);
+ assert.deepEqual(alerts.slice(1).map(x=>x.args[2]),["admin","auditor"]);
+ const sends=[];const status=await notifyRefundChange(change,db,async(args)=>{sends.push(args);return {ok:sends.length!==2};});
+ assert.equal(sends.length,3);assert.equal(status.status,"partial");assert.equal(status.submitted,2);assert.match(sends[0].message,/REFUND ALERT: Test Manager refunded/);
+ await assert.rejects(recordManagerRefundAlerts({query:async()=>[[]]},change),{code:"REFUND_ALERT_OWNER_UNVERIFIED"});
 });

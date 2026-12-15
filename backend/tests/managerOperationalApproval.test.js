@@ -1,25 +1,20 @@
 "use strict";
 const test=require("node:test"),assert=require("node:assert/strict");
 const {canReviewOperationalKind,managerCanReviewRequest}=require("../services/operationalReviewerPolicy");
-test("managers may review ordinary operational approvals by another known staff member only",()=>{
- for(const kind of ["return_refund","sale_edit","sale_void"]){
-  assert.equal(canReviewOperationalKind("manager",kind),true);
-  assert.equal(managerCanReviewRequest("manager",7,{requested_by:8,approval_kind:kind}),true);
-  assert.equal(managerCanReviewRequest("manager",7,{requested_by:7,approval_kind:kind}),false);
-  assert.equal(managerCanReviewRequest("manager",7,{requested_by:null,approval_kind:kind}),false);
+test("administrators can review staff requests; managers can confirm only their own refund; auditors cannot review",()=>{
+ for(const kind of ["return_refund","sale_edit","sale_void","product_price_change","product_delete"]){
+  assert.equal(canReviewOperationalKind("admin",kind),true);
+  assert.equal(managerCanReviewRequest("admin",7,{requested_by:8,approval_kind:kind}),true);
+  for(const role of ["auditor","cashier","staff"]){
+   assert.equal(canReviewOperationalKind(role,kind),false);
+   assert.equal(managerCanReviewRequest(role,7,{requested_by:8,approval_kind:kind}),false);
+   assert.equal(managerCanReviewRequest(role,7,{requested_by:7,approval_kind:kind}),false);
+  }
+  assert.equal(canReviewOperationalKind("manager",kind),kind==="return_refund");
+  assert.equal(managerCanReviewRequest("manager",7,{requested_by:8,approval_kind:kind}),false);
+  assert.equal(managerCanReviewRequest("manager",7,{requested_by:7,approval_kind:kind}),kind==="return_refund");
  }
- for(const kind of ["product_price_change","product_delete","unknown"])assert.equal(canReviewOperationalKind("manager",kind),false);
- assert.equal(canReviewOperationalKind("cashier","return_refund"),false);
- for(const kind of ["return_refund","sale_edit","sale_void","product_price_change"]){
-  assert.equal(canReviewOperationalKind("auditor",kind),true);
-  assert.equal(managerCanReviewRequest("auditor",7,{requested_by:8,approval_kind:kind}),true);
-  assert.equal(managerCanReviewRequest("auditor",7,{requested_by:7,approval_kind:kind}),false);
-  assert.equal(managerCanReviewRequest("auditor",7,{requested_by:null,approval_kind:kind}),false);
- }
- for(const kind of ["product_delete","audit_unlock","unknown"]){
-  assert.equal(canReviewOperationalKind("auditor",kind),false);
-  assert.equal(managerCanReviewRequest("auditor",7,{requested_by:8,approval_kind:kind}),false);
- }
+ assert.equal(managerCanReviewRequest("manager",7,{requested_by:null,approval_kind:"return_refund"}),false);
 });
 
 test("only validated internal refund execution can replace password forwarding",()=>{
@@ -42,7 +37,7 @@ test("independence is enforced in route, locked review and verified internal exe
  assert.match(service,/legacyStaffLoginRetired/);
 });
 
-test("auditor authorization is enforced from queue through financial execution",()=>{
+test("auditor read-only review and manager refund alerts are enforced at the execution boundary",()=>{
  const fs=require("node:fs"),path=require("node:path");
  const read=p=>fs.readFileSync(path.join(__dirname,"../..",p),"utf8");
  const routes=read("backend/routes/operationalApprovalRoutes.js");
@@ -50,11 +45,12 @@ test("auditor authorization is enforced from queue through financial execution",
  const returns=read("backend/routes/returnRoutes.js");
  const sales=read("backend/routes/saleRoutes.js");
  const launcher=read("frontend/src/components/OperationalApprovalLauncher.jsx");
- assert.match(routes,/role==="manager"\|\|role==="auditor"/);
+ assert.match(routes,/\["admin","manager"\]\.includes\(role\)/);
  assert.match(routes,/Number\(request.branch_id\)!==getBranchId\(req\)/);
- assert.match(service,/\["manager","auditor"\]\.includes\(activeRole\)/);
- assert.match(service,/const kinds = \[\.\.\.AUDITOR_KINDS\]/);
- assert.match(returns,/approverRole === "auditor" &&\s*approvalExecution\?\.approval_kind === "return_refund"/);
- assert.match(sales,/approverRole === "auditor" &&\s*\["sale_edit", "sale_void"\]\.includes\(approvalExecution\?\.approval_kind\)/);
- assert.match(launcher,/\["manager","auditor"\]\.includes\(role\)/);
+ assert.match(service,/const kinds = \[\.\.\.AUDIT_VISIBLE_KINDS\]/);
+ assert.match(returns,/approverRole === "manager" &&\s*approvalExecution\?\.approval_kind === "return_refund"/);
+ assert.match(returns,/recordManagerRefundAlerts\(connection,managerRefundAlert\)/);
+ assert.match(returns,/await connection.commit\(\);\s*const notification=managerRefundAlert\?await notifyRefundChange/);
+ assert.match(sales,/if \(approverRole !== "admin"\)/);
+ assert.match(launcher,/if \(!isAdmin\) return false/);
 });

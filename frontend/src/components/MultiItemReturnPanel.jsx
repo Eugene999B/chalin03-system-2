@@ -43,11 +43,13 @@ export default function MultiItemReturnPanel({
   storeCode,
   storeName,
   onResult,
+  requestOnly=false,
+  manager=false,
 }) {
   const [lines, setLines] = useState([]);
   const [reason, setReason] = useState("");
   const [outcome, setOutcome] =
-    useState("stock_only");
+    useState(requestOnly ? "refund" : "stock_only");
 
   const [refundDetails, setRefundDetails] =
     useState(initialRefundDetails);
@@ -64,10 +66,10 @@ export default function MultiItemReturnPanel({
   useEffect(() => {
     setLines((saleItems || []).map(makeLine));
     setReason("");
-    setOutcome("stock_only");
+    setOutcome(requestOnly ? "refund" : "stock_only");
     setRefundDetails(initialRefundDetails());
     setError("");
-  }, [saleId, saleItems]);
+  }, [saleId, saleItems, requestOnly]);
 
   const selectedLines = useMemo(
     () =>
@@ -246,6 +248,7 @@ export default function MultiItemReturnPanel({
   }
 
   function validate() {
+    if (requestOnly && outcome !== "refund") return "Submit a refund request for administrator review.";
     if (!saleId) {
       return "Select the customer's receipt first.";
     }
@@ -401,7 +404,7 @@ export default function MultiItemReturnPanel({
       await onResult({
         message:
           outcome === "refund"
-            ? `${completed} refund request${completed === 1 ? "" : "s"} sent for independent approval. No stock or refund records change until approval.`
+            ? `${completed} refund request${completed === 1 ? "" : "s"} ${manager ? "prepared for your confirmation in Approval Centre" : "sent for administrator approval"}. No stock or refund records change until confirmation.`
             : `${completed} returned product${completed === 1 ? "" : "s"} recorded successfully.`,
         error: "",
         pendingApproval: outcome === "refund",
@@ -601,12 +604,12 @@ export default function MultiItemReturnPanel({
               )
             }
           >
-            <option value="stock_only">
+            {!requestOnly && <option value="stock_only">
               Stock only — no money returned
-            </option>
+            </option>}
 
             <option value="refund">
-              Financial refund — send to admin
+              {manager ? "Financial refund — confirm in Approval Centre" : "Financial refund — send to admin"}
             </option>
           </select>
         </label>
@@ -615,12 +618,10 @@ export default function MultiItemReturnPanel({
       {outcome === "refund" ? (
         <section className="returns-batch-approval">
           <h3>
-            Remote independent approval
+            {manager ? "Manager confirmation" : "Administrator approval"}
           </h3>
           <p>
-            The refund request will appear in each authorized reviewer's
-            Approval Centre. No reviewer password is entered on this device,
-            and no stock or money record changes until approval.
+            {manager ? "Confirm your prepared refund with your own credentials in Approval Centre. The Boss, administrators and auditor are notified when it executes." : "An administrator reviews the request in Approval Centre. No stock or money record changes until approval."}
           </p>
 
           <div className="returns-control-grid">
@@ -712,7 +713,7 @@ export default function MultiItemReturnPanel({
             ? "Sending Approval Requests…"
             : "Saving Selected Returns…"
           : outcome === "refund"
-          ? `Send ${selectedLines.length || ""} Refund Request${selectedLines.length === 1 ? "" : "s"} to Admin`
+          ? `Send ${selectedLines.length || ""} Refund Request${selectedLines.length === 1 ? "" : "s"} ${manager ? "for Confirmation" : "to Admin"}`
           : `Save ${selectedLines.length || ""} Selected Return${selectedLines.length === 1 ? "" : "s"}`}
       </button>
     </form>
