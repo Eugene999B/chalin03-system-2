@@ -142,6 +142,20 @@ export const CHRISTMAS_RECORDINGS=[
     "hashPrefix": "59"
   }
 ];
+// Shuffle the entire catalogue, including the opener. Keep each recording once
+// per cycle and avoid repeating the previous track at a cycle/session boundary.
+export function shuffleChristmasRecordings(previousFile="",random=Math.random){
+ const tracks=[...CHRISTMAS_RECORDINGS];
+ for(let i=tracks.length-1;i>0;i--){
+  const j=Math.floor(random()*(i+1));
+  [tracks[i],tracks[j]]=[tracks[j],tracks[i]];
+ }
+ if(tracks.length>1&&tracks[0].file===previousFile){
+  const j=1+Math.floor(random()*(tracks.length-1));
+  [tracks[0],tracks[j]]=[tracks[j],tracks[0]];
+ }
+ return tracks;
+}
 export function recordingSource(track,original=false){
  const file=encodeURIComponent(track.file.replaceAll(" ","_")),path=track.hashPrefix[0]+"/"+track.hashPrefix+"/"+file;
  const base="https://upload.wikimedia.org/wikipedia/commons/";
