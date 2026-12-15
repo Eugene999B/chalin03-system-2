@@ -101,8 +101,9 @@ export default function ChristmasExperience(){
  const audioRef=useRef(null),greeted=useRef(false),playlist=useRef(null),index=useRef(0),failures=useRef(0),speechTimer=useRef(0),portalRef=useRef(false);
  const hostname=window.location.hostname;
  const staffHost=["staff.chalin03.com","work.chalin03.com"].includes(hostname);
+ const companyHost=hostname==="chalin03.com"||hostname.endsWith(".chalin03.com");
  const publicPath=["/shop","/enquire","/excavators","/heavy-machines","/motorcycles","/automobiles","/gold","/machine-transport","/equipment-hire-services","/customer-help"].includes(location.pathname);
- const portal=season&&isLoggedIn&&!loading&&location.pathname!=="/login"&&!publicPath&&(staffHost||!hostname.endsWith("chalin03.com")||location.pathname!=="/");
+ const portal=season&&isLoggedIn&&!loading&&location.pathname!=="/login"&&!publicPath&&(staffHost||!companyHost||location.pathname!=="/");
  useEffect(()=>{const timer=window.setInterval(()=>setSeason(christmasSeason()),60000);const sync=e=>setSound(Boolean(e.detail));window.addEventListener(soundEvent,sync);return()=>{window.clearInterval(timer);window.removeEventListener(soundEvent,sync);};},[]);
  useEffect(()=>{document.documentElement.classList.toggle("chalin-xmas-season",season);return()=>document.documentElement.classList.remove("chalin-xmas-season");},[season]);
  useEffect(()=>{
