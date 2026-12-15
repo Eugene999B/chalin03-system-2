@@ -244,7 +244,8 @@ export default function BusinessWorkspaceLayout({
             <button type="button" onClick={switchBusiness}>Switch Business</button>
           </div>
         </header>
-        <main className="bwl-content"><ChristmasGreeting kind="portal"/><DebtorIdentityStaffAnnouncement /><Outlet /></main>
+        <ChristmasGreeting kind="portal"/>
+        <main className="bwl-content"><DebtorIdentityStaffAnnouncement /><Outlet /></main>
       </div>
     </div>
   );
