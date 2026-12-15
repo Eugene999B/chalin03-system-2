@@ -50,12 +50,13 @@ function stopAudio(engine){
  window.clearTimeout(engine.timer);
  for(const node of engine.nodes){try{node.stop();}catch{/* already ended */}}
  engine.nodes.clear();
+ engine.output?.disconnect();engine.output=null;
 }
 function playCarol(engine,index,onFinish,volume){
  stopAudio(engine);
  const song=CHRISTMAS_CAROLS[index],ctx=engine.ctx;
  const output=ctx.createGain();output.gain.value=volume;
- output.connect(ctx.destination);
+ output.connect(ctx.destination);engine.output=output;
  let time=ctx.currentTime+.08;
  for(const {frequency,duration} of carolNotes(song)){
   for(const [ratio,strength] of [[1,.29],[2,.045]]){
@@ -70,14 +71,14 @@ function playCarol(engine,index,onFinish,volume){
   time+=duration;
  }
  const wait=Math.max(0,(time-ctx.currentTime)*1000+650);
- engine.timer=window.setTimeout(()=>{output.disconnect();onFinish();},wait);
+ engine.timer=window.setTimeout(()=>{output.disconnect();engine.output=null;onFinish();},wait);
 }
 export default function ChristmasExperience(){
  const {isLoggedIn,loading}=useAuth();
  const location=useLocation();
  const [season,setSeason]=useState(()=>christmasSeason());
  const [sound,setSound]=useState(()=>stored(preferenceKey,"on")!=="off");
- const [playing,setPlaying]=useState(false),[track,setTrack]=useState(0),[volume,setVolume]=useState(.25),[expanded,setExpanded]=useState(false),[blocked,setBlocked]=useState(false);
+ const [playing,setPlaying]=useState(false),[track,setTrack]=useState(0),[volume,setVolume]=useState(.25),[expanded,setExpanded]=useState(false),[blocked,setBlocked]=useState(false),[retry,setRetry]=useState(0),[minimized,setMinimized]=useState(false);
  const audio=useRef(null),greeted=useRef(false);
  const hostname=window.location.hostname;
  const staffHost=["staff.chalin03.com","work.chalin03.com"].includes(hostname);
@@ -94,11 +95,11 @@ export default function ChristmasExperience(){
     if(!Audio)return;
     try{audio.current={ctx:new Audio(),timer:0,nodes:new Set()};}catch{return;}
    }
-   audio.current.ctx.resume().then(()=>{if(portal)setBlocked(false);}).catch(()=>{});
+   audio.current.ctx.resume().then(()=>{if(portal&&blocked){setBlocked(false);setRetry(v=>v+1);}}).catch(()=>{});
   };
   document.addEventListener("pointerdown",unlock,{passive:true});document.addEventListener("keydown",unlock);
   return()=>{document.removeEventListener("pointerdown",unlock);document.removeEventListener("keydown",unlock);};
- },[season,sound,portal]);
+ },[season,sound,portal,blocked]);
  useEffect(()=>{
   if(!portal||!sound){stopAudio(audio.current);setPlaying(false);if(!portal)greeted.current=false;return;}
   let active=true;
@@ -118,25 +119,26 @@ export default function ChristmasExperience(){
   }
   start();
   return()=>{active=false;stopAudio(audio.current);};
- },[portal,sound,track,volume,blocked]);
+ },[portal,sound,track,volume,retry]);
  useEffect(()=>()=>{stopAudio(audio.current);audio.current?.ctx.close().catch(()=>{});audio.current=null;},[]);
  async function toggle(){
-  if(playing){setSound(false);remember(preferenceKey,"off");stopAudio(audio.current);setPlaying(false);return;}
+  if(playing){try{window.speechSynthesis?.cancel();}catch{/* optional voice */}setSound(false);remember(preferenceKey,"off");stopAudio(audio.current);setPlaying(false);return;}
   setSound(true);remember(preferenceKey,"on");
   try{
    const Audio=window.AudioContext||window.webkitAudioContext;
    if(!Audio){setBlocked(true);return;}
    if(!audio.current)audio.current={ctx:new Audio(),timer:0,nodes:new Set()};
    await audio.current.ctx.resume();
-   setBlocked(false);
+   setBlocked(false);setRetry(v=>v+1);
   }catch{setBlocked(true);}
  }
  if(!season)return null;
  return <>
   <div className="chalin-xmas-lights" aria-hidden="true">{Array.from({length:20},(_,i)=><i key={i} style={{"--bulb": ["#f0bf62","#d54b55","#50be93","#f8ead2"][i%4]}}/>)}</div>
   <div className="chalin-xmas-snow" aria-hidden="true">{SNOW.map((s,i)=><i key={i} style={{left:s.left+"%",animationDelay:s.delay+"s",animationDuration:s.duration+"s",width:s.size,height:s.size}}/>)}</div>
-  {portal&&<aside className="chalin-xmas-player" aria-label="Christmas music">
-   <div className="chalin-xmas-player-row"><span aria-hidden="true" className="chalin-xmas-player-icon">♫</span><div><small>CHRISTMAS RADIO</small><strong>{CHRISTMAS_CAROLS[track].title}</strong></div><button type="button" onClick={toggle} aria-label={playing?"Pause Christmas music":"Play Christmas music"}>{playing?"Ⅱ":"▶"}</button><button type="button" onClick={()=>setExpanded(v=>!v)} aria-label="Christmas music options" aria-expanded={expanded}>⋯</button></div>
+  {portal&&minimized&&<button type="button" className="chalin-xmas-player-mini" aria-label="Show Christmas music controls" onClick={()=>setMinimized(false)}>♫</button>}
+  {portal&&!minimized&&<aside className="chalin-xmas-player" aria-label="Christmas music">
+   <div className="chalin-xmas-player-row"><span aria-hidden="true" className="chalin-xmas-player-icon">♫</span><div><small>CHRISTMAS RADIO</small><strong>{CHRISTMAS_CAROLS[track].title}</strong></div><button type="button" onClick={toggle} aria-label={playing?"Pause Christmas music":"Play Christmas music"}>{playing?"Ⅱ":"▶"}</button><button type="button" onClick={()=>setExpanded(v=>!v)} aria-label="Christmas music options" aria-expanded={expanded}>⋯</button><button type="button" onClick={()=>{setExpanded(false);setMinimized(true);}} aria-label="Minimize Christmas music controls">−</button></div>
    {blocked&&<p className="chalin-xmas-audio-note">Tap play to enable sound on this device.</p>}
    {expanded&&<div className="chalin-xmas-player-options"><label>Choose a carol<select value={track} onChange={e=>setTrack(Number(e.target.value))}>{CHRISTMAS_CAROLS.map((song,i)=><option key={song.title} value={i}>{song.title}</option>)}</select></label><label>Volume<input type="range" min="0.05" max=".55" step=".05" value={volume} onChange={e=>setVolume(Number(e.target.value))}/></label><div><button type="button" onClick={()=>setTrack(i=>(i+CHRISTMAS_CAROLS.length-1)%CHRISTMAS_CAROLS.length)}>Previous</button><button type="button" onClick={()=>setTrack(i=>(i+1)%CHRISTMAS_CAROLS.length)}>Next carol</button></div><small>Traditional instrumental carols · {CHRISTMAS_CAROLS.length} tracks</small></div>}
   </aside>}
