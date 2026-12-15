@@ -52,15 +52,15 @@ test("stored requests are tamper checked and cannot contain administrator passwo
   );
 });
 
-test("administrator may self-approve only return refunds and password verification remains mandatory", () => {
+test("administrator or manager may confirm their own refund; protected verification remains mandatory", () => {
   const service = read("backend/services/operationalApprovalService.js");
 
-  assert.match(service, /approvalKind === "product_price_change"/);
-  assert.match(service, /canChangeMasterPriceDirectly\(reviewer, connection\)/);
+  assert.match(service, /priceReviewSessionVerified/);
+  assert.match(service, /canReviewOperationalKind\(String\(reviewer.role\).toLowerCase\(\),approvalKind\)/);
   assert.match(service, /activeRole === "admin"/);
   assert.match(service, /const selfApproval =[\s\S]*request\.requested_by[\s\S]*getUserId\(req\)/);
   assert.match(service, /const adminReturnSelfApproval =[\s\S]*getRole\(req\) === "admin"[\s\S]*request\.approval_kind === "return_refund"/);
-  assert.match(service, /if \(selfApproval && !adminReturnSelfApproval\)/);
+  assert.match(service, /if \(selfApproval && !adminReturnSelfApproval && !managerReturnSelfApproval\)/);
   assert.match(service, /SELF_APPROVAL_FORBIDDEN/);
   assert.match(service, /bcrypt\.compare/);
   assert.match(service, /userCanAccessBranch/);
