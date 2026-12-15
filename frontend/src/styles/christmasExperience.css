@@ -67,3 +67,10 @@
 @media(max-width:600px){.chalin-xmas-greeting{gap:6px;padding:15px 13px}.chalin-xmas-art{width:29%;min-width:70px}.chalin-xmas-copy strong{font-size:24px}.chalin-xmas-greeting--login .chalin-xmas-copy strong{font-size:20px}.chalin-xmas-greeting--login .chalin-xmas-copy span{font-size:11px}.chalin-xmas-player{width:min(280px,calc(100vw - 24px));bottom:max(12px,env(safe-area-inset-bottom));padding:8px}.chalin-xmas-snow{opacity:.38}}
 @media(prefers-reduced-motion:reduce){.chalin-xmas-season .chalin-xmas-sleigh,.chalin-xmas-season .chalin-xmas-lights i,.chalin-xmas-season .chalin-xmas-progress i{animation:none!important}.chalin-xmas-season .chalin-xmas-snow{display:none!important}}
 @media print{.chalin-xmas-lights,.chalin-xmas-snow,.chalin-xmas-greeting,.chalin-xmas-player,.chalin-xmas-loading{display:none!important}}
+
+.chalin-xmas-greeting--portal{margin:10px 12px 14px;padding:16px 22px}
+.chalin-xmas-greeting--portal .chalin-xmas-copy strong{font-size:clamp(22px,3vw,34px)}
+.chalin-xmas-greeting--portal .chalin-xmas-art{width:min(25%,200px)}
+.chalin-xmas-player-mini{position:fixed;right:max(12px,env(safe-area-inset-right));bottom:max(14px,env(safe-area-inset-bottom));z-index:120;width:42px;height:42px;border:1px solid #d2b66e;border-radius:50%;background:#092f2b!important;color:#ffdf98!important;font-size:23px;box-shadow:0 5px 16px #071e2355;cursor:pointer}
+@media(max-width:600px){.chalin-xmas-greeting--portal{margin:8px 6px 12px;padding:12px}.chalin-xmas-player-row{gap:5px}.chalin-xmas-player-row button{padding:4px 7px}}
+@media print{.chalin-xmas-player-mini{display:none!important}}
