@@ -17,6 +17,9 @@ const EMPTY_FORM = {
 export default function ReturnsPage() {
   const { user, branchId, branchCode, branchName, branchLocation } = useAuth();
   const role = String(user?.role || "").toLowerCase();
+  const requestOnly = !["admin","manager"].includes(role);
+  const canReadHistory = ["admin","manager","auditor"].includes(role);
+  const defaultForm = () => ({...EMPTY_FORM, return_type: requestOnly ? "refund" : "stock_only"});
 
   const currentStoreCode =
     branchCode || user?.branch_code || user?.selected_branch?.branch_code ||
@@ -42,7 +45,7 @@ export default function ReturnsPage() {
   const [returnSearch, setReturnSearch] = useState("");
   const [from, setFrom] = useState("");
   const [to, setTo] = useState("");
-  const [form, setForm] = useState(EMPTY_FORM);
+  const [form, setForm] = useState(defaultForm);
   const [saving, setSaving] = useState(false);
   const [refundQuote, setRefundQuote] = useState(null);
   const [refundQuoteError, setRefundQuoteError] = useState("");
@@ -125,6 +128,7 @@ export default function ReturnsPage() {
   }
 
   async function loadReturns() {
+    if (!canReadHistory) return;
     const response = await axiosClient.get("/returns", {
       params: { search: returnSearch, from, to },
     });
@@ -140,14 +144,13 @@ export default function ReturnsPage() {
       setError(
         apiMessage(
           requestError,
-          "Failed to load returns. Make sure you are admin or manager."
+          "Failed to load returns."
         )
       );
     }
   }
 
   async function loadSaleItems(saleId) {
-    setMessage("");
     setError("");
     if (!saleId) {
       setSelectedSale(null);
@@ -167,7 +170,7 @@ export default function ReturnsPage() {
           response.data.sale?.branch_location || response.data.sale?.store_location || currentStoreLocation,
       });
       setSaleItems(response.data.items || []);
-      setForm(EMPTY_FORM);
+      setForm(defaultForm());
     } catch (requestError) {
       setError(apiMessage(requestError, "Failed to load sale items."));
     }
@@ -178,7 +181,7 @@ export default function ReturnsPage() {
     setSelectedSaleId("");
     setSelectedSale(null);
     setSaleItems([]);
-    setForm(EMPTY_FORM);
+    setForm(defaultForm());
     loadPageData();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [branchId]);
@@ -212,6 +215,7 @@ export default function ReturnsPage() {
     }
 
     const isRefund = form.return_type === "refund";
+    if (requestOnly && !isRefund) { setError("Submit a financial refund request for administrator review."); return; }
     if (isRefund) {
       const refundAmount = Number(form.refund_amount || 0);
       if (!Number.isFinite(refundAmount) || refundAmount <= 0) {
@@ -260,7 +264,7 @@ export default function ReturnsPage() {
         : await axiosClient.post("/returns", payload);
 
       setMessage(response.data.message || "Return processed successfully.");
-      setForm(EMPTY_FORM);
+      setForm(defaultForm());
 
       if (isRefund) {
         await Promise.all([loadSaleItems(selectedSaleId), loadSales()]);
@@ -293,7 +297,7 @@ export default function ReturnsPage() {
     }
   }
 
-  if (!["admin", "manager"].includes(role)) {
+  if (!["admin", "manager", "auditor", "cashier", "staff"].includes(role)) {
     return (
       <div>
         <div className="page-header">
@@ -305,7 +309,7 @@ export default function ReturnsPage() {
           </div>
         </div>
         <div className="error-box">
-          Only admin and manager accounts can record returned items.
+          This account cannot submit refund requests.
         </div>
       </div>
     );
@@ -337,15 +341,14 @@ export default function ReturnsPage() {
         {currentStoreLocation ? ` - ${currentStoreLocation}` : ""}
         <br />
         <small>
-          Refund requests do not change stock, cash, debt or the original sale
-          until an authorized independent reviewer approves from their own account.
+          {role === "manager" ? "Refunds take effect only after your verified confirmation in Approval Centre. The Boss, administrators and auditor are notified automatically." : "Refund requests do not change stock, cash, debt or the original sale until administrator approval."}
         </small>
       </div>
 
       {message && <div className="success-box">{message}</div>}
       {error && <div className="error-box">{error}</div>}
 
-      <div className="cards-grid returns-summary-grid">
+      {canReadHistory && <div className="cards-grid returns-summary-grid">
         <div className="stat-card">
           <span>{currentStoreCode} Total Return Records</span>
           <strong>{summary.return_count || 0}</strong>
@@ -358,7 +361,7 @@ export default function ReturnsPage() {
           <span>{currentStoreCode} Executed Refunds</span>
           <strong>{formatMoney(summary.total_refunded || 0)}</strong>
         </div>
-      </div>
+      </div>}
 
       <div className="two-column returns-grid">
         <div className="section-card">
@@ -402,6 +405,8 @@ export default function ReturnsPage() {
           storeCode={currentStoreCode}
           storeName={currentStoreName}
           onResult={handleMultiReturnResult}
+          requestOnly={requestOnly}
+          manager={role === "manager"}
         />
 
         <details className="section-card returns-single-fallback">
@@ -448,7 +453,7 @@ export default function ReturnsPage() {
               <label>
                 Return Outcome
                 <select name="return_type" value={form.return_type} onChange={handleFormChange}>
-                  <option value="stock_only">Stock only — no money returned</option>
+                  {!requestOnly && <option value="stock_only">Stock only — no money returned</option>}
                   <option value="refund">Financial refund — independent approval</option>
                 </select>
               </label>
@@ -503,7 +508,7 @@ export default function ReturnsPage() {
               {saving
                 ? "Processing..."
                 : form.return_type === "refund"
-                ? "Send Refund for Approval"
+                ? role === "manager" ? "Prepare Refund for Confirmation" : "Send Refund for Approval"
                 : "Save Stock-Only Return"}
             </button>
           </form>
@@ -534,6 +539,7 @@ export default function ReturnsPage() {
         </div>
       )}
 
+      {canReadHistory && <>
       <div className="section-card">
         <h2>Filter Return Records - {currentStoreCode}</h2>
         <div className="filter-grid">
@@ -586,6 +592,7 @@ export default function ReturnsPage() {
           </div>
         )}
       </div>
+      </>}
     </div>
   );
 }
