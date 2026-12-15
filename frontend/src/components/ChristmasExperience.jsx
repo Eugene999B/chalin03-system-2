@@ -1,4 +1,4 @@
-import {useEffect,useRef,useState} from "react";
+import {useEffect,useId,useRef,useState} from "react";
 import {useLocation} from "react-router";
 import {useAuth} from "../context/AuthContext";
 import {christmasSeason} from "../utils/christmasCarols";
@@ -48,11 +48,12 @@ export function ChristmasSleigh(){
 }
 
 function FestiveScene(){
+ const hillId=useId();
  return <div className="chalin-grand-scene" aria-hidden="true">
  <div className="chalin-grand-moon"/><div className="chalin-grand-starfield"/>
  <svg className="chalin-grand-village" viewBox="0 0 560 240" preserveAspectRatio="xMidYMid slice">
- <defs><linearGradient id="xmas-snowhill" x2="0" y2="1"><stop stopColor="#e3f1eb"/><stop offset="1" stopColor="#99c0b5"/></linearGradient></defs>
- <path d="M0 182Q95 142 190 181T350 165T560 175V240H0Z" fill="#416d5b"/><path d="M0 199Q120 173 245 211T560 193V240H0Z" fill="url(#xmas-snowhill)"/>
+ <defs><linearGradient id={hillId} x2="0%" y2="100%"><stop stopColor="#e3f1eb"/><stop offset="1" stopColor="#99c0b5"/></linearGradient></defs>
+ <path d="M0 182Q95 142 190 181T350 165T560 175V240H0Z" fill="#416d5b"/><path d="M0 199Q120 173 245 211T560 193V240H0Z" fill={`url(#${hillId})`}/>
  {Array.from({length:9},(_,i)=><g key={i} transform={`translate(${i*66-12},${155+(i%3)*9})`}><path d="M0 39 20 8 13 8 27 -17 41 8 34 8 54 39Z" fill={i%2?"#153e36":"#285744"}/><path d="M8 26 20 8 13 8 27 -17 41 8 34 8 45 26 27 20Z" fill="#cde2d8" opacity=".65"/></g>)}
  {[20,92,420,478].map((x,i)=><g key={x} transform={`translate(${x},${176+i%2*10})`}><rect x="0" y="8" width="45" height="35" rx="2" fill={i%2?"#a83a43":"#6a4033"}/><path d="M-6 9 22-13 51 9Z" fill="#f3e9d5"/><rect x="7" y="16" width="10" height="12" rx="1" fill="#ffd16a"/><rect x="27" y="16" width="10" height="12" rx="1" fill="#ffd16a"/><rect x="19" y="29" width="9" height="14" fill="#532c29"/></g>)}
  </svg>
@@ -115,7 +116,7 @@ export default function ChristmasExperience(){
   const audio=new Audio();
   audio.preload="auto";audio.volume=.45;audioRef.current=audio;
   playlist.current=shuffledTracks();index.current=0;failures.current=0;
-  let active=true;
+  let active=true,original=false;
   const attempt=()=>{
    if(!active||!portalRef.current)return;
    // Respect browser autoplay policy. Retry only on actual user interactions if denied.
@@ -128,11 +129,12 @@ export default function ChristmasExperience(){
   };
   const advance=()=>{
    if(!active||!portalRef.current)return;
+   original=false;
    index.current++;
    if(index.current>=playlist.current.length){playlist.current=shuffledTracks();index.current=0;}
    audio.src=recordingSource(playlist.current[index.current]);attempt();
   };
-  const handleError=()=>{if(!active)return;failures.current++;if(failures.current<CHRISTMAS_RECORDINGS.length)advance();else audio.pause();};
+  const handleError=()=>{if(!active)return;const track=playlist.current[index.current];if(!original&&/\.(ogg|oga)$/i.test(track.file)){original=true;audio.src=recordingSource(track,true);attempt();return;}failures.current++;if(failures.current<CHRISTMAS_RECORDINGS.length)advance();else audio.pause();};
   const unlock=()=>{if(audio.paused&&failures.current<CHRISTMAS_RECORDINGS.length)attempt();};
   audio.addEventListener("ended",advance);audio.addEventListener("error",handleError);
   document.addEventListener("pointerdown",unlock,{passive:true});document.addEventListener("keydown",unlock);
