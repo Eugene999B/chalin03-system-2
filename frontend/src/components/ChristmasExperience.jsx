@@ -2,7 +2,7 @@ import {useEffect,useId,useRef,useState} from "react";
 import {useLocation} from "react-router";
 import {useAuth} from "../context/AuthContext";
 import {christmasSeason} from "../utils/christmasCarols";
-import {CHRISTMAS_RECORDINGS,recordingSource,recordingCredit,christmasCountdown} from "../utils/christmasRecordings";
+import {CHRISTMAS_RECORDINGS,recordingSource,recordingCredit,christmasCountdown,shuffleChristmasRecordings} from "../utils/christmasRecordings";
 import "../styles/christmasExperience.css";
 
 const SNOW=Array.from({length:32},(_,i)=>({left:(i*37.7)%100,delay:-(i*1.83)%17,duration:10+(i%6)*2,size:3+(i%4)*2}));
@@ -10,13 +10,9 @@ const soundStorageName="chalin03-christmas-sound";
 const soundEvent="chalin03-festive-sound-change";
 function soundEnabled(){try{return localStorage.getItem(soundStorageName)!=="off";}catch{return true;}}
 function setSoundEnabled(enabled){try{localStorage.setItem(soundStorageName,enabled?"on":"off");}catch{/* storage disabled */}window.dispatchEvent(new CustomEvent(soundEvent,{detail:enabled}));}
-function shuffledTracks(){
- const tracks=[...CHRISTMAS_RECORDINGS];
- // Lead with a real choir/orchestra, then shuffle the rest.
- const first=tracks.shift();
- for(let i=tracks.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[tracks[i],tracks[j]]=[tracks[j],tracks[i]];}
- return [first,...tracks];
-}
+const lastTrackStorageName="chalin03-christmas-last-recording";
+function lastRecording(){try{return localStorage.getItem(lastTrackStorageName)||"";}catch{return "";}}
+function rememberRecording(file){try{localStorage.setItem(lastTrackStorageName,file);}catch{/* storage disabled */}}
 function speakGreeting(audio){
  try{if(!window.speechSynthesis||typeof SpeechSynthesisUtterance==="undefined")return;
  const voice=new SpeechSynthesisUtterance("Ho ho ho! Merry Christmas! Welcome to Chalin O Three. May this festive season bring you happiness, success and prosperity!");
@@ -116,14 +112,18 @@ export default function ChristmasExperience(){
   }
   const audio=new Audio();
   audio.preload="auto";audio.volume=.45;audioRef.current=audio;
-  playlist.current=shuffledTracks();index.current=0;failures.current=0;
+  let lastPlayed=lastRecording();
+  playlist.current=shuffleChristmasRecordings(lastPlayed);index.current=0;failures.current=0;
   let active=true,original=false;
   const attempt=()=>{
    if(!active||!portalRef.current)return;
    // Respect browser autoplay policy. Retry only on actual user interactions if denied.
-   if(!audio.src)audio.src=recordingSource(playlist.current[index.current]);
+   const track=playlist.current[index.current];
+   if(!audio.src)audio.src=recordingSource(track);
    audio.play().then(()=>{
     if(!active||!portalRef.current){audio.pause();return;}
+    if(playlist.current[index.current]!==track)return;
+    lastPlayed=track.file;rememberRecording(lastPlayed);
     failures.current=0;
     if(!greeted.current){greeted.current=true;speechTimer.current=speakGreeting(audio)||0;}
    }).catch(()=>{});
@@ -132,7 +132,7 @@ export default function ChristmasExperience(){
    if(!active||!portalRef.current)return;
    original=false;
    index.current++;
-   if(index.current>=playlist.current.length){playlist.current=shuffledTracks();index.current=0;}
+   if(index.current>=playlist.current.length){playlist.current=shuffleChristmasRecordings(lastPlayed);index.current=0;}
    audio.src=recordingSource(playlist.current[index.current]);attempt();
   };
   const handleError=()=>{if(!active)return;const track=playlist.current[index.current];if(!original&&/\.(ogg|oga)$/i.test(track.file)){original=true;audio.src=recordingSource(track,true);attempt();return;}failures.current++;if(failures.current<CHRISTMAS_RECORDINGS.length)advance();else audio.pause();};
