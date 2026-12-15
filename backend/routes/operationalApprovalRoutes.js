@@ -38,13 +38,13 @@ function requireEmployee(req,res,next) {
 
 async function requireAuthorizedReviewer(req,res,next) {
   const role=getRole(req),id=positiveInteger(req.params.id);
-  if(!["admin","manager"].includes(role))return res.status(403).json({status:"error",code:"REVIEWER_NOT_AUTHORIZED",message:"Only administrators review staff requests. Managers may confirm their own refunds."});
+  if(!["admin","manager"].includes(role))return res.status(403).json({status:"error",code:"REVIEWER_NOT_AUTHORIZED",message:"Administrators review staff requests; managers review eligible price and refund requests."});
   if(!id)return res.status(400).json({status:"error",message:"Select a valid request."});
   try{
-    const [rows]=await pool.query("SELECT approval_kind,branch_id,requested_by FROM audit_unlock_requests WHERE id=? LIMIT 1",[id]);
+    const [rows]=await pool.query("SELECT aur.approval_kind,aur.branch_id,aur.requested_by,u.role AS requested_by_role FROM audit_unlock_requests aur LEFT JOIN users u ON u.id=aur.requested_by WHERE aur.id=? LIMIT 1",[id]);
     const request=rows[0];
     if(!request)return res.status(404).json({status:"error",message:"Approval request not found."});
-    if(!canReviewOperationalKind(role,request.approval_kind)||(role==="manager"&&Number(request.branch_id)!==getBranchId(req))||!managerCanReviewRequest(role,getUserId(req),request))return res.status(403).json({status:"error",code:"REVIEWER_NOT_AUTHORIZED",message:"This request requires an authorized administrator or the manager who submitted the refund."});
+    if(!canReviewOperationalKind(role,request.approval_kind)||(role==="manager"&&Number(request.branch_id)!==getBranchId(req))||!managerCanReviewRequest(role,getUserId(req),request))return res.status(403).json({status:"error",code:"REVIEWER_NOT_AUTHORIZED",message:"This request requires an administrator or a manager authorized for this price/refund request."});
     return next();
   }catch(error){return sendError(res,error,"Could not verify reviewer authority.");}
 }
@@ -342,7 +342,7 @@ async function createReturnRefundRequest(req, res) {
       duplicate: created.duplicate,
       message: created.duplicate
         ? "This refund request is already waiting for independent approval."
-        : getRole(req)==="manager" ? "Refund prepared. Confirm it with your own credential in Approval Centre to process it and notify the Boss, administrators and auditor." : "Refund request sent for administrator review. No stock or refund record has changed yet.",
+        : getRole(req)==="manager" ? "Refund prepared. Confirm it with your own credential in Approval Centre to process it and notify the Boss, administrators and auditor." : "Refund request sent for authorized manager or administrator review. No stock or refund record has changed yet.",
       request: {
         id: created.request.id,
         request_code: created.request.request_code,
