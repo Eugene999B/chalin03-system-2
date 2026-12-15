@@ -883,7 +883,7 @@ function validateReturnCreateRequest({ body, approvalExecution }) {
       addError(
         errors,
         "body.approver_username",
-        "A different manager or administrator must approve a financial refund.",
+        "An authorized independent reviewer must approve a financial refund.",
         "REFUND_APPROVER_REQUIRED"
       );
     }
