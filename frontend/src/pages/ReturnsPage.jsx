@@ -215,7 +215,7 @@ export default function ReturnsPage() {
     }
 
     const isRefund = form.return_type === "refund";
-    if (requestOnly && !isRefund) { setError("Submit a financial refund request for administrator review."); return; }
+    if (requestOnly && !isRefund) { setError("Submit a financial refund request for manager or administrator review."); return; }
     if (isRefund) {
       const refundAmount = Number(form.refund_amount || 0);
       if (!Number.isFinite(refundAmount) || refundAmount <= 0) {
@@ -341,7 +341,7 @@ export default function ReturnsPage() {
         {currentStoreLocation ? ` - ${currentStoreLocation}` : ""}
         <br />
         <small>
-          {role === "manager" ? "Refunds take effect only after your verified confirmation in Approval Centre. The Boss, administrators and auditor are notified automatically." : "Refund requests do not change stock, cash, debt or the original sale until administrator approval."}
+          {role === "manager" ? "Refunds take effect only after your verified confirmation in Approval Centre. The Boss, administrators and auditor are notified automatically." : "Refund requests do not change stock, cash, debt or the original sale until authorized manager or administrator approval."}
         </small>
       </div>
 
