@@ -57,6 +57,7 @@ async function operationalApprovalExecutionMiddleware(req, res, next) {
               requester.id AS requester_id,
               requester.full_name AS requester_full_name,
               requester.username AS requester_username,
+              requester.role AS requested_by_role,
               requester.is_active AS requester_is_active,
               b.code AS branch_code,
               b.name AS branch_name,
@@ -157,6 +158,9 @@ async function operationalApprovalExecutionMiddleware(req, res, next) {
       approval_kind: request.approval_kind,
       requested_by: request.requested_by,
       approved_by: originalAdminId,
+      requester_role: request.requested_by_role,
+      reviewer_role: originalAdmin.role,
+      reviewer_name: originalAdmin.full_name || originalAdmin.username,
       actor: req.user,
     };
 
