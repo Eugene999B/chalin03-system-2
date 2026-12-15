@@ -14,6 +14,30 @@ export const CHRISTMAS_RECORDINGS=[
     "license": "CC BY 3.0"
   },
   {
+    "title": "Carols of the Season",
+    "file": "Carols of the Season - Singing Sergeants - United States Air Force Band.mp3",
+    "artist": "Singing Sergeants, United States Air Force Band",
+    "license": "Public domain"
+  },
+  {
+    "title": "Celebration of Carols",
+    "file": "Celebration of Carols - Concert Band - United States Air Force Band of the Rockies.mp3",
+    "artist": "United States Air Force Band of the Rockies",
+    "license": "Public domain"
+  },
+  {
+    "title": "Here We Come A-Wassailing",
+    "file": "Here We Come A'Wassailing - Singing Sergeants - United States Air Force Band.mp3",
+    "artist": "Singing Sergeants, United States Air Force Band",
+    "license": "Public domain"
+  },
+  {
+    "title": "Carol of the Bells",
+    "file": "Carol of the Bells - Concert Band - United States Air Force Band of the Rockies.mp3",
+    "artist": "United States Air Force Band of the Rockies",
+    "license": "Public domain"
+  },
+  {
     "title": "Auld Lang Cha Cha Cha",
     "file": "Auld Lang Cha Cha Cha.ogg",
     "artist": "Airmen of Note; arrangement Joe Jackson",
@@ -26,16 +50,34 @@ export const CHRISTMAS_RECORDINGS=[
     "license": "Public domain"
   },
   {
-    "title": "O Holy Night",
-    "file": "Cantique de Noël (O Holy Night) - Concert Band - United States Air Force Band of the Golden West.mp3",
-    "artist": "United States Air Force Band of the Golden West",
-    "license": "Public domain"
+    "title": "Up on a Housetop",
+    "file": "Up on a Housetop (ISRC USUAN1100365).mp3",
+    "artist": "Kevin MacLeod (incompetech.com)",
+    "license": "CC BY 3.0"
   },
   {
     "title": "We Wish You a Merry Christmas",
     "file": "We Wish you a Merry Christmas (ISRC USUAN1100369).mp3",
     "artist": "Kevin MacLeod (incompetech.com)",
     "license": "CC BY 3.0"
+  },
+  {
+    "title": "Angels We Have Heard on High",
+    "file": "Angels We Have Heard on High (ISRC USUAN1100329).mp3",
+    "artist": "Kevin MacLeod (incompetech.com)",
+    "license": "CC BY 3.0"
+  },
+  {
+    "title": "A Christmas Overture",
+    "file": "A Christmas Overture - Concert Band - United States Air Force Reserve Band.mp3",
+    "artist": "United States Air Force Reserve Band",
+    "license": "Public domain"
+  },
+  {
+    "title": "O Holy Night",
+    "file": "Cantique de Noël (O Holy Night) - Concert Band - United States Air Force Band of the Golden West.mp3",
+    "artist": "United States Air Force Band of the Golden West",
+    "license": "Public domain"
   },
   {
     "title": "O Little Town of Bethlehem",
@@ -48,6 +90,36 @@ export const CHRISTMAS_RECORDINGS=[
     "file": "Jingle Bells (Calm) (ISRC USUAN1100188).mp3",
     "artist": "Kevin MacLeod (incompetech.com)",
     "license": "CC BY 3.0"
+  },
+  {
+    "title": "Deck the Halls A",
+    "file": "Deck the Halls A (Kevin MacLeod) (ISRC USUAN1100263).oga",
+    "artist": "Kevin MacLeod (incompetech.com)",
+    "license": "CC BY 3.0"
+  },
+  {
+    "title": "It Came Upon a Midnight Clear",
+    "file": "It Came Upon a Midnight Clear (ISRC USUAN1100191).mp3",
+    "artist": "Kevin MacLeod (incompetech.com)",
+    "license": "CC BY 3.0"
+  },
+  {
+    "title": "O Holy Night — instrumental",
+    "file": "Oh Holy Night (ISRC USUAN1100127).mp3",
+    "artist": "Kevin MacLeod (incompetech.com)",
+    "license": "CC BY 3.0"
+  },
+  {
+    "title": "Hark! The Herald Angels Sing",
+    "file": "HWW Hark The Herald.ogg",
+    "artist": "Richard MS Irwin (Hymns Without Words)",
+    "license": "CC BY-SA 4.0"
+  },
+  {
+    "title": "The First Noel",
+    "file": "HWW The first Nowell.ogg",
+    "artist": "Richard MS Irwin (Hymns Without Words)",
+    "license": "CC BY-SA 4.0"
   }
 ];
 export function recordingSource(track){return "https://commons.wikimedia.org/wiki/Special:FilePath/"+encodeURIComponent(track.file.replaceAll(" ","_"));}
