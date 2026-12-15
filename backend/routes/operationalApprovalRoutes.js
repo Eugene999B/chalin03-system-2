@@ -47,7 +47,7 @@ function requireAdministrator(req, res, next) {
 }
 
 // Access to the centre is category-scoped by its parent router. Staff see
-// only their own requests; auditors see price approvals in their selected store.
+// only their own requests; delegated reviewers see eligible requests in their selected store.
 function requireEmployee(req,res,next) {
   if (["admin","manager","auditor","cashier","staff"].includes(getRole(req))) return next();
   return res.status(403).json({status:"error",message:"This staff account cannot access approval requests."});
@@ -69,32 +69,18 @@ async function requireAuthorizedReviewer(req,res,next) {
       return next();
     }catch(error){return sendError(res,error,"Could not verify the price reviewer.");}
   }
-  if(role==="manager"){
+  if(role==="manager"||role==="auditor"){
     const id=positiveInteger(req.params.id);if(!id)return res.status(400).json({status:"error",message:"Select a valid request."});
     try{const [rows]=await pool.query("SELECT approval_kind,branch_id,requested_by FROM audit_unlock_requests WHERE id=? LIMIT 1",[id]);const request=rows[0];
       if(!request||Number(request.branch_id)!==getBranchId(req)||!canReviewOperationalKind(role,request.approval_kind))return res.status(403).json({status:"error",code:"REVIEWER_NOT_AUTHORIZED",message:"This request requires another authorized reviewer in the selected store."});
-      if(!managerCanReviewRequest(role,getUserId(req),request))return res.status(403).json({status:"error",code:"SELF_APPROVAL_FORBIDDEN",message:"You cannot approve or reject your own request. Ask another manager or administrator."});
+      if(!managerCanReviewRequest(role,getUserId(req),request))return res.status(403).json({status:"error",code:"SELF_APPROVAL_FORBIDDEN",message:"You cannot approve or reject your own request. Ask another authorized manager, auditor or administrator."});
       return next();
     }catch(error){return sendError(res,error,"Could not verify reviewer authority.");}
   }
-  if(role!=="auditor") return res.status(403).json({
-    status:"error",code:"PRICE_REVIEWER_ONLY",
-    message:"Only a boss/administrator or auditor can approve product price changes."
+  return res.status(403).json({
+    status:"error",code:"REVIEWER_NOT_AUTHORIZED",
+    message:"Only an authorized administrator, manager or auditor can review eligible requests."
   });
-  const requestId=positiveInteger(req.params.id);
-  if(!requestId)return res.status(400).json({status:"error",message:"Select a valid approval request."});
-  try{
-    const [rows]=await pool.query(
-      "SELECT approval_kind,branch_id FROM audit_unlock_requests WHERE id=? LIMIT 1",
-      [requestId]
-    );
-    if(!rows.length||rows[0].approval_kind!=="product_price_change"||
-       Number(rows[0].branch_id)!==getBranchId(req)){
-      return res.status(403).json({status:"error",code:"AUDITOR_PRICE_ONLY",
-        message:"Auditors may review product price requests for their selected store only."});
-    }
-    return next();
-  }catch(error){return sendError(res,error,"Could not verify price-review authority.");}
 }
 
 function sendError(res, error, fallback) {
@@ -362,7 +348,7 @@ async function createReturnRefundRequest(req, res) {
       refundReference ? `Reference ${refundReference}` : "",
       `Requested by ${req.user?.full_name || req.user?.username || `user ${getUserId(req)}`}`,
       `Reason: ${reason}`,
-      "No stock or money record changes until an administrator approves.",
+      "No stock or money record changes until an authorized reviewer approves.",
     ]
       .filter(Boolean)
       .join(" | ");
@@ -389,8 +375,8 @@ async function createReturnRefundRequest(req, res) {
       pending_approval: true,
       duplicate: created.duplicate,
       message: created.duplicate
-        ? "This refund request is already waiting for administrator approval."
-        : "Refund request sent to all authorized administrators. No stock or refund record has changed yet.",
+        ? "This refund request is already waiting for independent approval."
+        : "Refund request sent for authorized review. No stock or refund record has changed yet.",
       request: {
         id: created.request.id,
         request_code: created.request.request_code,
@@ -465,8 +451,8 @@ async function createSaleVoidRequest(req, res) {
       pending_approval: true,
       duplicate: created.duplicate,
       message: created.duplicate
-        ? "This sale-void request is already waiting for administrator approval."
-        : "Sale-void request sent to all authorized administrators. The sale remains unchanged until approval.",
+        ? "This sale-void request is already waiting for independent approval."
+        : "Sale-void request sent for authorized review. The sale remains unchanged until approval.",
       request: {
         id: created.request.id,
         request_code: created.request.request_code,
@@ -587,7 +573,7 @@ async function createSaleEditRequest(req, res) {
       `Items: ${itemSummary}`,
       `Requested by ${req.user?.full_name || req.user?.username || `user ${getUserId(req)}`}`,
       `Reason: ${editReason}`,
-      "The original sale remains unchanged until an administrator approves.",
+      "The original sale remains unchanged until an authorized reviewer approves.",
     ].join(" | ");
 
     const created = await createOperationalRequest({
@@ -612,8 +598,8 @@ async function createSaleEditRequest(req, res) {
       pending_approval: true,
       duplicate: created.duplicate,
       message: created.duplicate
-        ? "This sale-edit request is already waiting for administrator approval."
-        : "Sale-edit request sent to all authorized administrators. The original sale remains unchanged until approval.",
+        ? "This sale-edit request is already waiting for independent approval."
+        : "Sale-edit request sent for authorized review. The original sale remains unchanged until approval.",
       request: {
         id: created.request.id,
         request_code: created.request.request_code,
@@ -879,7 +865,7 @@ router.patch("/:id/review", async (req, res, next) => {
       status: "error",
       code: "USE_OPERATIONAL_APPROVAL_CENTRE",
       message:
-        "This is an operational financial request. Open the gold Approval Centre button and approve it with your own administrator password.",
+        "This is an operational financial request. Open the gold Approval Centre button and approve it using your own verification credential.",
     });
   } catch (error) {
     return next(error);
