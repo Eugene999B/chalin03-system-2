@@ -1,7 +1,7 @@
 "use strict";
 const test=require("node:test"),assert=require("node:assert/strict");
 const {canReviewOperationalKind,managerCanReviewRequest}=require("../services/operationalReviewerPolicy");
-test("administrators can review staff requests; managers can confirm only their own refund; auditors cannot review",()=>{
+test("administrators can review staff requests; managers can review staff price/refund requests and confirm their own refund; auditors cannot review",()=>{
  for(const kind of ["return_refund","sale_edit","sale_void","product_price_change","product_delete"]){
   assert.equal(canReviewOperationalKind("admin",kind),true);
   assert.equal(managerCanReviewRequest("admin",7,{requested_by:8,approval_kind:kind}),true);
@@ -10,7 +10,9 @@ test("administrators can review staff requests; managers can confirm only their 
    assert.equal(managerCanReviewRequest(role,7,{requested_by:8,approval_kind:kind}),false);
    assert.equal(managerCanReviewRequest(role,7,{requested_by:7,approval_kind:kind}),false);
   }
-  assert.equal(canReviewOperationalKind("manager",kind),kind==="return_refund");
+  assert.equal(canReviewOperationalKind("manager",kind),["return_refund","product_price_change"].includes(kind));
+  for(const lower of ["cashier","staff"]) assert.equal(managerCanReviewRequest("manager",7,{requested_by:8,requested_by_role:lower,approval_kind:kind}),["return_refund","product_price_change"].includes(kind));
+  for(const peer of ["manager","admin","auditor"]) assert.equal(managerCanReviewRequest("manager",7,{requested_by:8,requested_by_role:peer,approval_kind:kind}),false);
   assert.equal(managerCanReviewRequest("manager",7,{requested_by:8,approval_kind:kind}),false);
   assert.equal(managerCanReviewRequest("manager",7,{requested_by:7,approval_kind:kind}),kind==="return_refund");
  }
