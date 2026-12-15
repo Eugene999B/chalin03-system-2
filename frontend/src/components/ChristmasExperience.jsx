@@ -6,7 +6,7 @@ import {CHRISTMAS_RECORDINGS,recordingSource,recordingCredit,christmasCountdown}
 import "../styles/christmasExperience.css";
 
 const SNOW=Array.from({length:32},(_,i)=>({left:(i*37.7)%100,delay:-(i*1.83)%17,duration:10+(i%6)*2,size:3+(i%4)*2}));
-const soundStorageName="chalin03-christmas-sound-v2";
+const soundStorageName="chalin03-christmas-sound";
 const soundEvent="chalin03-festive-sound-change";
 function soundEnabled(){try{return localStorage.getItem(soundStorageName)!=="off";}catch{return true;}}
 function setSoundEnabled(enabled){try{localStorage.setItem(soundStorageName,enabled?"on":"off");}catch{/* storage disabled */}window.dispatchEvent(new CustomEvent(soundEvent,{detail:enabled}));}
