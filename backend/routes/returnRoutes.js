@@ -64,9 +64,9 @@ async function verifyIndependentReturnApprover(
     approvalExecution?.approval_kind === "return_refund" &&
     Number(approvalExecution.approved_by)===Number(approver.id) &&
     Number(approvalExecution.requested_by)===Number(currentUserId) &&
-    Number(approver.id)===Number(currentUserId);
+    (Number(approver.id)===Number(currentUserId)||["cashier","staff"].includes(approvalExecution.requester_role));
   if (approverRole !== "admin" && !managerConfirmation) {
-    return { error: "Refunds require an administrator or the manager confirming their own request through the Approval Centre." };
+    return { error: "Refunds require an administrator or an authorized manager reviewing a lower-level request or confirming their own refund through the Approval Centre." };
   }
 
   const samePerson = Number(approver.id) === Number(currentUserId);
@@ -956,7 +956,7 @@ router.post(
         const store=req.user?.branch_name||"Store "+branchId;
         managerRefundAlert={
           branchId,actorId:approver.id,reference:"manager-refund-"+returnResult.insertId,title:"Manager processed customer refund",
-          message:actor+" processed GHS "+finalRefundAmount.toFixed(2)+" refund by "+finalRefundMethod.toUpperCase()+" for receipt "+sales[0].receipt_number+" at "+store+"; "+cleanQuantity+" x "+saleItem.product_name+". Reason: "+cleanReason,
+          message:actor+" processed GHS "+finalRefundAmount.toFixed(2)+" refund by "+finalRefundMethod.toUpperCase()+" for receipt "+sales[0].receipt_number+" at "+store+"; "+cleanQuantity+" x "+saleItem.product_name+". Reason: "+cleanReason+(Number(approver.id)!==Number(req.user.id)?"; requested by "+(req.user.full_name||req.user.username||"#"+req.user.id):""),
           metadata:{return_id:returnResult.insertId,sale_id:cleanSaleId,product_id:cleanProductId,refund_amount:finalRefundAmount,refund_method:finalRefundMethod,reason:cleanReason,manager_id:approver.id,requested_by:req.user.id,approval_request_id:req.approvalExecution?.request_id||null}
         };
         await recordManagerRefundAlerts(connection,managerRefundAlert);
