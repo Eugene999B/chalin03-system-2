@@ -1,18 +1,31 @@
 import {useEffect,useRef,useState} from "react";
 import {useLocation} from "react-router";
 import {useAuth} from "../context/AuthContext";
-import {CHRISTMAS_CAROLS,carolNotes,christmasSeason} from "../utils/christmasCarols";
+import {christmasSeason} from "../utils/christmasCarols";
+import {CHRISTMAS_RECORDINGS,recordingSource,recordingCredit,christmasCountdown} from "../utils/christmasRecordings";
 import "../styles/christmasExperience.css";
 
-const SNOW=Array.from({length:20},(_,i)=>({left:(i*37.7)%100,delay:-(i*1.83)%17,duration:10+(i%6)*2,size:3+(i%4)*2}));
-const soundStorageName="chalin03-christmas-sound";
-function stored(key,fallback){try{return localStorage.getItem(key)||fallback;}catch{return fallback;}}
-function remember(key,value){try{localStorage.setItem(key,value);}catch{/* storage can be disabled */}}
-function speakGreeting(){
+const SNOW=Array.from({length:32},(_,i)=>({left:(i*37.7)%100,delay:-(i*1.83)%17,duration:10+(i%6)*2,size:3+(i%4)*2}));
+const soundStorageName="chalin03-christmas-sound-v2";
+const soundEvent="chalin03-festive-sound-change";
+function soundEnabled(){try{return localStorage.getItem(soundStorageName)!=="off";}catch{return true;}}
+function setSoundEnabled(enabled){try{localStorage.setItem(soundStorageName,enabled?"on":"off");}catch{/* storage disabled */}window.dispatchEvent(new CustomEvent(soundEvent,{detail:enabled}));}
+function shuffledTracks(){
+ const tracks=[...CHRISTMAS_RECORDINGS];
+ // Lead with a real choir/orchestra, then shuffle the rest.
+ const first=tracks.shift();
+ for(let i=tracks.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[tracks[i],tracks[j]]=[tracks[j],tracks[i]];}
+ return [first,...tracks];
+}
+function speakGreeting(audio){
  try{if(!window.speechSynthesis||typeof SpeechSynthesisUtterance==="undefined")return;
- const voice=new SpeechSynthesisUtterance("Ho ho ho! Merry Christmas from Chalin O Three. Wishing you and your family joy, peace and a prosperous new year.");
- voice.lang="en-GB";voice.rate=.91;voice.pitch=.8;voice.volume=.7;window.speechSynthesis.speak(voice);
- }catch{/* Voice availability depends on the device. */}
+ const voice=new SpeechSynthesisUtterance("Ho ho ho! Merry Christmas! Welcome to Chalin O Three. May this festive season bring you happiness, success and prosperity!");
+ voice.lang="en-GB";voice.rate=.92;voice.pitch=.83;voice.volume=.85;
+ audio.volume=.12;const restore=()=>{audio.volume=.45;};
+ voice.onend=restore;voice.onerror=restore;
+ window.speechSynthesis.speak(voice);
+ return window.setTimeout(restore,11000);
+ }catch{/* Speech support varies by device. */}
 }
 
 export function ChristmasSleigh(){
@@ -33,114 +46,103 @@ export function ChristmasSleigh(){
   </g>
  </svg>;
 }
-export function ChristmasGreeting({kind="home"}){
+
+function FestiveScene(){
+ return <div className="chalin-grand-scene" aria-hidden="true">
+ <div className="chalin-grand-moon"/><div className="chalin-grand-starfield"/>
+ <svg className="chalin-grand-village" viewBox="0 0 560 240" preserveAspectRatio="xMidYMid slice">
+ <defs><linearGradient id="xmas-snowhill" x2="0" y2="1"><stop stopColor="#e3f1eb"/><stop offset="1" stopColor="#99c0b5"/></linearGradient></defs>
+ <path d="M0 182Q95 142 190 181T350 165T560 175V240H0Z" fill="#416d5b"/><path d="M0 199Q120 173 245 211T560 193V240H0Z" fill="url(#xmas-snowhill)"/>
+ {Array.from({length:9},(_,i)=><g key={i} transform={`translate(${i*66-12},${155+(i%3)*9})`}><path d="M0 39 20 8 13 8 27 -17 41 8 34 8 54 39Z" fill={i%2?"#153e36":"#285744"}/><path d="M8 26 20 8 13 8 27 -17 41 8 34 8 45 26 27 20Z" fill="#cde2d8" opacity=".65"/></g>)}
+ {[20,92,420,478].map((x,i)=><g key={x} transform={`translate(${x},${176+i%2*10})`}><rect x="0" y="8" width="45" height="35" rx="2" fill={i%2?"#a83a43":"#6a4033"}/><path d="M-6 9 22-13 51 9Z" fill="#f3e9d5"/><rect x="7" y="16" width="10" height="12" rx="1" fill="#ffd16a"/><rect x="27" y="16" width="10" height="12" rx="1" fill="#ffd16a"/><rect x="19" y="29" width="9" height="14" fill="#532c29"/></g>)}
+ </svg>
+ <div className="chalin-grand-flight"><ChristmasSleigh/></div>
+ <div className="chalin-grand-tree"><svg viewBox="0 0 180 236"><path fill="#a67c43" d="M80 181h20v38H80z"/><path d="M90 20 18 172h25L8 207h164l-35-35h25z" fill="#0a543c"/><path d="M90 26 39 111h20l-42 64h145l-42-64h21z" fill="#187552"/><path d="M90 30 53 92h74z" fill="#2f9261"/><path d="M52 91q32 24 76 0M37 131q53 35 105 1M25 175q70 37 132-1" fill="none" stroke="#f4ce7b" strokeWidth="4" strokeLinecap="round"/><path d="M90 0l6 16 17 1-13 10 4 17-14-10-14 10 4-17-13-10 17-1z" fill="#ffe5a0"/>
+ {[[77,65],[103,86],[55,122],[93,131],[125,146],[53,173],[83,178],[117,190],[143,188]].map(([x,y],i)=><circle key={i} cx={x} cy={y} r="5.8" fill={["#ef4050","#ffe2a0","#85d7b0"][i%3]} stroke="#fff3cf" strokeWidth=".8"/>)}
+ </svg></div>
+ <div className="chalin-grand-gifts"><i/><i/><i/></div>
+ </div>;
+}
+export function ChristmasPreferences(){
+ const [sound,setSound]=useState(soundEnabled);
+ useEffect(()=>{const sync=e=>setSound(Boolean(e.detail));window.addEventListener(soundEvent,sync);return()=>window.removeEventListener(soundEvent,sync);},[]);
  if(!christmasSeason())return null;
+ return <details className="chalin-grand-preferences"><summary>Festive settings</summary><div className="chalin-grand-preferences-panel">
+ <label><input type="checkbox" checked={sound} onChange={e=>{setSound(e.target.checked);setSoundEnabled(e.target.checked);}}/> Christmas background music and greeting</label>
+ <small>Automatically plays after sign-in where supported. If blocked, your next normal tap enables it.</small>
+ <details><summary>Music credits · {CHRISTMAS_RECORDINGS.length} recordings</summary><ul>{CHRISTMAS_RECORDINGS.map(track=><li key={track.file}><a href={recordingCredit(track)} target="_blank" rel="noreferrer">{track.title}</a> — {track.artist}; <a href={track.license==="CC BY 3.0"?"https://creativecommons.org/licenses/by/3.0/":track.license==="CC BY-SA 4.0"?"https://creativecommons.org/licenses/by-sa/4.0/":"https://creativecommons.org/publicdomain/mark/1.0/"} target="_blank" rel="noreferrer">{track.license}</a>. Original audio, unchanged.</li>)}</ul></details>
+ </div></details>;
+}
+export function ChristmasGreeting({kind="home"}){
+ const {user}=useAuth();
+ const [date,setDate]=useState(()=>new Date());
+ useEffect(()=>{const timer=window.setInterval(()=>setDate(new Date()),60000);return()=>window.clearInterval(timer);},[]);
+ if(!christmasSeason(date))return null;
+ const countdown=christmasCountdown(date);
+ const name=String(user?.full_name||user?.name||"").trim().split(/\s+/)[0];
+ const title=kind==="portal"&&name?`Merry Christmas, ${name}!`:"Merry Christmas & a Happy New Year!";
  return <section className={`chalin-xmas-greeting chalin-xmas-greeting--${kind}`} aria-label="Christmas greetings">
- <div className="chalin-xmas-copy"><small>CHALIN03 · FESTIVE SEASON</small><strong>Merry Christmas &amp; a Happy New Year!</strong><span>{kind==="home"?"Thank you for being part of our journey. Wishing you peace, joy and prosperity.":"Wishing our CHALIN03 family a joyful Christmas and a prosperous new year."}</span></div>
- <div className="chalin-xmas-art"><ChristmasSleigh/></div>
+ <div className="chalin-grand-ribbon" aria-hidden="true"/><div className="chalin-xmas-copy"><small>CHALIN03 · THE GRAND CELEBRATION</small><strong>{title}</strong><span>{kind==="home"?"From the CHALIN03 family to yours — thank you for your trust. May this season bring peace, joy and prosperity.":"Thank you for your hard work and dedication. Wishing our entire CHALIN03 family a joyful Christmas and a prosperous new year."}</span>
+ <div className="chalin-grand-countdown"><b>{countdown.days===0?"✦":countdown.days}</b><span>{countdown.days===0?`Happy ${countdown.label}!`:`days until ${countdown.label}`}</span></div>
+ {kind==="portal"&&<ChristmasPreferences/>}</div><FestiveScene/>
  </section>;
 }
 export function ChristmasLoading({message="Restoring your secure session…",compact=false}){
  if(!christmasSeason())return compact?null:<div role="status" style={{minHeight:"12rem",display:"grid",placeItems:"center"}}>{message}</div>;
- return <div className={`chalin-xmas-loading${compact?" is-compact":""}`} role="status" aria-live="polite"><div className="chalin-xmas-loader-track"><ChristmasSleigh/></div><strong>Merry Christmas!</strong><span>{message}</span><div className="chalin-xmas-progress" aria-hidden="true"><i/></div></div>;
+ return <div className={`chalin-xmas-loading${compact?" is-compact":""}`} role="status" aria-live="polite"><FestiveScene/><div className="chalin-grand-loader-copy"><small>CHALIN03 · CHRISTMAS EXPRESS</small><strong>Merry Christmas!</strong><span>{message}</span><div className="chalin-xmas-progress" aria-hidden="true"><i/></div></div></div>;
 }
 
-function stopAudio(engine){
- if(!engine)return;
- window.clearTimeout(engine.timer);
- for(const node of engine.nodes){try{node.stop();}catch{/* already ended */}}
- engine.nodes.clear();
- engine.output?.disconnect();engine.output=null;
-}
-function playCarol(engine,index,onFinish,volume){
- stopAudio(engine);
- const song=CHRISTMAS_CAROLS[index],ctx=engine.ctx;
- const output=ctx.createGain();output.gain.value=volume;
- output.connect(ctx.destination);engine.output=output;
- let time=ctx.currentTime+.08;
- for(const {frequency,duration} of carolNotes(song)){
-  for(const [ratio,strength] of [[1,.29],[2,.045]]){
-   const osc=ctx.createOscillator(),gain=ctx.createGain();
-   osc.type="sine";osc.frequency.value=frequency*ratio;
-   gain.gain.setValueAtTime(.0001,time);gain.gain.exponentialRampToValueAtTime(strength,time+.025);
-   gain.gain.exponentialRampToValueAtTime(.0001,time+Math.max(.055,duration*.87));
-   osc.connect(gain);gain.connect(output);
-   engine.nodes.add(osc);osc.onended=()=>{engine.nodes.delete(osc);osc.disconnect();gain.disconnect();};
-   osc.start(time);osc.stop(time+duration);
-  }
-  time+=duration;
- }
- const wait=Math.max(0,(time-ctx.currentTime)*1000+650);
- engine.timer=window.setTimeout(()=>{output.disconnect();engine.output=null;onFinish();},wait);
-}
 export default function ChristmasExperience(){
  const {isLoggedIn,loading}=useAuth();
  const location=useLocation();
  const [season,setSeason]=useState(()=>christmasSeason());
- const [sound,setSound]=useState(()=>stored(soundStorageName,"on")!=="off");
- const [playing,setPlaying]=useState(false),[track,setTrack]=useState(0),[volume,setVolume]=useState(.25),[expanded,setExpanded]=useState(false),[blocked,setBlocked]=useState(false),[retry,setRetry]=useState(0),[minimized,setMinimized]=useState(false);
- const audio=useRef(null),greeted=useRef(false);
+ const [sound,setSound]=useState(soundEnabled);
+ const audioRef=useRef(null),greeted=useRef(false),playlist=useRef(null),index=useRef(0),failures=useRef(0),speechTimer=useRef(0),portalRef=useRef(false);
  const hostname=window.location.hostname;
  const staffHost=["staff.chalin03.com","work.chalin03.com"].includes(hostname);
  const publicPath=["/shop","/enquire","/excavators","/heavy-machines","/motorcycles","/automobiles","/gold","/machine-transport","/equipment-hire-services","/customer-help"].includes(location.pathname);
  const portal=season&&isLoggedIn&&!loading&&location.pathname!=="/login"&&!publicPath&&(staffHost||!hostname.endsWith("chalin03.com")||location.pathname!=="/");
- useEffect(()=>{const timer=window.setInterval(()=>setSeason(christmasSeason()),60000);return()=>window.clearInterval(timer);},[]);
+ useEffect(()=>{const timer=window.setInterval(()=>setSeason(christmasSeason()),60000);const sync=e=>setSound(Boolean(e.detail));window.addEventListener(soundEvent,sync);return()=>{window.clearInterval(timer);window.removeEventListener(soundEvent,sync);};},[]);
  useEffect(()=>{document.documentElement.classList.toggle("chalin-xmas-season",season);return()=>document.documentElement.classList.remove("chalin-xmas-season");},[season]);
- // Unlock audio on the user's normal login interaction; never read credentials or intercept the event.
  useEffect(()=>{
-  if(!season||!sound)return;
-  const unlock=()=>{
-   if(!audio.current){
-    const Audio=window.AudioContext||window.webkitAudioContext;
-    if(!Audio)return;
-    try{audio.current={ctx:new Audio(),timer:0,nodes:new Set()};}catch{return;}
-   }
-   audio.current.ctx.resume().then(()=>{if(portal&&blocked){setBlocked(false);setRetry(v=>v+1);}}).catch(()=>{});
-  };
-  document.addEventListener("pointerdown",unlock,{passive:true});document.addEventListener("keydown",unlock);
-  return()=>{document.removeEventListener("pointerdown",unlock);document.removeEventListener("keydown",unlock);};
- },[season,sound,portal,blocked]);
- useEffect(()=>{
-  if(!portal||!sound){stopAudio(audio.current);setPlaying(false);if(!portal)greeted.current=false;return;}
-  let active=true;
-  async function start(){
-   try{
-    const Audio=window.AudioContext||window.webkitAudioContext;
-    if(!Audio){setBlocked(true);return;}
-    if(!audio.current)audio.current={ctx:new Audio(),timer:0,nodes:new Set()};
-    const engine=audio.current;
-    await Promise.race([engine.ctx.resume(),new Promise(resolve=>window.setTimeout(resolve,800))]);
-    if(!active)return;
-    if(engine.ctx.state!=="running"){setBlocked(true);setPlaying(false);return;}
-    setBlocked(false);setPlaying(true);
-    if(!greeted.current){greeted.current=true;speakGreeting();}
-    playCarol(engine,track,()=>{if(active)setTrack(i=>(i+1)%CHRISTMAS_CAROLS.length);},volume);
-   }catch{if(active){setBlocked(true);setPlaying(false);}}
+  portalRef.current=portal&&sound;
+  if(!portal||!sound){
+   if(audioRef.current){audioRef.current.pause();audioRef.current.removeAttribute("src");audioRef.current.load();}
+   window.clearTimeout(speechTimer.current);
+   if(greeted.current){try{window.speechSynthesis?.cancel();}catch{/* optional speech */}}
+   greeted.current=false;playlist.current=null;index.current=0;failures.current=0;return;
   }
-  start();
-  return()=>{active=false;stopAudio(audio.current);};
- },[portal,sound,track,volume,retry]);
- useEffect(()=>()=>{stopAudio(audio.current);audio.current?.ctx.close().catch(()=>{});audio.current=null;},[]);
- async function toggle(){
-  if(playing){try{window.speechSynthesis?.cancel();}catch{/* optional voice */}setSound(false);remember(soundStorageName,"off");stopAudio(audio.current);setPlaying(false);return;}
-  setSound(true);remember(soundStorageName,"on");
-  try{
-   const Audio=window.AudioContext||window.webkitAudioContext;
-   if(!Audio){setBlocked(true);return;}
-   if(!audio.current)audio.current={ctx:new Audio(),timer:0,nodes:new Set()};
-   await audio.current.ctx.resume();
-   setBlocked(false);setRetry(v=>v+1);
-  }catch{setBlocked(true);}
- }
+  const audio=new Audio();
+  audio.preload="auto";audio.volume=.45;audioRef.current=audio;
+  playlist.current=shuffledTracks();index.current=0;failures.current=0;
+  let active=true;
+  const attempt=()=>{
+   if(!active||!portalRef.current)return;
+   // Respect browser autoplay policy. Retry only on actual user interactions if denied.
+   if(!audio.src)audio.src=recordingSource(playlist.current[index.current]);
+   audio.play().then(()=>{
+    if(!active||!portalRef.current){audio.pause();return;}
+    failures.current=0;
+    if(!greeted.current){greeted.current=true;speechTimer.current=speakGreeting(audio)||0;}
+   }).catch(()=>{});
+  };
+  const advance=()=>{
+   if(!active||!portalRef.current)return;
+   index.current++;
+   if(index.current>=playlist.current.length){playlist.current=shuffledTracks();index.current=0;}
+   audio.src=recordingSource(playlist.current[index.current]);attempt();
+  };
+  const handleError=()=>{if(!active)return;failures.current++;if(failures.current<CHRISTMAS_RECORDINGS.length)advance();else audio.pause();};
+  const unlock=()=>{if(audio.paused&&failures.current<CHRISTMAS_RECORDINGS.length)attempt();};
+  audio.addEventListener("ended",advance);audio.addEventListener("error",handleError);
+  document.addEventListener("pointerdown",unlock,{passive:true});document.addEventListener("keydown",unlock);
+  attempt();
+  return()=>{active=false;portalRef.current=false;audio.pause();audio.removeEventListener("ended",advance);audio.removeEventListener("error",handleError);audio.removeAttribute("src");audio.load();audioRef.current=null;document.removeEventListener("pointerdown",unlock);document.removeEventListener("keydown",unlock);window.clearTimeout(speechTimer.current);if(greeted.current){try{window.speechSynthesis?.cancel();}catch{/* optional speech */}}greeted.current=false;};
+ },[portal,sound]);
  if(!season)return null;
  return <>
-  <div className="chalin-xmas-lights" aria-hidden="true">{Array.from({length:20},(_,i)=><i key={i} style={{"--bulb": ["#f0bf62","#d54b55","#50be93","#f8ead2"][i%4]}}/>)}</div>
-  <div className="chalin-xmas-snow" aria-hidden="true">{SNOW.map((s,i)=><i key={i} style={{left:s.left+"%",animationDelay:s.delay+"s",animationDuration:s.duration+"s",width:s.size,height:s.size}}/>)}</div>
-  {portal&&minimized&&<button type="button" className="chalin-xmas-player-mini" aria-label="Show Christmas music controls" onClick={()=>setMinimized(false)}>♫</button>}
-  {portal&&!minimized&&<aside className="chalin-xmas-player" aria-label="Christmas music">
-   <div className="chalin-xmas-player-row"><span aria-hidden="true" className="chalin-xmas-player-icon">♫</span><div><small>CHRISTMAS RADIO</small><strong>{CHRISTMAS_CAROLS[track].title}</strong></div><button type="button" onClick={toggle} aria-label={playing?"Pause Christmas music":"Play Christmas music"}>{playing?"Ⅱ":"▶"}</button><button type="button" onClick={()=>setExpanded(v=>!v)} aria-label="Christmas music options" aria-expanded={expanded}>⋯</button><button type="button" onClick={()=>{setExpanded(false);setMinimized(true);}} aria-label="Minimize Christmas music controls">−</button></div>
-   {blocked&&<p className="chalin-xmas-audio-note">Tap play to enable sound on this device.</p>}
-   {expanded&&<div className="chalin-xmas-player-options"><label>Choose a carol<select value={track} onChange={e=>setTrack(Number(e.target.value))}>{CHRISTMAS_CAROLS.map((song,i)=><option key={song.title} value={i}>{song.title}</option>)}</select></label><label>Volume<input type="range" min="0.05" max=".55" step=".05" value={volume} onChange={e=>setVolume(Number(e.target.value))}/></label><div><button type="button" onClick={()=>setTrack(i=>(i+CHRISTMAS_CAROLS.length-1)%CHRISTMAS_CAROLS.length)}>Previous</button><button type="button" onClick={()=>setTrack(i=>(i+1)%CHRISTMAS_CAROLS.length)}>Next carol</button></div><small>Traditional instrumental carols · {CHRISTMAS_CAROLS.length} tracks</small></div>}
-  </aside>}
+ <div className="chalin-grand-garland" aria-hidden="true"><svg viewBox="0 0 1200 45" preserveAspectRatio="none"><path d="M0 0Q75 48 150 0T300 0T450 0T600 0T750 0T900 0T1050 0T1200 0" stroke="#174f39" strokeWidth="14" fill="none"/><path d="M0 0Q75 48 150 0T300 0T450 0T600 0T750 0T900 0T1050 0T1200 0" stroke="#d5ae59" strokeWidth="2" fill="none" strokeDasharray="3 14"/>{Array.from({length:8},(_,i)=><g key={i} transform={`translate(${75+i*150},18)`}><path d="M0-3v9" stroke="#e3c47a"/><circle cy="11" r="6" fill={i%2?"#d9ad56":"#c42e43"} stroke="#f9d995" strokeWidth="1"/></g>)}</svg></div>
+ <div className="chalin-xmas-lights" aria-hidden="true">{Array.from({length:28},(_,i)=><i key={i} style={{"--bulb":["#f0bf62","#d54b55","#50be93","#f8ead2"][i%4]}}/>)}</div>
+ <div className="chalin-xmas-snow" aria-hidden="true">{SNOW.map((s,i)=><i key={i} style={{left:s.left+"%",animationDelay:s.delay+"s",animationDuration:s.duration+"s",width:s.size,height:s.size}}/>)}</div>
  </>;
 }
