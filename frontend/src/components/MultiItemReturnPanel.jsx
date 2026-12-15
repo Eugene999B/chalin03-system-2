@@ -401,7 +401,7 @@ export default function MultiItemReturnPanel({
       await onResult({
         message:
           outcome === "refund"
-            ? `${completed} refund request${completed === 1 ? "" : "s"} sent to administrators. No stock or refund records change until approval.`
+            ? `${completed} refund request${completed === 1 ? "" : "s"} sent for independent approval. No stock or refund records change until approval.`
             : `${completed} returned product${completed === 1 ? "" : "s"} recorded successfully.`,
         error: "",
         pendingApproval: outcome === "refund",
@@ -615,11 +615,11 @@ export default function MultiItemReturnPanel({
       {outcome === "refund" ? (
         <section className="returns-batch-approval">
           <h3>
-            Remote administrator approval
+            Remote independent approval
           </h3>
           <p>
-            The refund request will appear in every authorized administrator's
-            Approval Centre. No administrator password is entered on this device,
+            The refund request will appear in each authorized reviewer's
+            Approval Centre. No reviewer password is entered on this device,
             and no stock or money record changes until approval.
           </p>
 
