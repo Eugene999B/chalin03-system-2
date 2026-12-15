@@ -1,4 +1,4 @@
-import {ChristmasGreeting, ChristmasLoading} from "../components/ChristmasExperience";
+import {ChristmasLoading} from "../components/ChristmasExperience";
 import {christmasSeason} from "../utils/christmasCarols";
 import {useAuth} from "../context/AuthContext";
 import {useLocation,Navigate,Link} from "react-router";
@@ -22,7 +22,6 @@ const paths=sections.flatMap(s=>s.items.map(i=>i.path));
 const titles={"/":"Dashboard","/sales-history":"Sales history","/debts":"Debts","/reports":"Reports","/exports":"Exports","/users-settings":"Settings"};
 function ResearchContent({branchId,branchName,page}){
  return <div className="staff-business-content">
- <ChristmasGreeting kind="portal"/>
  <header className="staff-business-header"><div><small>CHALIN03 · {branchName||branchId}</small><h1>{titles[page]}</h1><p>Research scenario · 40% sales volume reduction · Actual ledger unchanged</p></div><span>Spare Parts</span></header>
  {page==="/"&&<div className="staff-business-shortcuts">{sections[0].items.filter(i=>i.path!=="/").map(i=><Link key={i.path} to={i.path}><span>{i.icon}</span><strong>{i.title}</strong><small>{i.description}</small></Link>)}</div>}
  <StaffSalesResearch key={branchId} branchId={branchId} page={page}/>

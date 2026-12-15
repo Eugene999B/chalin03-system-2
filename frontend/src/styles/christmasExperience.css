@@ -50,20 +50,6 @@
 .chalin-xmas-season .premium-brand{border-top:3px solid #ba3445!important;border-bottom:2px solid #cfa85c!important}
 .chalin-xmas-season .staff-business-header{border-top:3px solid #cfa85c!important}
 .chalin-xmas-season .premium-sidebar{border-right:2px solid #bda16966}
-.chalin-xmas-player{position:fixed;right:max(12px,env(safe-area-inset-right));bottom:max(14px,env(safe-area-inset-bottom));z-index:120;width:min(320px,calc(100vw - 24px));padding:10px;border-radius:14px;border:1px solid #d2b66e;background:#092f2b!important;color:#fff6e6!important;box-shadow:0 8px 28px #071e2366;box-sizing:border-box;font-family:inherit}
-.chalin-xmas-player-row{display:flex;align-items:center;gap:8px}
-.chalin-xmas-player-row>div{min-width:0;flex:1;display:grid;gap:3px}
-.chalin-xmas-player small{color:#ebce8e!important;font-size:10px;letter-spacing:.07em}
-.chalin-xmas-player strong{color:#fff6e6!important;font-size:12px;line-height:1.3;overflow-wrap:anywhere}
-.chalin-xmas-player-icon{display:grid;place-items:center;width:32px;height:32px;border-radius:10px;background:#b51e34;color:#fff!important;font-size:19px}
-.chalin-xmas-player button{min-height:34px;padding:5px 10px;border:1px solid #e4c47b70;background:#ffffff13!important;color:#fff6e6!important;border-radius:8px;cursor:pointer}
-.chalin-xmas-player button:focus-visible,.chalin-xmas-player select:focus-visible,.chalin-xmas-player input:focus-visible{outline:2px solid #f9d67c;outline-offset:2px}
-.chalin-xmas-player-options{display:grid;gap:10px;margin-top:10px;padding-top:9px;border-top:1px solid #ead09655}
-.chalin-xmas-player-options label{display:grid;gap:5px;font-size:12px;color:#fff6e6!important}
-.chalin-xmas-player-options select{width:100%;color:#fff6e6!important;background:#174c3e!important;border:1px solid #e4c47b70;border-radius:6px;padding:6px}
-.chalin-xmas-player-options input{width:100%;accent-color:#e8c16a}
-.chalin-xmas-player-options>div{display:flex;gap:6px}
-.chalin-xmas-audio-note{font-size:11px;margin:7px 0 0;color:#f6dca8!important}
 @media(max-width:600px){.chalin-xmas-greeting{gap:6px;padding:15px 13px}.chalin-xmas-art{width:29%;min-width:70px}.chalin-xmas-copy strong{font-size:24px}.chalin-xmas-greeting--login .chalin-xmas-copy strong{font-size:20px}.chalin-xmas-greeting--login .chalin-xmas-copy span{font-size:11px}.chalin-xmas-player{width:min(280px,calc(100vw - 24px));bottom:max(12px,env(safe-area-inset-bottom));padding:8px}.chalin-xmas-snow{opacity:.38}}
 @media(prefers-reduced-motion:reduce){.chalin-xmas-season .chalin-xmas-sleigh,.chalin-xmas-season .chalin-xmas-lights i,.chalin-xmas-season .chalin-xmas-progress i{animation:none!important}.chalin-xmas-season .chalin-xmas-snow{display:none!important}}
 @media print{.chalin-xmas-lights,.chalin-xmas-snow,.chalin-xmas-greeting,.chalin-xmas-player,.chalin-xmas-loading{display:none!important}}
@@ -71,6 +57,93 @@
 .chalin-xmas-greeting--portal{margin:10px 12px 14px;padding:16px 22px}
 .chalin-xmas-greeting--portal .chalin-xmas-copy strong{font-size:clamp(22px,3vw,34px)}
 .chalin-xmas-greeting--portal .chalin-xmas-art{width:min(25%,200px)}
-.chalin-xmas-player-mini{position:fixed;right:max(12px,env(safe-area-inset-right));bottom:max(14px,env(safe-area-inset-bottom));z-index:120;width:42px;height:42px;border:1px solid #d2b66e;border-radius:50%;background:#092f2b!important;color:#ffdf98!important;font-size:23px;box-shadow:0 5px 16px #071e2355;cursor:pointer}
 @media(max-width:600px){.chalin-xmas-greeting--portal{margin:8px 6px 12px;padding:12px}.chalin-xmas-player-row{gap:5px}.chalin-xmas-player-row button{padding:4px 7px}}
 @media print{.chalin-xmas-player-mini{display:none!important}}
+
+/* Grand Celebration: rich illustrated winter village, gold trim, and evergreen garlands. */
+.chalin-grand-garland{position:fixed;inset:0 0 auto;height:25px;z-index:99;pointer-events:none;filter:drop-shadow(0 2px 3px #14271b50)}
+.chalin-grand-garland svg{display:block;width:100%;height:100%}
+.chalin-xmas-lights{height:10px}
+.chalin-xmas-lights i{width:9px;height:10px;box-shadow:0 0 12px 2px var(--bulb)}
+.chalin-xmas-greeting{min-height:220px;padding:32px clamp(20px,4vw,52px);border:2px solid #d4ad64;border-radius:20px;background:radial-gradient(ellipse at 85% 30%,#345a54 0,transparent 55%),linear-gradient(125deg,#092f29 0%,#114939 55%,#0d2f31);box-shadow:0 12px 30px #082f2926,inset 0 0 0 4px #f2cf7520;overflow:hidden}
+.chalin-xmas-greeting--home{min-height:340px;margin-top:24px}
+.chalin-xmas-greeting--home .chalin-xmas-copy{max-width:56%;gap:13px}
+.chalin-xmas-greeting--home .chalin-xmas-copy strong{font-size:clamp(34px,5vw,66px)}
+.chalin-xmas-greeting--portal{min-height:250px;margin:12px 12px 22px;padding:26px clamp(20px,4vw,44px)}
+.chalin-xmas-greeting--portal .chalin-xmas-copy{max-width:58%;gap:10px}
+.chalin-xmas-greeting--portal .chalin-xmas-copy strong{font-size:clamp(27px,4vw,48px)}
+.chalin-xmas-copy{max-width:60%;z-index:2}
+.chalin-xmas-copy small{letter-spacing:.16em}
+.chalin-xmas-copy strong{color:#fff7df!important;text-shadow:0 2px 8px #0004}
+.chalin-grand-ribbon{position:absolute;top:13px;left:16px;right:16px;height:14px;pointer-events:none;border-top:1px solid #e3bf6c99;background:radial-gradient(ellipse at 10px 0,#d74d50 0 3px,transparent 4px) 0 0/34px 14px repeat-x,radial-gradient(ellipse at 24px 4px,#e9c56e 0 3px,transparent 4px) 0 0/34px 14px repeat-x}
+.chalin-grand-scene{position:absolute;z-index:0;right:0;top:0;bottom:0;width:54%;overflow:hidden;isolation:isolate;pointer-events:none;background:radial-gradient(ellipse at 72% 16%,#638c7a55,transparent 60%)}
+.chalin-grand-starfield{position:absolute;inset:0;background-image:radial-gradient(circle at 10px 12px,#ffe5a8 0 1px,transparent 2px),radial-gradient(circle at 25px 29px,#fff9edaa 0 1.3px,transparent 2.3px);background-size:53px 58px,83px 77px;opacity:.78}
+.chalin-grand-moon{position:absolute;top:13%;right:19%;width:clamp(35px,8vw,100px);aspect-ratio:1;border-radius:50%;background:#ffedb4;box-shadow:0 0 45px 10px #ffe1a34d;opacity:.89}
+.chalin-grand-village{position:absolute;right:0;bottom:0;width:100%;height:100%;object-fit:cover;opacity:.91}
+.chalin-grand-flight{position:absolute;left:8%;top:11%;width:73%;animation:chalin-grand-santa 9s ease-in-out infinite alternate;filter:drop-shadow(0 6px 4px #0006)}
+@keyframes chalin-grand-santa{0%{transform:translate(-14%,13px) rotate(-4deg)}100%{transform:translate(22%,-10px) rotate(2deg)}}
+.chalin-grand-tree{position:absolute;right:6%;bottom:5%;width:31%;max-width:175px;filter:drop-shadow(0 4px 9px #04261c99)}
+.chalin-grand-tree svg{width:100%;display:block}
+.chalin-grand-tree circle{animation:chalin-xmas-twinkle 2.3s infinite alternate}
+.chalin-grand-tree circle:nth-of-type(2n){animation-delay:-1.2s}
+.chalin-grand-gifts{position:absolute;bottom:6%;right:28%;display:flex;gap:5px;align-items:end}
+.chalin-grand-gifts i{width:27px;height:25px;border-radius:3px;background:linear-gradient(90deg,transparent 40%,#f7d487 40% 59%,transparent 59%),linear-gradient(0deg,transparent 64%,#f7d487 64% 80%,transparent 80%),#b82a40;border-top:4px solid #e06b65;box-shadow:0 3px 7px #0004}
+.chalin-grand-gifts i:nth-child(2){width:33px;height:32px;background-color:#24765d;border-top-color:#53a984}.chalin-grand-gifts i:nth-child(3){width:22px;height:19px;background-color:#c59343;border-top-color:#f4d28f}
+.chalin-grand-countdown{display:inline-flex;align-items:center;gap:9px;width:max-content;max-width:100%;border:1px solid #e6c67f88;border-radius:10px;padding:6px 13px;background:#092e29a8;margin-top:2px}
+.chalin-grand-countdown b{font-size:24px;font-weight:900;color:#f8d98d!important;font-variant-numeric:tabular-nums}
+.chalin-grand-countdown span{font-weight:600;font-size:12px;color:#fff4d9!important}
+.chalin-grand-preferences{width:max-content;max-width:100%;position:relative;font-size:11px;color:#fff1d0!important}
+.chalin-grand-preferences summary{cursor:pointer;text-decoration:underline;text-underline-offset:3px;color:#ffe4a3!important}
+.chalin-grand-preferences-panel{margin-top:8px;padding:10px 12px;background:#092c27;border:1px solid #e1c57870;border-radius:8px;max-width:min(440px,100%);font-size:12px}
+.chalin-grand-preferences-panel label{display:flex;gap:8px;align-items:start;color:#fff1d0!important}
+.chalin-grand-preferences-panel input{accent-color:#d4ab58}
+.chalin-grand-preferences-panel small{display:block;margin:6px 0;letter-spacing:normal;font-weight:400;color:#f3e9ce!important}
+.chalin-grand-preferences-panel ul{padding-left:18px;max-height:180px;overflow:auto;line-height:1.6;color:#f3e9ce!important}
+.chalin-grand-preferences-panel a{color:#f8d98d!important}
+.chalin-xmas-greeting--login{min-height:196px;padding:22px 16px}
+.chalin-xmas-greeting--login .chalin-xmas-copy{max-width:64%;gap:6px}
+.chalin-xmas-greeting--login .chalin-xmas-copy strong{font-size:clamp(20px,2.3vw,30px)}
+.chalin-xmas-greeting--login .chalin-grand-scene{width:48%}
+.chalin-xmas-greeting--login .chalin-grand-countdown{padding:4px 8px}
+.chalin-xmas-greeting--login .chalin-grand-countdown b{font-size:18px}
+.chalin-xmas-loading{min-height:400px;background:radial-gradient(ellipse at 80% 15%,#4c7260,#0b352e 60%);border:2px solid #d4ad64;justify-content:end;padding:30px;box-shadow:inset 0 0 0 4px #f2cf7520}
+.chalin-xmas-loading .chalin-grand-scene{width:100%;opacity:.8}
+.chalin-xmas-loading .chalin-grand-flight{width:min(370px,66%);left:24%;top:5%}
+.chalin-xmas-loading .chalin-grand-tree{max-width:130px}
+.chalin-grand-loader-copy{position:relative;z-index:2;display:grid;justify-items:center;gap:10px;width:100%;padding:18px 10px;border-radius:15px;background:linear-gradient(90deg,transparent,#092e29e8 20%,#092e29e8 80%,transparent)}
+.chalin-grand-loader-copy small{color:#ffe1a3!important;letter-spacing:.12em;font-size:10px}
+.chalin-xmas-loading.is-compact{min-height:170px;justify-content:end;padding:10px}
+.chalin-xmas-loading.is-compact .chalin-grand-flight{width:min(175px,60%);left:20%;top:0}
+.chalin-xmas-loading.is-compact .chalin-grand-tree{width:22%;max-width:75px}
+.chalin-xmas-loading.is-compact .chalin-grand-loader-copy{padding:7px;gap:4px}
+.chalin-xmas-loading.is-compact .chalin-grand-loader-copy small{font-size:8px}
+.chalin-xmas-season .ce-site .ce-header,.chalin-xmas-season .gate4__topbar{box-shadow:0 5px 0 #1b594b,0 7px 0 #d0a958!important}
+.chalin-xmas-season .ce-site .ce-division{border:1px solid #c4a56388!important;border-top:4px solid #2b6a51!important;box-shadow:0 5px 16px #13392b1a!important}
+.chalin-xmas-season .ce-site .ce-division:nth-child(2n){border-top-color:#a92b40!important}
+.chalin-xmas-season .ce-site .ce-footer{box-shadow:inset 0 5px 0 #d3ae66}
+.chalin-xmas-season .gate4__story{border:2px solid #d9bd74!important;box-shadow:inset 0 0 0 5px #d4b76e21!important}
+.chalin-xmas-season .gate4__shell{border-top:3px solid #cdaa62}
+.chalin-xmas-season .gate4__access{border-top:4px solid #b82337!important}
+.chalin-xmas-season .premium-sidebar,.chalin-xmas-season .bwl-sidebar{border-right:3px solid #d2ad65!important;box-shadow:inset -3px 0 0 #236249!important}
+.chalin-xmas-season .premium-brand,.chalin-xmas-season .bwl-brand{position:relative;border-bottom:3px solid #d3ac63!important}
+.chalin-xmas-season .premium-brand:after,.chalin-xmas-season .bwl-brand:after{content:"";position:absolute;bottom:1px;left:0;right:0;height:10px;pointer-events:none;background:radial-gradient(circle at 7px 5px,#e8bc65 0 2px,transparent 3px) 0 0/24px 10px repeat-x}
+.chalin-xmas-season .premium-main-topbar,.chalin-xmas-season .premium-mobile-bar,.chalin-xmas-season .bwl-topbar{border-bottom:3px solid #cfa957!important;box-shadow:0 3px 0 #1e654845!important}
+.chalin-xmas-season .premium-main,.chalin-xmas-season .bwl-main{background-image:radial-gradient(circle at 12px 12px,#b78c4b13 0 1px,transparent 2px),radial-gradient(circle at 38px 35px,#4f8e6e13 0 1px,transparent 2px);background-size:58px 58px}
+@media(max-width:700px){
+ .chalin-xmas-greeting--home,.chalin-xmas-greeting--portal{min-height:0;display:block;padding:22px 17px 0}
+ .chalin-xmas-greeting--home .chalin-xmas-copy,.chalin-xmas-greeting--portal .chalin-xmas-copy{max-width:100%;gap:9px}
+ .chalin-xmas-greeting--home .chalin-xmas-copy strong{font-size:clamp(30px,8vw,44px)}
+ .chalin-xmas-greeting--portal .chalin-xmas-copy strong{font-size:clamp(25px,6vw,38px)}
+ .chalin-xmas-greeting--home .chalin-grand-scene,.chalin-xmas-greeting--portal .chalin-grand-scene{position:relative;width:calc(100% + 34px);margin:8px -17px 0;height:138px}
+ .chalin-xmas-greeting--home .chalin-grand-scene{height:180px}
+ .chalin-xmas-greeting--portal{margin:8px 5px 14px}
+ .chalin-xmas-greeting--login{min-height:158px;padding:18px 12px}
+ .chalin-xmas-greeting--login .chalin-xmas-copy{max-width:67%}
+ .chalin-xmas-greeting--login .chalin-xmas-copy strong{font-size:20px}
+ .chalin-grand-garland{height:18px}
+ .chalin-grand-tree{max-width:95px}
+ .chalin-xmas-loading{min-height:320px;padding:14px}
+ .chalin-grand-loader-copy{gap:6px}
+}
+@media(prefers-reduced-motion:reduce){.chalin-grand-flight,.chalin-grand-tree circle{animation:none!important}}
+@media print{.chalin-grand-garland,.chalin-grand-scene,.chalin-grand-preferences{display:none!important}.chalin-xmas-season .premium-main,.chalin-xmas-season .bwl-main{background-image:none!important}}
