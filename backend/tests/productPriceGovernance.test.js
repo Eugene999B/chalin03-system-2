@@ -62,10 +62,11 @@ test("manager product editor, purchasing and restock cannot overwrite master pri
  assert.match(purchases,/cost_price=CASE WHEN \? THEN \? ELSE cost_price END/);
 });
 
-test("auditor review is restricted to price changes; all staff can track their requests",()=>{
+test("auditors may review eligible store approvals; price and owner-only controls remain separate",()=>{
  const approval=read("backend/routes/operationalApprovalRoutes.js");
  const service=read("backend/services/operationalApprovalService.js");
- assert.match(approval,/AUDITOR_PRICE_ONLY/);
+ assert.match(approval,/REVIEWER_NOT_AUTHORIZED/);
+ assert.match(service,/AUDITOR_KINDS/);
  assert.match(approval,/PRICE_REVIEWER_NOT_AUTHORIZED/);
  assert.match(approval,/requireEmployee/);
  assert.match(service,/approvalKind === "product_price_change"/);
