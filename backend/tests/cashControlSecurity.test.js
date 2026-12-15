@@ -97,7 +97,7 @@ const exportSource = read("routes/exportRoutes.js");
 
 test("Financial returns require exact refund channel and protected approval", () => {
   assert.match(returnsSource, /allowedReturnTypes = new Set\(\["stock_only", "refund"\]\)/);
-  assert.match(returnsSource, /Refund approver must be an active administrator or manager/);
+  assert.match(returnsSource, /Refund approver must be an active administrator, manager or auditor/);
   assert.match(returnsSource, /const samePerson = Number\(approver\.id\) === Number\(currentUserId\)/);
   assert.match(returnsSource, /samePerson && approverRole !== "admin"/);
   assert.match(returnsSource, /Only a System Administrator can approve their own financial refund/);

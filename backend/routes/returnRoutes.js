@@ -59,8 +59,10 @@ async function verifyIndependentReturnApprover(
     return { error: "Independent refund approver was not found or is inactive." };
   }
   const approverRole = String(approver.role || "").toLowerCase();
-  if (!["admin", "manager"].includes(approverRole)) {
-    return { error: "Refund approver must be an active administrator or manager." };
+  const auditorApproval = approverRole === "auditor" &&
+    approvalExecution?.approval_kind === "return_refund";
+  if (!["admin", "manager"].includes(approverRole) && !auditorApproval) {
+    return { error: "Refund approver must be an active administrator, manager or auditor reviewing through the Approval Centre." };
   }
 
   const samePerson = Number(approver.id) === Number(currentUserId);

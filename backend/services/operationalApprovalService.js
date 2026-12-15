@@ -4,7 +4,7 @@ const bcrypt = require("bcryptjs");
 const { pool } = require("../config/db");
 const { writeAuditEvent } = require("./auditTrailService");
 const {canChangeMasterPriceDirectly} = require("./productPriceApprovalPolicy");
-const {canReviewOperationalKind,managerCanReviewRequest}=require("./operationalReviewerPolicy");
+const {AUDITOR_KINDS,canReviewOperationalKind,managerCanReviewRequest}=require("./operationalReviewerPolicy");
 const {legacyStaffLoginRetired}=require("./staffRecoveryPolicy");
 
 const OPERATIONAL_KINDS = new Set([
@@ -164,9 +164,8 @@ async function createNotification(connection, request) {
         [notificationId, request.id]
       );
     }
-    // Price requests must also reach independent auditors. Existing financial
-    // approval notifications remain addressed to administrators only.
-    if (request.approval_kind === "product_price_change") {
+    // Eligible operational requests also reach independent auditors in the selected store.
+    if (AUDITOR_KINDS.has(request.approval_kind)) {
       try {
         await connection.query(
           "INSERT INTO notifications ("+
@@ -174,21 +173,22 @@ async function createNotification(connection, request) {
           "notification_type,severity,title,message,action_path,source_type,"+
           "source_reference,status,auto_generated,occurred_at,metadata_json,created_by) "+
           "VALUES (?,'spare_parts',?,'auditor','approval','approval_request',"+
-          "'high',?,?,'/products','approval_request',?,'active',TRUE,NOW(),?,?) "+
+          "'high',?,?,?,'approval_request',?,'active',TRUE,NOW(),?,?) "+
           "ON DUPLICATE KEY UPDATE title=VALUES(title),message=VALUES(message),"+
           "status='active',occurred_at=NOW(),metadata_json=VALUES(metadata_json),updated_at=NOW()",
           [
-            "approval."+request.id+".product_price_change.auditor",
+            "approval."+request.id+"."+request.approval_kind+".auditor",
             request.branch_id,
-            "Product price approval "+request.request_code,
+            "Approval request "+request.request_code,
             request.notification_message,
+            request.approval_kind==="product_price_change"?"/products":request.approval_kind==="return_refund"?"/returns":"/sales-history",
             request.request_code,
             JSON.stringify({approval_request_id:request.id,approval_kind:request.approval_kind}),
             request.requested_by
           ]
         );
       } catch(error) {
-        console.warn("Auditor price approval notification skipped:",error.message);
+        console.warn("Auditor operational approval notification skipped:",error.message);
       }
     }
     return notificationId;
@@ -446,7 +446,7 @@ async function verifyAdminReviewer(connection, req, password, branchId, approval
   const activeRole = getRole(req);
   const allowedRole = activeRole === "admin" || canReviewOperationalKind(activeRole,approvalKind);
   if (!reviewerId || !allowedRole) {
-    const error = new Error("Only an authorized manager, administrator or eligible price reviewer can review this request.");
+    const error = new Error("Only an authorized manager, administrator or auditor can review this request.");
     error.statusCode = 403;
     error.code = "ADMIN_APPROVAL_REQUIRED";
     throw error;
@@ -478,8 +478,8 @@ async function verifyAdminReviewer(connection, req, password, branchId, approval
     throw error;
   }
 
-  if ((activeRole==="manager"&&Number(branchId)!==getBranchId(req)) || !(await userCanAccessBranch(connection, reviewer, branchId))) {
-    const error = new Error("This administrator is not authorized for the request's store.");
+  if ((["manager","auditor"].includes(activeRole)&&Number(branchId)!==getBranchId(req)) || !(await userCanAccessBranch(connection, reviewer, branchId))) {
+    const error = new Error("This reviewer is not authorized for the request's store.");
     error.statusCode = 403;
     throw error;
   }
@@ -534,9 +534,9 @@ async function listOperationalRequests(req, { status = "", search = "" } = {}) {
     params.push(branchId);
   }
   if (role === "auditor") {
-    // Auditors review master-price changes only, not unrelated refunds, voids or edits.
-    where += " AND (aur.approval_kind = 'product_price_change' OR aur.requested_by = ?)";
-    params.push(userId);
+    const kinds = [...AUDITOR_KINDS];
+    where += " AND (aur.approval_kind IN (" + kinds.map(() => "?").join(",") + ") OR aur.requested_by = ?)";
+    params.push(...kinds,userId);
   } else if(role==="manager"){
     where += " AND (aur.approval_kind IN ('return_refund','sale_edit','sale_void') OR aur.requested_by=?)";
     params.push(userId);
@@ -751,12 +751,12 @@ async function rejectOperationalRequest({ req, requestId, password, reviewNote, 
       ).catch(() => {});
     }
 
-    if (request.approval_kind === "product_price_change") {
+    if (AUDITOR_KINDS.has(request.approval_kind)) {
       await connection.query(
         "UPDATE notifications SET status='resolved',resolved_at=NOW(),"+
         "resolved_by=?,resolution_note=? WHERE notification_key=?",
-        [reviewer.id,"Price request rejected: "+cleanText(reviewNote,500),
-          "approval."+request.id+".product_price_change.auditor"]
+        [reviewer.id,"Request rejected: "+cleanText(reviewNote,500),
+          "approval."+request.id+"."+request.approval_kind+".auditor"]
       ).catch(()=>{});
     }
 
@@ -792,12 +792,12 @@ async function finishOperationalExecution({ requestId, success, result, errorMes
     // that changes stock and money. If so, never downgrade that durable success
     // merely because the internal HTTP response was interrupted afterward.
     if (request.execution_status === "executed") {
-      if (request.approval_kind === "product_price_change") {
+      if (AUDITOR_KINDS.has(request.approval_kind)) {
         await connection.query(
           "UPDATE notifications SET status='resolved',resolved_at=COALESCE(resolved_at,NOW()),"+
-          "resolved_by=COALESCE(resolved_by,?),resolution_note='Approved price applied.' "+
+          "resolved_by=COALESCE(resolved_by,?),resolution_note='Approved action executed successfully.' "+
           "WHERE notification_key=?",
-          [request.reviewed_by||null,"approval."+request.id+".product_price_change.auditor"]
+          [request.reviewed_by||null,"approval."+request.id+"."+request.approval_kind+".auditor"]
         ).catch(()=>{});
       }
       if (request.notification_id) {
@@ -838,6 +838,12 @@ async function finishOperationalExecution({ requestId, success, result, errorMes
            WHERE id = ?`,
           [request.reviewed_by || null, request.notification_id]
         ).catch(() => {});
+      }
+      if (AUDITOR_KINDS.has(request.approval_kind)) {
+        await connection.query(
+          "UPDATE notifications SET status='resolved',resolved_at=NOW(),resolved_by=?,resolution_note='Approved action executed successfully.' WHERE notification_key=?",
+          [request.reviewed_by||null,"approval."+request.id+"."+request.approval_kind+".auditor"]
+        ).catch(()=>{});
       }
     } else {
       await connection.query(

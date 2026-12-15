@@ -134,7 +134,7 @@ export default function OperationalApprovalLauncher() {
     if(own&&!(isAdmin&&request.approval_kind==="return_refund"))return false;
     if (request.approval_kind === "product_price_change") return canApplyDiscount || role === "auditor";
     if(request.approval_kind==="product_delete")return isAdmin&&Boolean(user?.is_original_system_administrator||Number(user?.id)===1&&user?.username==="admin");
-    return isAdmin||(role==="manager"&&Number(request.requested_by)>0&&["return_refund","sale_edit","sale_void"].includes(request.approval_kind));
+    return isAdmin||(["manager","auditor"].includes(role)&&Number(request.requested_by)>0&&["return_refund","sale_edit","sale_void"].includes(request.approval_kind));
   };
   const useSessionReview=reviewTarget?.approval_kind==="product_price_change"&&priceReviewSession;
   const useAuthenticator=reviewTarget?.approval_kind!=="product_delete"&&(reviewAuthMethod==="authenticator"||["authenticator","passkey"].includes(user?.login_method));
@@ -683,10 +683,10 @@ export default function OperationalApprovalLauncher() {
                 <small style={{ color: "#f3cf4f", fontWeight: 950 }}>
                   CHALIN 03 PROTECTED WORKFLOW
                 </small>
-                <h2>Admin Approval Centre</h2>
+                <h2>Approval Centre</h2>
                 <p>
                   Staff submit protected price changes. The Boss, System Administrator or Auditor
-                  independently approves product pricing. Other financial requests still require an Administrator.
+                  independently approves product pricing. Authorized administrators, managers and auditors can review refunds and completed-sale corrections.
                 </p>
               </div>
               <button type="button" className="approval-close" onClick={closeCentre}>
@@ -766,7 +766,7 @@ export default function OperationalApprovalLauncher() {
                             </div>
                           ) : <p><strong>Amount / value:</strong> {formatMoney(request.approval_amount)}</p>}
                           <p><strong>Details:</strong> {request.reason || request.requested_action}</p>
-                          {request.review_notes ? <p><strong>Admin note:</strong> {request.review_notes}</p> : null}
+                          {request.review_notes ? <p><strong>Review note:</strong> {request.review_notes}</p> : null}
                           {request.execution_error ? <p style={{ color: "#991b1b" }}><strong>Execution error:</strong> {request.execution_error}</p> : null}
 
                           {canReviewRequest(request) && ["pending", "failed"].includes(request.execution_status) ? (
@@ -778,7 +778,7 @@ export default function OperationalApprovalLauncher() {
                                 Reject
                               </button>
                             </div>
-                          ) : role==="manager"&&Number(request.requested_by)===Number(user?.id)&&["pending","failed"].includes(request.execution_status)?<p className="approval-meta">Your request · awaiting another manager or administrator.</p>:null}
+                          ) : ["manager","auditor"].includes(role)&&Number(request.requested_by)===Number(user?.id)&&["pending","failed"].includes(request.execution_status)?<p className="approval-meta">Your request · awaiting an independent authorized reviewer.</p>:null}
                         </article>
                       ))}
                     </div>
@@ -788,7 +788,7 @@ export default function OperationalApprovalLauncher() {
                 <form className="approval-form-card" onSubmit={submitSaleRequest}>
                   <h3 style={{ marginTop: 0 }}>Request a Completed-Sale Correction</h3>
                   <p style={{ color: "#64748b", lineHeight: 1.5 }}>
-                    This prepares the exact change for an independent manager or administrator. The current
+                    This prepares the exact change for an independent authorized manager, auditor or administrator. The current
                     receipt, stock, debt and accounting records remain untouched until approval.
                   </p>
 

@@ -307,8 +307,11 @@ async function verifyIndependentApprover(
     return { error: "Independent approver account was not found or is inactive." };
   }
 
-  if (!["admin", "manager"].includes(String(approver.role || "").toLowerCase())) {
-    return { error: "Independent approver must be an active admin or manager." };
+  const approverRole = String(approver.role || "").toLowerCase();
+  const auditorApproval = approverRole === "auditor" &&
+    ["sale_edit", "sale_void"].includes(approvalExecution?.approval_kind);
+  if (!["admin", "manager"].includes(approverRole) && !auditorApproval) {
+    return { error: "Independent approver must be an active admin, manager or auditor reviewing through the Approval Centre." };
   }
 
   if (Number(approver.id) === Number(currentUserId)) {
