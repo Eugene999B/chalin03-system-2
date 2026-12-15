@@ -1,3 +1,5 @@
+import {ChristmasGreeting, ChristmasLoading} from "../components/ChristmasExperience";
+import {christmasSeason} from "../utils/christmasCarols";
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { Navigate, useSearchParams } from "react-router";
 import axiosClient from "../api/axiosClient";
@@ -583,6 +585,8 @@ function LegacyLoginPageGroupOperations() {
           </aside>
 
           <section className="gate4__access">
+            <ChristmasGreeting kind="login"/>
+            {busy&&<ChristmasLoading compact message="Checking your secure access…"/>}
             <div className="gate4__access-heading">
               <div>
                 <small>Secure access</small>
@@ -921,6 +925,7 @@ export default function LoginPageGroupOperations({ allowSignedInSetup = false })
       .catch(() => { if (mounted) setMode("passwordless"); });
     return () => { mounted = false; };
   }, []);
+  if (mode === "loading" && christmasSeason()) return <ChristmasLoading message="Preparing secure access…"/>;
   if (mode === "loading") return (
     <main className="gate4" style={{minHeight:"100vh",display:"grid",placeItems:"center",background:"#f3f5f8",color:"#0b2343"}}>
       <p>Preparing secure access…</p>

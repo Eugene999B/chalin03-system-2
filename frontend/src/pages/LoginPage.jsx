@@ -1,3 +1,5 @@
+import {ChristmasLoading} from "../components/ChristmasExperience";
+import {christmasSeason} from "../utils/christmasCarols";
 import { useEffect, useState } from "react";
 import axiosClient from "../api/axiosClient";
 import { Navigate } from "react-router";
@@ -89,6 +91,7 @@ export default function LoginPage() {
     };
   }, []);
 
+  if (loading && christmasSeason()) return <ChristmasLoading message="Restoring your secure Chalin 03 session…"/>;
   if (loading) {
     return (
       <main role="status" aria-live="polite" style={{
@@ -105,6 +108,7 @@ export default function LoginPage() {
   // session. Explicit Logout/Back to Login controls handle revocation.
   if (isLoggedIn) {
     if (user?.is_original_system_administrator && needsInitialSetup === null) {
+      if (christmasSeason()) return <ChristmasLoading message="Checking secure access…"/>;
       return <main className="gate4" role="status" style={{minHeight:"100vh",display:"grid",placeItems:"center"}}>Checking secure access…</main>;
     }
     if (needsInitialSetup !== true) {
