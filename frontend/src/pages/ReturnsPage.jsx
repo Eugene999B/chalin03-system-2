@@ -318,7 +318,7 @@ export default function ReturnsPage() {
           <h1>Returns</h1>
           <p>
             Record stock-only returns immediately or send financial refunds to
-            the Admin Approval Centre for <strong>{currentStoreCode} — {currentStoreName}</strong>.
+            the Approval Centre for <strong>{currentStoreCode} — {currentStoreName}</strong>.
           </p>
         </div>
         <button type="button" onClick={loadPageData}>Refresh</button>
@@ -338,7 +338,7 @@ export default function ReturnsPage() {
         <br />
         <small>
           Refund requests do not change stock, cash, debt or the original sale
-          until an administrator approves from their own account.
+          until an authorized independent reviewer approves from their own account.
         </small>
       </div>
 
@@ -410,7 +410,7 @@ export default function ReturnsPage() {
             <h2>Record Return - {currentStoreCode}</h2>
             <div className="warning-box">
               Stock-only returns save immediately. A financial refund is sent to
-              all authorized administrators and executes only after one approves it.
+              authorized reviewers and executes only after one approves it.
             </div>
 
             <label>Returned Product</label>
@@ -449,7 +449,7 @@ export default function ReturnsPage() {
                 Return Outcome
                 <select name="return_type" value={form.return_type} onChange={handleFormChange}>
                   <option value="stock_only">Stock only — no money returned</option>
-                  <option value="refund">Financial refund — admin approval</option>
+                  <option value="refund">Financial refund — independent approval</option>
                 </select>
               </label>
 
@@ -503,7 +503,7 @@ export default function ReturnsPage() {
               {saving
                 ? "Processing..."
                 : form.return_type === "refund"
-                ? "Send Refund for Admin Approval"
+                ? "Send Refund for Approval"
                 : "Save Stock-Only Return"}
             </button>
           </form>
