@@ -131,7 +131,7 @@ export default function OperationalApprovalLauncher() {
   const canSubmitSaleCorrections = ["admin","manager","cashier","staff"].includes(role);
   const canReviewRequest = request => {
     const own=Number(request.requested_by)===Number(user?.id);
-    if (role === "manager") return own && request.approval_kind === "return_refund";
+    if (role === "manager") return own ? request.approval_kind === "return_refund" : ["return_refund","product_price_change"].includes(request.approval_kind) && ["staff","cashier"].includes(request.requested_by_role);
     if (!isAdmin) return false;
     if (own && request.approval_kind !== "return_refund") return false;
     if(request.approval_kind==="product_delete")return Boolean(user?.is_original_system_administrator||Number(user?.id)===1&&user?.username==="admin");
@@ -487,7 +487,7 @@ export default function OperationalApprovalLauncher() {
 
     const confirmed = window.confirm(
       reviewDecision === "approve"
-        ? role === "manager" ? `Confirm and execute ${reviewTarget.request_code}? Stakeholders will be notified.` : `Approve and execute ${reviewTarget.request_code}?`
+        ? role === "manager" ? `Approve or confirm ${reviewTarget.request_code} and execute it? Stakeholders will be notified.` : `Approve and execute ${reviewTarget.request_code}?`
         : `Reject ${reviewTarget.request_code} without changing any business record?`
     );
     if (!confirmed) return;
@@ -686,7 +686,7 @@ export default function OperationalApprovalLauncher() {
                 </small>
                 <h2>Approval Centre</h2>
                 <p>
-                  Administrators review staff requests. Managers confirm their own refunds and make price changes with automatic stakeholder alerts. Auditors monitor requests without approving them.
+                  Administrators review all operational requests. Managers may review staff price changes and refunds, or confirm their own refunds; manager changes notify stakeholders automatically. Auditors monitor without approving.
                 </p>
               </div>
               <button type="button" className="approval-close" onClick={closeCentre}>
@@ -772,7 +772,7 @@ export default function OperationalApprovalLauncher() {
                           {canReviewRequest(request) && ["pending", "failed"].includes(request.execution_status) ? (
                             <div className="approval-actions">
                               <button type="button" className="approval-primary" onClick={() => openReview(request, "approve")}>
-                                {request.execution_status === "failed" ? "Review and Retry" : role === "manager" ? "Confirm Refund" : "Approve and Execute"}
+                                {request.execution_status === "failed" ? "Review and Retry" : role === "manager" && Number(request.requested_by)===Number(user?.id) ? "Confirm Refund" : "Approve and Execute"}
                               </button>
                               <button type="button" className="approval-danger" onClick={() => openReview(request, "reject")}>
                                 Reject
@@ -876,7 +876,7 @@ export default function OperationalApprovalLauncher() {
         <div className="approval-review-overlay">
           <form className="approval-review-modal" onSubmit={submitReview}>
             <h2 style={{ marginTop: 0 }}>
-              {reviewDecision === "approve" ? role === "manager" ? "Confirm Refund" : "Approve and Execute" : "Reject Request"}
+              {reviewDecision === "approve" ? role === "manager" && Number(reviewTarget.requested_by)===Number(user?.id) ? "Confirm Refund" : "Approve and Execute" : "Reject Request"}
             </h2>
             <p><strong>{reviewTarget.request_code}</strong> · {kindLabel(reviewTarget.approval_kind)} · {formatMoney(reviewTarget.approval_amount)}</p>
             <div className="approval-alert" style={{ background: "#f8fafc", border: "1px solid #e2e8f0", color: "#334155" }}>
@@ -897,7 +897,7 @@ export default function OperationalApprovalLauncher() {
             {error&&<div role="alert" className="approval-alert" style={{color:"#991b1b",background:"#fef2f2"}}>{error}</div>}
             <div className="approval-actions">
               <button type="submit" className={reviewDecision === "approve" ? "approval-primary" : "approval-danger"} disabled={saving}>
-                {saving ? "Processing…" : reviewDecision === "approve" ? role === "manager" ? "Confirm Refund Now" : "Approve and Execute Now" : "Reject Without Changes"}
+                {saving ? "Processing…" : reviewDecision === "approve" ? role === "manager" && Number(reviewTarget.requested_by)===Number(user?.id) ? "Confirm Refund Now" : "Approve and Execute Now" : "Reject Without Changes"}
               </button>
               <button type="button" className="approval-secondary" onClick={() => setReviewTarget(null)} disabled={saving}>Cancel</button>
             </div>

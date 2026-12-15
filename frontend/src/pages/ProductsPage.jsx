@@ -1151,7 +1151,7 @@ export default function ProductsPage() {
                 Editing product details does not change stock.
                 <strong> {canChangePriceDirectly
                   ? "Verified Boss and System Administrator price changes are direct and audited."
-                  : role === "manager" ? "Manager price changes take effect immediately and notify the Boss, administrators and auditor; other product details must be saved separately." : "Changes to existing cost or selling prices require administrator approval."}</strong>
+                  : role === "manager" ? "Manager price changes take effect immediately and notify the Boss, administrators and auditor; other product details must be saved separately." : "Changes to existing cost or selling prices require authorized manager or administrator approval."}</strong>
                 Stock remains {form.quantity || 0}. Use Receive / Restock or Adjust / Correct for verified stock movement.
               </div>
             )}

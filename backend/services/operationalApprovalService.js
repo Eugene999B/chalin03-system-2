@@ -154,6 +154,9 @@ async function createNotification(connection, request) {
       ]
     );
 
+    if (["cashier","staff"].includes(request.requested_by_role) && ["return_refund","product_price_change"].includes(request.approval_kind)) {
+      await connection.query(`INSERT INTO notifications (notification_key,workspace_code,branch_id,target_role,category,notification_type,severity,title,message,action_path,source_type,source_reference,status,auto_generated,occurred_at,metadata_json,created_by) VALUES (?,'spare_parts',?,'manager','approval','approval_request','high',?,?,'/audit-unlock-requests','approval_request',?,'active',TRUE,NOW(),?,?) ON DUPLICATE KEY UPDATE status='active',message=VALUES(message),updated_at=NOW()`,[notificationKey+'.manager',request.branch_id,'Approval request '+request.request_code,request.notification_message,request.request_code,JSON.stringify({approval_request_id:request.id,approval_kind:request.approval_kind,amount:request.approval_amount}),request.requested_by]);
+    }
     const notificationId = result.insertId || null;
     if (notificationId) {
       await connection.query(
@@ -341,6 +344,7 @@ async function createOperationalRequest({
     request_code: requestCode,
     branch_id: branchId,
     requested_by: requestedBy,
+    requested_by_role: getRole(req),
     approval_kind: approvalKind,
     entity_type: entityType,
     entity_id: entityId || null,
@@ -418,7 +422,7 @@ async function verifyAdminReviewer(connection, req, password, branchId, approval
   const activeRole = getRole(req);
   const allowedRole = activeRole === "admin" || canReviewOperationalKind(activeRole,approvalKind);
   if (!reviewerId || !allowedRole) {
-    const error = new Error("Only administrators or managers confirming their own refund may review this request.");
+    const error = new Error("Only administrators or managers authorized for this price/refund request may review it.");
     error.statusCode = 403;
     error.code = "ADMIN_APPROVAL_REQUIRED";
     throw error;
@@ -503,7 +507,7 @@ async function listOperationalRequests(req, { status = "", search = "" } = {}) {
     where += " AND (aur.approval_kind IN (" + kinds.map(() => "?").join(",") + ") OR aur.requested_by = ?)";
     params.push(...kinds,userId);
   } else if(role==="manager"){
-    where += " AND aur.requested_by=?";
+    where += " AND (aur.requested_by=? OR (aur.approval_kind IN ('return_refund','product_price_change') AND requester.role IN ('cashier','staff')))";
     params.push(userId);
   } else if (role !== "admin") {
     where += " AND aur.requested_by = ?";
@@ -527,6 +531,7 @@ async function listOperationalRequests(req, { status = "", search = "" } = {}) {
     `SELECT aur.*,
             requester.full_name AS requested_by_name,
             requester.username AS requested_by_username,
+            requester.role AS requested_by_role,
             reviewer.full_name AS reviewed_by_name,
             reviewer.username AS reviewed_by_username,
             b.code AS branch_code,
@@ -721,9 +726,9 @@ async function rejectOperationalRequest({ req, requestId, password, reviewNote, 
     if (AUDIT_VISIBLE_KINDS.has(request.approval_kind)) {
       await connection.query(
         "UPDATE notifications SET status='resolved',resolved_at=NOW(),"+
-        "resolved_by=?,resolution_note=? WHERE notification_key=?",
+        "resolved_by=?,resolution_note=? WHERE notification_key IN (?,?)",
         [reviewer.id,"Request rejected: "+cleanText(reviewNote,500),
-          "approval."+request.id+"."+request.approval_kind+".auditor"]
+          "approval."+request.id+"."+request.approval_kind+".auditor","approval."+request.id+"."+request.approval_kind+".manager"]
       ).catch(()=>{});
     }
 
@@ -763,8 +768,8 @@ async function finishOperationalExecution({ requestId, success, result, errorMes
         await connection.query(
           "UPDATE notifications SET status='resolved',resolved_at=COALESCE(resolved_at,NOW()),"+
           "resolved_by=COALESCE(resolved_by,?),resolution_note='Approved action executed successfully.' "+
-          "WHERE notification_key=?",
-          [request.reviewed_by||null,"approval."+request.id+"."+request.approval_kind+".auditor"]
+          "WHERE notification_key IN (?,?)",
+          [request.reviewed_by||null,"approval."+request.id+"."+request.approval_kind+".auditor","approval."+request.id+"."+request.approval_kind+".manager"]
         ).catch(()=>{});
       }
       if (request.notification_id) {
@@ -808,8 +813,8 @@ async function finishOperationalExecution({ requestId, success, result, errorMes
       }
       if (AUDIT_VISIBLE_KINDS.has(request.approval_kind)) {
         await connection.query(
-          "UPDATE notifications SET status='resolved',resolved_at=NOW(),resolved_by=?,resolution_note='Approved action executed successfully.' WHERE notification_key=?",
-          [request.reviewed_by||null,"approval."+request.id+"."+request.approval_kind+".auditor"]
+          "UPDATE notifications SET status='resolved',resolved_at=NOW(),resolved_by=?,resolution_note='Approved action executed successfully.' WHERE notification_key IN (?,?)",
+          [request.reviewed_by||null,"approval."+request.id+"."+request.approval_kind+".auditor","approval."+request.id+"."+request.approval_kind+".manager"]
         ).catch(()=>{});
       }
     } else {
@@ -826,7 +831,7 @@ async function finishOperationalExecution({ requestId, success, result, errorMes
       await connection.query(
         "UPDATE notifications SET status='resolved',resolved_at=NOW(),"+
         "resolved_by=?,resolution_note='Approved price applied.' "+
-        "WHERE notification_key=?",
+        "WHERE notification_key IN (?,?)",
         [request.reviewed_by||null,
           "approval."+request.id+".product_price_change.auditor"]
       ).catch(()=>{});
