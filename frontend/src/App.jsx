@@ -375,7 +375,7 @@ export default function App() {
             />
             <Route
               path="expenses"
-              element={rolePage(sparePartsOperatorRoles, <ExpensesPage />)}
+              element={rolePage([...sparePartsOperatorRoles, "cashier", "staff"], <ExpensesPage />)}
             />
             <Route
               path="purchases"
@@ -387,7 +387,7 @@ export default function App() {
             />
             <Route
               path="daily-closing"
-              element={rolePage(sparePartsOperatorRoles, <DailyClosingPage />)}
+              element={rolePage([...sparePartsOperatorRoles, "cashier", "staff"], <DailyClosingPage />)}
             />
             <Route path="sms" element={rolePage(adminManagerRoles, <SmsPage />)} />
 

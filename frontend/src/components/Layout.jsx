@@ -239,7 +239,11 @@ export default function Layout({reportingSections=null,children=null} = {}) {
           },
         ];
 
-    if (["cashier","staff"].includes(role)) mainWorkItems.push({title:"Refund Requests",description:"Submit customer refunds for manager or administrator review",path:"/returns",icon:"↩️",keywords:"returns refund request approval"});
+    if (["cashier", "staff"].includes(role)) mainWorkItems.push(
+      { title: "Refund Requests", description: "Submit a customer refund for review", path: "/returns", icon: "↩️", keywords: "returns refund request approval" },
+      { title: "Expenses", description: "Submit a store expense for approval", path: "/expenses", icon: "🧾", keywords: "expenses costs approval" },
+      { title: "Daily Closing", description: "Submit your count and check approval", path: "/daily-closing", icon: "🌙", keywords: "close day cash count approval" }
+    );
     const sections = [
       {
         title: isAuditor ? "Auditor Work" : "Main Work",
@@ -250,7 +254,7 @@ export default function Layout({reportingSections=null,children=null} = {}) {
     if (role === "staff") {
       sections.push({ title: "Stock & Purchases", items: [
         { title: "Low Stock / Restock", description: "View stock shortages", path: "/low-stock", icon: "🚨", keywords: "stock restock" },
-        { title: "Purchases", description: "Record supplier purchases and view history", path: "/purchases", icon: "🚚", keywords: "supplier purchases stock" },
+        { title: "Purchases", description: "Submit purchases for approval and view history", path: "/purchases", icon: "🚚", keywords: "supplier purchases stock" },
       ] });
     }
 

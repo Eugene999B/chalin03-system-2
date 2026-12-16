@@ -3,10 +3,11 @@ const bcrypt = require("bcryptjs");
 
 const { pool } = require("../config/db");
 const { writeAuditEvent } = require("./auditTrailService");
-const {AUDIT_VISIBLE_KINDS,canReviewOperationalKind,managerCanReviewRequest}=require("./operationalReviewerPolicy");
+const {STORE_KINDS,MANAGER_KINDS,AUDIT_VISIBLE_KINDS,canReviewOperationalKind,managerCanReviewRequest}=require("./operationalReviewerPolicy");
 const {legacyStaffLoginRetired}=require("./staffRecoveryPolicy");
 
 const OPERATIONAL_KINDS = new Set([
+  ...STORE_KINDS,
   "return_refund",
   "sale_edit",
   "sale_void",
@@ -154,7 +155,7 @@ async function createNotification(connection, request) {
       ]
     );
 
-    if (["cashier","staff"].includes(request.requested_by_role) && ["return_refund","product_price_change"].includes(request.approval_kind)) {
+    if (["cashier","staff"].includes(request.requested_by_role) && MANAGER_KINDS.has(request.approval_kind)) {
       await connection.query(`INSERT INTO notifications (notification_key,workspace_code,branch_id,target_role,category,notification_type,severity,title,message,action_path,source_type,source_reference,status,auto_generated,occurred_at,metadata_json,created_by) VALUES (?,'spare_parts',?,'manager','approval','approval_request','high',?,?,'/audit-unlock-requests','approval_request',?,'active',TRUE,NOW(),?,?) ON DUPLICATE KEY UPDATE status='active',message=VALUES(message),updated_at=NOW()`,[notificationKey+'.manager',request.branch_id,'Approval request '+request.request_code,request.notification_message,request.request_code,JSON.stringify({approval_request_id:request.id,approval_kind:request.approval_kind,amount:request.approval_amount}),request.requested_by]);
     }
     const notificationId = result.insertId || null;
@@ -300,11 +301,11 @@ async function createOperationalRequest({
        AND requested_by = ?
        AND approval_kind = ?
        AND approval_payload_hash = ?
-       AND status = 'pending'
-       AND execution_status = 'pending'
-       AND (expires_at IS NULL OR expires_at > NOW())
+       AND status IN ('pending', 'approved')
+       AND execution_status IN ('pending', 'executing', 'failed')
+       AND (execution_status = 'executing' OR expires_at IS NULL OR expires_at > NOW())
      ORDER BY id DESC
-     LIMIT 1`,
+     LIMIT 1 FOR UPDATE`,
     [branchId, requestedBy, approvalKind, payloadHash]
   );
 
@@ -364,7 +365,9 @@ async function createOperationalRequest({
     [requestCode, request.id]
   );
 
-  await createNotification(connection, request);
+  if (approvalKind !== "return_refund" || !["admin", "manager"].includes(getRole(req))) {
+    await createNotification(connection, request);
+  }
   await auditApprovalEvent({
     req,
     connection,
@@ -417,12 +420,12 @@ async function priceReviewSessionVerified(connection,req,approvalKind){
   return rows.length===1&&rows[0].login_method===req.user.login_method;
 }
 
-async function verifyAdminReviewer(connection, req, password, branchId, approvalKind = "", authenticatorVerified = false) {
+async function verifyAdminReviewer(connection, req, password, branchId, approvalKind = "", authenticatorVerified = false, directRefund = false) {
   const reviewerId = getUserId(req);
   const activeRole = getRole(req);
   const allowedRole = activeRole === "admin" || canReviewOperationalKind(activeRole,approvalKind);
   if (!reviewerId || !allowedRole) {
-    const error = new Error("Only administrators or managers authorized for this price/refund request may review it.");
+    const error = new Error("Only an authorized manager or administrator can review this request.");
     error.statusCode = 403;
     error.code = "ADMIN_APPROVAL_REQUIRED";
     throw error;
@@ -453,7 +456,7 @@ async function verifyAdminReviewer(connection, req, password, branchId, approval
     throw error;
   }
 
-  const sessionVerified=await priceReviewSessionVerified(connection,req,approvalKind);
+  const sessionVerified = directRefund || await priceReviewSessionVerified(connection,req,approvalKind);
   if(!sessionVerified&&!authenticatorVerified&&process.env.STAFF_PASSWORDLESS_PILOT==="true"&&await legacyStaffLoginRetired(connection,reviewerId)){
     throw Object.assign(new Error("Confirm with your current Authenticator code."),{statusCode:403,code:"AUTHENTICATOR_CODE_REQUIRED"});
   }
@@ -465,6 +468,18 @@ async function verifyAdminReviewer(connection, req, password, branchId, approval
   }
 
   return {...reviewer,review_verification:sessionVerified?"authenticated_session":authenticatorVerified?"authenticator":"password"};
+}
+
+async function beginOperationalReview(connection, id) {
+  // Match the submission and posting order (store, then approval). Locking
+  // the joined approval first could deadlock against a concurrent decision.
+  const [targets] = await connection.query(
+    "SELECT branch_id, approval_kind FROM audit_unlock_requests WHERE id = ?", [id]
+  );
+  await connection.beginTransaction();
+  if (STORE_KINDS.has(targets[0]?.approval_kind)) {
+    await connection.query("SELECT id FROM branches WHERE id = ? FOR UPDATE", [targets[0].branch_id]);
+  }
 }
 
 async function lockOperationalRequest(connection, id) {
@@ -507,8 +522,9 @@ async function listOperationalRequests(req, { status = "", search = "" } = {}) {
     where += " AND (aur.approval_kind IN (" + kinds.map(() => "?").join(",") + ") OR aur.requested_by = ?)";
     params.push(...kinds,userId);
   } else if(role==="manager"){
-    where += " AND (aur.requested_by=? OR (aur.approval_kind IN ('return_refund','product_price_change') AND requester.role IN ('cashier','staff')))";
-    params.push(userId);
+    const kinds = [...MANAGER_KINDS];
+    where += " AND (aur.requested_by=? OR (aur.approval_kind IN (" + kinds.map(() => "?").join(",") + ") AND requester.role IN ('cashier','staff')))";
+    params.push(userId, ...kinds);
   } else if (role !== "admin") {
     where += " AND aur.requested_by = ?";
     params.push(userId);
@@ -555,14 +571,26 @@ async function listOperationalRequests(req, { status = "", search = "" } = {}) {
     params
   );
 
-  return rows.map(normalizeRequestRow);
+  return rows.map(row => {
+    const request = normalizeRequestRow(row);
+    if (["staff", "cashier"].includes(role) && request.approval_kind === "daily_closing") {
+      // Only management sees the system totals used to check a count.
+      delete request.approval_payload.expected;
+      delete request.approval_payload_json;
+    }
+    if (["pending", "failed"].includes(request.execution_status) &&
+        request.expires_at && new Date(request.expires_at).getTime() <= Date.now()) {
+      request.execution_status = "expired";
+    }
+    return request;
+  });
 }
 
-async function claimOperationalRequest({ req, requestId, password, reviewNote, authenticatorVerified=false }) {
+async function claimOperationalRequest({ req, requestId, password, reviewNote, authenticatorVerified=false, directRefundId=null }) {
   const connection = await pool.getConnection();
   try {
     await ensureOperationalColumns(connection);
-    await connection.beginTransaction();
+    await beginOperationalReview(connection, requestId);
 
     const request = await lockOperationalRequest(connection, requestId);
     if (!request || !OPERATIONAL_KINDS.has(request.approval_kind)) {
@@ -579,6 +607,14 @@ async function claimOperationalRequest({ req, requestId, password, reviewNote, a
       request.approval_kind === "return_refund";
 
     const managerReturnSelfApproval = selfApproval && getRole(req)==="manager" && request.approval_kind==="return_refund";
+    // This ID is passed in memory only, immediately after the operator's own
+    // validated refund is created. It is never read from the request body.
+    const directRefund = directRefundId != null && Number(directRefundId) === Number(request.id)
+      && (adminReturnSelfApproval || managerReturnSelfApproval) && request.execution_status === "pending"
+      && getBranchId(req) === Number(request.branch_id) && request.status === "pending";
+    if (directRefundId != null && !directRefund) {
+      throw Object.assign(new Error("This refund requires a separate review."), { statusCode: 403 });
+    }
     if (selfApproval && !adminReturnSelfApproval && !managerReturnSelfApproval) {
       const error = new Error("The requester cannot approve their own action.");
       error.statusCode = 403;
@@ -587,7 +623,7 @@ async function claimOperationalRequest({ req, requestId, password, reviewNote, a
     }
 
     if (request.expires_at && new Date(request.expires_at).getTime() <= Date.now()) {
-      const error = new Error("This request has expired. The manager must submit it again.");
+      const error = new Error("This request has expired. Please submit a new request.");
       error.statusCode = 409;
       throw error;
     }
@@ -615,7 +651,8 @@ async function claimOperationalRequest({ req, requestId, password, reviewNote, a
       password,
       request.branch_id,
       request.approval_kind,
-      authenticatorVerified
+      authenticatorVerified,
+      directRefund
     );
 
     const executionToken = crypto.randomBytes(32).toString("hex");
@@ -662,7 +699,7 @@ async function rejectOperationalRequest({ req, requestId, password, reviewNote, 
   const connection = await pool.getConnection();
   try {
     await ensureOperationalColumns(connection);
-    await connection.beginTransaction();
+    await beginOperationalReview(connection, requestId);
     const request = await lockOperationalRequest(connection, requestId);
 
     if (!request || !OPERATIONAL_KINDS.has(request.approval_kind)) {
@@ -756,7 +793,7 @@ async function rejectOperationalRequest({ req, requestId, password, reviewNote, 
 async function finishOperationalExecution({ requestId, success, result, errorMessage }) {
   const connection = await pool.getConnection();
   try {
-    await connection.beginTransaction();
+    await beginOperationalReview(connection, requestId);
     const request = await lockOperationalRequest(connection, requestId);
     if (!request) throw new Error("Operational request disappeared during execution.");
 

@@ -9,6 +9,11 @@ const { requireRole } = require("../middleware/roleMiddleware");
 const { writeAuditEvent } = require("../services/auditTrailService");
 const { sendOwnerSmsAlert } = require("../services/smsAlertService");
 
+const {
+  canPostDirectly, storeOperator, storeEndpoint, storeResult, queueStoreRequest,
+  lockStoreWrite, completeStoreWrite, getActiveClosing,
+} = require("../services/storeApprovalService");
+
 const router = express.Router();
 
 const PAYMENT_GROUPS = [
@@ -3187,6 +3192,11 @@ router.get(
   }
 );
 
+function requireClosingReviewer(req, res, next) {
+  if (canPostDirectly(req)) return next();
+  return res.status(403).json({ status: "error", message: "Only managers and administrators can verify a closing." });
+}
+
 // POST /api/daily-closing/:id/reconcile
 // Rebuilds the expected snapshot after an approved post-closing change while
 // preserving the original count and every earlier revision. It never erases
@@ -3194,7 +3204,7 @@ router.get(
 router.post(
   "/:id/reconcile",
   requireAuth,
-  requireRole("admin", "manager"),
+  requireClosingReviewer,
   async (req, res) => {
     const connection = await pool.getConnection();
 
@@ -3436,7 +3446,7 @@ router.post(
 router.post(
   "/:id/verify",
   requireAuth,
-  requireRole("admin", "manager"),
+  requireClosingReviewer,
   async (req, res) => {
     const connection = await pool.getConnection();
 
@@ -3627,6 +3637,47 @@ router.post(
   }
 );
 
+// Sales Personnel can check the state of a day without access to accounting
+// history, exports, management verification or expected channel balances.
+router.get("/submission", requireAuth, storeOperator("daily_closing"), async (req, res, next) => {
+  const date = req.query.date || todayDateString();
+  if (!isClosingDate(date)) return res.status(400).json({ status: "error", message: "Choose a valid business date." });
+  const branchId = getBranchId(req);
+  try {
+    const [closed] = await pool.query(
+      "SELECT id FROM daily_closings WHERE branch_id = ? AND closing_date = ? LIMIT 1",
+      [branchId, date]
+    );
+    if (closed.length) return res.json({ status: "success", state: "closed" });
+    const [rows] = await pool.query(
+      "SELECT requested_by, requested_action, execution_status, review_notes, approval_amount, " +
+      "expires_at <= NOW() AS expired FROM audit_unlock_requests " +
+      "WHERE branch_id = ? AND approval_kind = 'daily_closing' AND entity_id = ? ORDER BY id DESC LIMIT 1",
+      [branchId, Number(date.replaceAll("-", ""))]
+    );
+    const latest = rows[0];
+    if (!latest) return res.json({ status: "success", state: "open" });
+    if (latest.execution_status === "executed") return res.json({ status: "success", state: "closed" });
+    const state = latest.expired && ["pending","failed"].includes(latest.execution_status)
+      ? "expired" : latest.execution_status;
+    const own = Number(latest.requested_by) === Number(req.user.id);
+    return res.json({
+      status: "success", state,
+      request_code: own ? /^\[([^\]]+)\]/.exec(latest.requested_action)?.[1] : undefined,
+      counted: own ? Number(latest.approval_amount) : undefined,
+      reason: own && state === "rejected" ? latest.review_notes : undefined,
+    });
+  } catch (error) {
+    next(error);
+  }
+});
+
+function isClosingDate(value) {
+  if (typeof value !== "string" || !isValidDateString(value)) return false;
+  const day = new Date(value + "T00:00:00Z");
+  return Number.isFinite(day.getTime()) && day.toISOString().slice(0, 10) === value;
+}
+
 // GET /api/daily-closing/:id
 router.get(
   "/:id",
@@ -3689,349 +3740,389 @@ router.get(
 router.post(
   "/",
   requireAuth,
-  requireRole("admin", "manager"),
-  async (req, res) => {
-    const connection = await pool.getConnection();
+  storeOperator("daily_closing"),
+  storeEndpoint(recordClosing)
+);
 
-    try {
-      const branchId = getBranchId(req);
-      const {
+async function recordClosing(req) {
+  const connection = await pool.getConnection();
+
+  try {
+    const branchId = getBranchId(req);
+    const {
+      closing_date,
+      cash_counted,
+      momo_counted,
+      bank_counted,
+      other_counted,
+      denominations,
+      counted_confirmed,
+      notes,
+    } = req.body;
+
+    const closingDate = closing_date || todayDateString();
+
+    if (!isClosingDate(closingDate) || (!canPostDirectly(req) && closingDate > todayDateString())) {
+      return storeResult(400, {
+        status: "error",
+        message: "Choose a valid business date in YYYY-MM-DD format.",
+      });
+    }
+
+    // Cash Drawer Control was removed from the current business workflow by
+    // management. Keep the existing database columns for historical records,
+    // but every new closing stores neutral zero values.
+    const cashControls = getCashControls({});
+    const countedCash = toCountedMoney(cash_counted);
+    const countedMomo = toCountedMoney(momo_counted);
+    const countedBank = toCountedMoney(bank_counted);
+    const countedOther = toCountedMoney(other_counted);
+
+    if (
+      [cash_counted, momo_counted, bank_counted, other_counted].some(value =>
+        !["string", "number"].includes(typeof value) || !/^\d{1,9}(\.\d{1,2})?$/.test(String(value).trim())) ||
+      countedCash === null ||
+      countedMomo === null ||
+      countedBank === null ||
+      countedOther === null
+    ) {
+      return storeResult(400, {
+        status: "error",
+        message: "Every counted/confirmed channel must be entered manually as a valid non-negative number.",
+      });
+    }
+
+    if (!(counted_confirmed === true || Number(counted_confirmed) === 1)) {
+      return storeResult(400, {
+        status: "error",
+        message: "Confirm that the cash was physically counted and MoMo/bank balances were independently checked.",
+      });
+    }
+
+    const parsedDenominations = parseDenominations(denominations);
+    const denominationEvidenceUsed = hasDenominationEvidence(parsedDenominations);
+    const calculatedDenominationTotal = calculateDenominationTotal(parsedDenominations);
+    if (calculatedDenominationTotal === null) {
+      return storeResult(400, {
+        status: "error",
+        message: "Cash denomination quantities are invalid.",
+      });
+    }
+    if (
+      denominationEvidenceUsed &&
+      Math.abs(calculatedDenominationTotal - countedCash) >= 0.01
+    ) {
+      return storeResult(400, {
+        status: "error",
+        message: `Optional cash denomination total GHS ${calculatedDenominationTotal.toFixed(2)} must equal cash counted GHS ${countedCash.toFixed(2)}.`,
+      });
+    }
+    const denominationTotal = denominationEvidenceUsed
+      ? calculatedDenominationTotal
+      : 0;
+    const storedDenominations = denominationEvidenceUsed ? Object.fromEntries(
+      ["note_200","note_100","note_50","note_20","note_10","note_5","note_2","note_1","coins"]
+        .filter(key => Number(parsedDenominations[key]) > 0)
+        .map(key => [key, Number(parsedDenominations[key])])
+    ) : {};
+
+    const totalCounted = toMoney(
+      countedCash + countedMomo + countedBank + countedOther
+    );
+    const cleanedNotes = cleanText(notes, 5000);
+
+    await connection.beginTransaction();
+
+    await lockStoreWrite(connection, req, "daily_closing");
+
+    const [existingRows] = await connection.query(
+      `SELECT id
+       FROM daily_closings
+       WHERE branch_id = ?
+       AND closing_date = ?
+       LIMIT 1
+       FOR UPDATE`,
+      [branchId, closingDate]
+    );
+
+    if (existingRows.length > 0) {
+      await connection.rollback();
+
+      return storeResult(409, {
+        status: "error",
+        message: "This day has already been closed for the selected store.",
+      });
+    }
+
+    const summary = await calculateClosingSummary(
+      branchId,
+      closingDate,
+      cashControls,
+      connection
+    );
+    const differenceTotal = toMoney(totalCounted - summary.expected_total);
+    const active = await getActiveClosing(connection, branchId, closingDate);
+    if (active && Number(active.id) !== Number(req.storeClaim?.request.id)) {
+      await connection.rollback();
+      return storeResult(409, {
+        status: "error", code: "CLOSING_PENDING",
+        message: "A count is already awaiting review for this store and date. Review it in the Approval Centre.",
+      });
+    }
+    const expected = {
+      cash: summary.expected_cash, momo: summary.expected_momo, bank: summary.expected_bank,
+      other: summary.expected_other, total: summary.expected_total,
+      sales: summary.sales_count, receipts: summary.debt_payment_count,
+      expenses: summary.expenses_count, refunds: summary.refund_total,
+    };
+    if (req.storeClaim && (!active || Object.entries(expected).some(([key, value]) => req.body.expected?.[key] !== value))) {
+      await connection.rollback();
+      return storeResult(409, {
+        status: "error", code: "CLOSING_CHANGED",
+        message: "The store totals changed after this count. Reject it and ask for a fresh count before closing.",
+      });
+    }
+
+    if (Math.abs(differenceTotal) >= 0.01 && !cleanedNotes) {
+      await connection.rollback();
+      return storeResult(400, {
+        status: "error",
+        message:
+          "A closing note is required when counted money does not match the expected total.",
+      });
+    }
+
+    if (!canPostDirectly(req) && !req.storeClaim) {
+      return await queueStoreRequest(connection, req, {
+        approvalKind: "daily_closing", entityType: "closing_date", requestArea: "other",
+        entityId: Number(closingDate.replaceAll("-", "")), amount: totalCounted,
+        periodLabel: "Daily closing · " + closingDate,
+        requestedAction: "Close " + closingDate + " with GHS " + totalCounted.toFixed(2) + " counted",
+        reason: cleanedNotes || "All four payment channels counted and confirmed.",
+        payload: {
+          closing_date: closingDate, cash_counted: countedCash, momo_counted: countedMomo,
+          bank_counted: countedBank, other_counted: countedOther, counted_confirmed: true,
+          denominations: storedDenominations, notes: cleanedNotes, expected,
+        },
+      });
+    }
+
+    const [result] = await connection.query(
+      `INSERT INTO daily_closings (
+        branch_id,
         closing_date,
+        opening_cash_float,
+        cash_deposits,
+        cash_withdrawals,
+        other_cash_in,
+        other_cash_out,
+        sales_count,
+        sales_total,
+        sales_received,
+        cash_sales,
+        momo_sales,
+        bank_sales,
+        mixed_sales,
+        credit_sales_total,
+        credit_sales_received,
+        debt_payment_count,
+        debt_payments_total,
+        debt_cash,
+        debt_momo,
+        debt_bank,
+        expenses_count,
+        expenses_total,
+        expected_cash,
+        expected_momo,
+        expected_bank,
+        expected_other,
+        expected_total,
         cash_counted,
         momo_counted,
         bank_counted,
         other_counted,
-        denominations,
+        total_counted,
+        denomination_total,
+        denomination_json,
         counted_confirmed,
+        difference_total,
         notes,
-      } = req.body;
-
-      const closingDate = closing_date || todayDateString();
-
-      if (!isValidDateString(closingDate)) {
-        return res.status(400).json({
-          status: "error",
-          message: "Closing date must be in YYYY-MM-DD format.",
-        });
-      }
-
-      // Cash Drawer Control was removed from the current business workflow by
-      // management. Keep the existing database columns for historical records,
-      // but every new closing stores neutral zero values.
-      const cashControls = getCashControls({});
-      const countedCash = toCountedMoney(cash_counted);
-      const countedMomo = toCountedMoney(momo_counted);
-      const countedBank = toCountedMoney(bank_counted);
-      const countedOther = toCountedMoney(other_counted);
-
-      if (
-        countedCash === null ||
-        countedMomo === null ||
-        countedBank === null ||
-        countedOther === null
-      ) {
-        return res.status(400).json({
-          status: "error",
-          message: "Every counted/confirmed channel must be entered manually as a valid non-negative number.",
-        });
-      }
-
-      if (!(counted_confirmed === true || Number(counted_confirmed) === 1)) {
-        return res.status(400).json({
-          status: "error",
-          message: "Confirm that the cash was physically counted and MoMo/bank balances were independently checked.",
-        });
-      }
-
-      const parsedDenominations = parseDenominations(denominations);
-      const denominationEvidenceUsed = hasDenominationEvidence(parsedDenominations);
-      const calculatedDenominationTotal = calculateDenominationTotal(parsedDenominations);
-      if (calculatedDenominationTotal === null) {
-        return res.status(400).json({
-          status: "error",
-          message: "Cash denomination quantities are invalid.",
-        });
-      }
-      if (
-        denominationEvidenceUsed &&
-        Math.abs(calculatedDenominationTotal - countedCash) >= 0.01
-      ) {
-        return res.status(400).json({
-          status: "error",
-          message: `Optional cash denomination total GHS ${calculatedDenominationTotal.toFixed(2)} must equal cash counted GHS ${countedCash.toFixed(2)}.`,
-        });
-      }
-      const denominationTotal = denominationEvidenceUsed
-        ? calculatedDenominationTotal
-        : 0;
-      const storedDenominations = denominationEvidenceUsed
-        ? parsedDenominations
-        : {};
-
-      const totalCounted = toMoney(
-        countedCash + countedMomo + countedBank + countedOther
-      );
-      const cleanedNotes = cleanText(notes, 5000);
-
-      await connection.beginTransaction();
-
-      // Lock the selected store row so a new sale and a Daily Closing cannot
-      // be committed at the same time for the same store/day.
-      await connection.query(
-        `SELECT id FROM branches WHERE id = ? LIMIT 1 FOR UPDATE`,
-        [branchId]
-      );
-
-      const [existingRows] = await connection.query(
-        `SELECT id
-         FROM daily_closings
-         WHERE branch_id = ?
-         AND closing_date = ?
-         LIMIT 1
-         FOR UPDATE`,
-        [branchId, closingDate]
-      );
-
-      if (existingRows.length > 0) {
-        await connection.rollback();
-
-        return res.status(409).json({
-          status: "error",
-          message: "This day has already been closed for the selected store.",
-        });
-      }
-
-      const summary = await calculateClosingSummary(
+        closed_by
+      )
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      [
         branchId,
         closingDate,
-        cashControls,
-        connection
-      );
-      const differenceTotal = toMoney(totalCounted - summary.expected_total);
-
-      if (Math.abs(differenceTotal) >= 0.01 && !cleanedNotes) {
-        await connection.rollback();
-        return res.status(400).json({
-          status: "error",
-          message:
-            "A closing note is required when counted money does not match the expected total.",
-        });
-      }
-
-      const [result] = await connection.query(
-        `INSERT INTO daily_closings (
-          branch_id,
-          closing_date,
-          opening_cash_float,
-          cash_deposits,
-          cash_withdrawals,
-          other_cash_in,
-          other_cash_out,
-          sales_count,
-          sales_total,
-          sales_received,
-          cash_sales,
-          momo_sales,
-          bank_sales,
-          mixed_sales,
-          credit_sales_total,
-          credit_sales_received,
-          debt_payment_count,
-          debt_payments_total,
-          debt_cash,
-          debt_momo,
-          debt_bank,
-          expenses_count,
-          expenses_total,
-          expected_cash,
-          expected_momo,
-          expected_bank,
-          expected_other,
-          expected_total,
-          cash_counted,
-          momo_counted,
-          bank_counted,
-          other_counted,
-          total_counted,
-          denomination_total,
-          denomination_json,
-          counted_confirmed,
-          difference_total,
-          notes,
-          closed_by
-        )
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-        [
-          branchId,
-          closingDate,
-          cashControls.opening_cash_float,
-          cashControls.cash_deposits,
-          cashControls.cash_withdrawals,
-          cashControls.other_cash_in,
-          cashControls.other_cash_out,
-          summary.sales_count,
-          summary.sales_total,
-          summary.sales_received,
-          summary.cash_sales,
-          summary.momo_sales,
-          summary.bank_sales,
-          summary.mixed_sales,
-          summary.credit_sales_total,
-          summary.credit_sales_received,
-          summary.debt_payment_count,
-          summary.debt_payments_total,
-          summary.debt_cash,
-          summary.debt_momo,
-          summary.debt_bank,
-          summary.expenses_count,
-          summary.expenses_total,
-          summary.expected_cash,
-          summary.expected_momo,
-          summary.expected_bank,
-          summary.expected_other,
-          summary.expected_total,
-          countedCash,
-          countedMomo,
-          countedBank,
-          countedOther,
-          totalCounted,
-          denominationTotal,
-          JSON.stringify(storedDenominations),
-          1,
-          differenceTotal,
-          cleanedNotes || null,
-          req.user.id,
-        ]
-      );
-
-      await connection.query(
-        `INSERT INTO daily_closing_revisions (
-          daily_closing_id, branch_id, closing_date, revision_number, revision_type, reason,
-          expected_snapshot_json, counted_snapshot_json, difference_total, changed_by, approved_by
-        ) VALUES (?, ?, ?, 1, 'original', ?, ?, ?, ?, ?, ?)`,
-        [
-          result.insertId,
-          branchId,
-          closingDate,
-          cleanedNotes || "Original submitted closing",
-          JSON.stringify({ cash: summary.expected_cash, momo: summary.expected_momo, bank: summary.expected_bank, other: summary.expected_other, total: summary.expected_total }),
-          JSON.stringify({ cash: countedCash, momo: countedMomo, bank: countedBank, other: countedOther, total: totalCounted, denominations: storedDenominations }),
-          differenceTotal,
-          req.user.id,
-          req.user.id,
-        ]
-      );
-
-      await logActivity(
-        connection,
+        cashControls.opening_cash_float,
+        cashControls.cash_deposits,
+        cashControls.cash_withdrawals,
+        cashControls.other_cash_in,
+        cashControls.other_cash_out,
+        summary.sales_count,
+        summary.sales_total,
+        summary.sales_received,
+        summary.cash_sales,
+        summary.momo_sales,
+        summary.bank_sales,
+        summary.mixed_sales,
+        summary.credit_sales_total,
+        summary.credit_sales_received,
+        summary.debt_payment_count,
+        summary.debt_payments_total,
+        summary.debt_cash,
+        summary.debt_momo,
+        summary.debt_bank,
+        summary.expenses_count,
+        summary.expenses_total,
+        summary.expected_cash,
+        summary.expected_momo,
+        summary.expected_bank,
+        summary.expected_other,
+        summary.expected_total,
+        countedCash,
+        countedMomo,
+        countedBank,
+        countedOther,
+        totalCounted,
+        denominationTotal,
+        JSON.stringify(storedDenominations),
+        1,
+        differenceTotal,
+        cleanedNotes || null,
         req.user.id,
+      ]
+    );
+
+    await connection.query(
+      `INSERT INTO daily_closing_revisions (
+        daily_closing_id, branch_id, closing_date, revision_number, revision_type, reason,
+        expected_snapshot_json, counted_snapshot_json, difference_total, changed_by, approved_by
+      ) VALUES (?, ?, ?, 1, 'original', ?, ?, ?, ?, ?, ?)`,
+      [
+        result.insertId,
         branchId,
-        "DAILY_CLOSING",
-        `Closed business day ${closingDate}. Expected total: GHS ${summary.expected_total.toFixed(
-          2
-        )}, Counted total: GHS ${totalCounted.toFixed(
-          2
-        )}, Difference: GHS ${differenceTotal.toFixed(2)}`
-      );
+        closingDate,
+        cleanedNotes || "Original submitted closing",
+        JSON.stringify({ cash: summary.expected_cash, momo: summary.expected_momo, bank: summary.expected_bank, other: summary.expected_other, total: summary.expected_total }),
+        JSON.stringify({ cash: countedCash, momo: countedMomo, bank: countedBank, other: countedOther, total: totalCounted, denominations: storedDenominations }),
+        differenceTotal,
+        req.user.id,
+        req.storeClaim?.reviewer.id || req.user.id,
+      ]
+    );
 
-      await connection.commit();
+    await logActivity(
+      connection,
+      req.user.id,
+      branchId,
+      "DAILY_CLOSING",
+      `Closed business day ${closingDate}. Expected total: GHS ${summary.expected_total.toFixed(
+        2
+      )}, Counted total: GHS ${totalCounted.toFixed(
+        2
+      )}, Difference: GHS ${differenceTotal.toFixed(2)}`
+    );
 
-      const [createdRows] = await pool.query(
-        `SELECT
-          dc.*,
-          u.full_name AS closed_by_name,
-          vu.full_name AS verified_by_name,
-          b.code AS branch_code,
-          b.name AS branch_name,
-          b.location AS branch_location
-         FROM daily_closings dc
-         LEFT JOIN users u ON dc.closed_by = u.id
-         LEFT JOIN users vu ON dc.verified_by = vu.id
-         LEFT JOIN branches b ON dc.branch_id = b.id
-         WHERE dc.id = ?
-         AND dc.branch_id = ?
-         LIMIT 1`,
-        [result.insertId, branchId]
-      );
+    await completeStoreWrite(connection, req, result.insertId);
+    await connection.commit();
 
-      const createdClosing = createdRows[0] || {};
-      const baseMessage =
-        Math.abs(differenceTotal) < 0.01
-          ? "Daily closing saved and balanced successfully."
-          : "Daily closing saved with a recorded variance.";
+    const [createdRows] = await connection.query(
+      `SELECT
+        dc.*,
+        u.full_name AS closed_by_name,
+        vu.full_name AS verified_by_name,
+        b.code AS branch_code,
+        b.name AS branch_name,
+        b.location AS branch_location
+       FROM daily_closings dc
+       LEFT JOIN users u ON dc.closed_by = u.id
+       LEFT JOIN users vu ON dc.verified_by = vu.id
+       LEFT JOIN branches b ON dc.branch_id = b.id
+       WHERE dc.id = ?
+       AND dc.branch_id = ?
+       LIMIT 1`,
+      [result.insertId, branchId]
+    );
 
-      let closingSms;
+    const createdClosing = createdRows[0] || {};
+    const baseMessage =
+      Math.abs(differenceTotal) < 0.01
+        ? "Daily closing saved and balanced successfully."
+        : "Daily closing saved with a recorded variance.";
 
-      try {
-        closingSms = await sendOwnerSmsAlert({
-          branchId,
-          smsType: "daily_summary",
-          sentBy: req.user.id,
-          sourceReference: `daily-closing:${result.insertId}`,
-          message: buildClosingSmsMessage({
-            summary,
-            closingDate,
-            totalCounted,
-            differenceTotal,
-            closedByName:
-              createdClosing.closed_by_name ||
-              req.user.full_name ||
-              req.user.username,
-          }),
-        });
-      } catch (smsError) {
-        console.warn("Daily Closing was saved but owner SMS failed:", smsError.message);
-        closingSms = {
-          ok: false,
-          skipped: false,
-          error: smsError.message || "Unexpected SMS error",
-        };
-      }
+    let closingSms;
 
-      const smsMessage = closingSms.ok
-        ? closingSms.status === "delivered"
-          ? " Boss daily summary SMS delivery was confirmed."
-          : closingSms.status === "accepted"
-            ? " Boss daily summary SMS was accepted by the provider; phone delivery is still pending confirmation."
-            : " Boss daily summary SMS submission completed, but phone delivery could not be confirmed. Check the SMS Center before retrying."
-        : closingSms.skipped
-          ? ` Boss summary SMS was skipped: ${
-              closingSms.reason || "owner phone or SMS configuration is unavailable"
-            }.`
-          : ` Closing remains saved, but the boss summary SMS failed: ${
-              closingSms.error || "provider acceptance was not confirmed"
-            }.`;
-
-      return res.status(201).json({
-        status: "success",
-        message: `${baseMessage}${smsMessage}`,
-        closing: createdClosing,
-        closing_sms: closingSms,
+    try {
+      closingSms = await sendOwnerSmsAlert({
+        branchId,
+        smsType: "daily_summary",
+        sentBy: req.user.id,
+        sourceReference: `daily-closing:${result.insertId}`,
+        message: buildClosingSmsMessage({
+          summary,
+          closingDate,
+          totalCounted,
+          differenceTotal,
+          closedByName:
+            createdClosing.closed_by_name ||
+            req.user.full_name ||
+            req.user.username,
+        }),
       });
-    } catch (error) {
-      await connection.rollback();
-
-      console.error("Save daily closing error:", error);
-
-      if (error.code === "ER_DUP_ENTRY") {
-        return res.status(409).json({
-          status: "error",
-          message: "This day has already been closed for the selected store.",
-        });
-      }
-
-      return res.status(500).json({
-        status: "error",
-        message:
-          error.message || "Something went wrong while saving daily closing.",
-      });
-    } finally {
-      connection.release();
+    } catch (smsError) {
+      console.warn("Daily Closing was saved but owner SMS failed:", smsError.message);
+      closingSms = {
+        ok: false,
+        skipped: false,
+        error: smsError.message || "Unexpected SMS error",
+      };
     }
+
+    const smsMessage = closingSms.ok
+      ? closingSms.status === "delivered"
+        ? " Boss daily summary SMS delivery was confirmed."
+        : closingSms.status === "accepted"
+          ? " Boss daily summary SMS was accepted by the provider; phone delivery is still pending confirmation."
+          : " Boss daily summary SMS submission completed, but phone delivery could not be confirmed. Check the SMS Center before retrying."
+      : closingSms.skipped
+        ? ` Boss summary SMS was skipped: ${
+            closingSms.reason || "owner phone or SMS configuration is unavailable"
+          }.`
+        : ` Closing remains saved, but the boss summary SMS failed: ${
+            closingSms.error || "provider acceptance was not confirmed"
+          }.`;
+
+    return storeResult(201, {
+      status: "success",
+      message: `${baseMessage}${smsMessage}`,
+      closing: createdClosing,
+      closing_sms: closingSms,
+    });
+  } catch (error) {
+    await connection.rollback();
+    if (error.statusCode) return storeResult(error.statusCode, { status: "error", message: error.message });
+
+    console.error("Save daily closing error:", error);
+
+    if (error.code === "ER_DUP_ENTRY") {
+      return storeResult(409, {
+        status: "error",
+        message: "This day has already been closed for the selected store.",
+      });
+    }
+
+    return storeResult(500, {
+      status: "error",
+      message:
+        error.message || "Something went wrong while saving daily closing.",
+    });
+  } finally {
+    connection.release();
   }
-);
+}
 
 module.exports = router;
+module.exports.recordClosing = recordClosing;
 module.exports._test = {
   buildClosingSmsMessage,
   calculateClosingSummary,
