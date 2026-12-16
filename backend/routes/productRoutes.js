@@ -1802,7 +1802,7 @@ async function recordStockMovement(req) {
         });
       }
 
-      if (req.storeClaim && Number(req.body.expected_quantity) !== oldQuantity) {
+      if (req.storeClaim && Number(req.validated.body.expected_quantity) !== oldQuantity) {
         await connection.rollback();
         return storeResult(409, {status:"error",message:"Stock changed after submission. Reject this request and ask for a fresh movement."});
       }
