@@ -22,6 +22,7 @@ const {
   validateMovementCompatibility,
 } = require("../services/stockMovementService");
 
+const { storeOperator, storeEndpoint, storeResult, queueStoreRequest, lockStoreWrite, completeStoreWrite } = require("../services/storeApprovalService");
 const router = express.Router();
 
 function getBranchId(req) {
@@ -1677,20 +1678,15 @@ router.post(
   }
 );
 
-// PATCH /api/products/:id/stock-adjustment
-router.patch(
-  "/:id/stock-adjustment",
-  requireAuth,
-  requireRole("admin", "manager"),
-  validateRequest(validateStockAdjustmentRequest),
-  async (req, res) => {
+// Stock is posted only after management review for Sales Personnel.
+async function recordStockMovement(req) {
     const connection = await pool.getConnection();
 
     try {
-      const branchId = requireSelectedBranch(req, res);
+      const branchId = getBranchId(req);
 
       if (!branchId) {
-        return;
+        return storeResult(400, {status:"error",message:"Select a store."});
       }
 
       const { id } = req.validated.params;
@@ -1705,7 +1701,7 @@ router.patch(
       } = req.validated.body;
 
       if (!["increase", "decrease", "set"].includes(adjustment_type)) {
-        return res.status(400).json({
+        return storeResult(400, {
           status: "error",
           message: "Adjustment type must be increase, decrease, or set.",
         });
@@ -1714,21 +1710,21 @@ router.patch(
       const adjustmentQuantity = toNonNegativeInt(Number(quantity));
 
       if (adjustmentQuantity === null) {
-        return res.status(400).json({
+        return storeResult(400, {
           status: "error",
           message: "Quantity must be a whole number and cannot be negative.",
         });
       }
 
       if (adjustment_type !== "set" && adjustmentQuantity <= 0) {
-        return res.status(400).json({
+        return storeResult(400, {
           status: "error",
           message: "Increase or decrease quantity must be greater than zero.",
         });
       }
 
       if (!reason || !reason.trim()) {
-        return res.status(400).json({
+        return storeResult(400, {
           status: "error",
           message: "Reason is required for stock adjustment.",
         });
@@ -1747,7 +1743,7 @@ router.patch(
                 : MOVEMENT_TYPES.PHYSICAL_COUNT)
         );
       } catch (validationError) {
-        return res.status(400).json({
+        return storeResult(400, {
           status: "error",
           message: validationError.message,
         });
@@ -1759,13 +1755,14 @@ router.patch(
       const cleanMovementDate = toMovementDate(movement_date);
 
       if (!cleanMovementDate) {
-        return res.status(400).json({
+        return storeResult(400, {
           status: "error",
           message: "Movement date must use YYYY-MM-DD format.",
         });
       }
 
       await connection.beginTransaction();
+      await lockStoreWrite(connection, req, "stock_movement");
 
       const [products] = await connection.query(
         `SELECT id, branch_id, name, quantity, cost_price
@@ -1781,7 +1778,7 @@ router.patch(
       if (products.length === 0) {
         await connection.rollback();
 
-        return res.status(404).json({
+        return storeResult(404, {
           status: "error",
           message: "Product not found in this store.",
         });
@@ -1799,9 +1796,26 @@ router.patch(
         });
       } catch (calculationError) {
         await connection.rollback();
-        return res.status(400).json({
+        return storeResult(400, {
           status: "error",
           message: calculationError.message,
+        });
+      }
+
+      if (req.storeClaim && Number(req.validated.body.expected_quantity) !== oldQuantity) {
+        await connection.rollback();
+        return storeResult(409, {status:"error",message:"Stock changed after submission. Reject this request and ask for a fresh movement."});
+      }
+      if (req.user.role === "staff" && !req.storeClaim) {
+        return await queueStoreRequest(connection, req, {
+          approvalKind:"stock_movement",entityType:"product",entityId:Number(id),
+          requestArea:"stock",amount:0,periodLabel:"Stock movement for "+product.name,
+          requestedAction:movementLabel(cleanMovementType)+" for "+product.name+" from "+oldQuantity+" to "+newQuantity,
+          reason:cleanReason,
+          payload:{product_id:Number(id),product_name:product.name,adjustment_type,
+            movement_type:cleanMovementType,quantity:adjustmentQuantity,reason:cleanReason,
+            reference_number:cleanReference,movement_date:cleanMovementDate,notes:cleanNotes,
+            expected_quantity:oldQuantity,proposed_quantity:newQuantity}
         });
       }
 
@@ -1871,6 +1885,7 @@ router.patch(
         },
       });
 
+      await completeStoreWrite(connection, req, adjustmentResult.insertId);
       await connection.commit();
 
       const [updatedProducts] = await pool.query(
@@ -1878,7 +1893,7 @@ router.patch(
         [id, branchId]
       );
 
-      return res.json({
+      return storeResult(201, {
         status: "success",
         message: `${movementLabel(cleanMovementType)} recorded successfully.`,
         branch_id: branchId,
@@ -1907,7 +1922,7 @@ router.patch(
 
       console.error("Stock adjustment error:", error);
 
-      return res.status(500).json({
+      return storeResult(error.statusCode || 500, {
         status: "error",
         message:
           error.message ||
@@ -1916,8 +1931,9 @@ router.patch(
     } finally {
       connection.release();
     }
-  }
-);
+}
+router.patch("/:id/stock-adjustment", requireAuth, storeOperator("stock_movement"),
+  validateRequest(validateStockAdjustmentRequest), storeEndpoint(recordStockMovement));
 
 // DELETE /api/products/:id
 router.delete("/:id", requireAuth, requireRole("admin"), async (req, res) => {
@@ -1997,3 +2013,5 @@ router.delete("/:id", requireAuth, requireRole("admin"), async (req, res) => {
 });
 
 module.exports = router;
+
+module.exports.recordStockMovement = recordStockMovement;
