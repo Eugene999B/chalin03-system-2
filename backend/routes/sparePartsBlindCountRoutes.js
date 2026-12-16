@@ -44,7 +44,13 @@ const idNum=s=>/^[1-9]\d{0,14}$/.test(String(s||""))?Number(s):null;
 const text=(v,max)=>String(v||"").trim().slice(0,max);
 const actor=req=>Number.isInteger(Number(req.user?.id))&&Number(req.user.id)>0?Number(req.user.id):null;
 async function session(db,id,branch,lock=false){
- const [rows]=await db.query("SELECT c.*,b.code AS branch_code,b.name AS branch_name FROM spare_parts_blind_counts c INNER JOIN branches b ON b.id=c.branch_id WHERE c.id=? AND c.branch_id=? LIMIT 1"+(lock?" FOR UPDATE":""),[id,branch]);
+ // Lock only the count/branch when changing its state; names are read-only
+ // provenance for a revealed report, not inputs to approval authorisation.
+ const names=lock?"":",creator.full_name AS created_by_name,submitter.full_name AS submitted_by_name,reviewer.full_name AS reviewed_by_name";
+ const joins=lock?"":" LEFT JOIN users creator ON creator.id=c.created_by LEFT JOIN users submitter ON submitter.id=c.submitted_by LEFT JOIN users reviewer ON reviewer.id=c.reviewed_by";
+ const [rows]=await db.query("SELECT c.*,b.code AS branch_code,b.name AS branch_name"+names+
+   " FROM spare_parts_blind_counts c INNER JOIN branches b ON b.id=c.branch_id"+joins+
+   " WHERE c.id=? AND c.branch_id=? LIMIT 1"+(lock?" FOR UPDATE":""),[id,branch]);
  return rows[0]||null;
 }
 async function items(db,id){
@@ -59,6 +65,7 @@ function view(item,reveal){
    unit_price:Number(item.unit_price),system_qty_at_submit:item.system_qty_at_submit};
 }
 router.use((req,res,next)=>{
+ res.setHeader("Cache-Control","private, no-store");
  if(!storeId(req))return res.status(400).json({status:"error",code:"STORE_REQUIRED",message:"Select your authorised Spare Parts store."});
  if(!actor(req))return res.status(401).json({status:"error",message:"Sign in again before using stock counts."});
  next();
@@ -110,7 +117,14 @@ router.get("/:id",async(req,res)=>{
   const all=await items(pool,id);
   const reveal=s.status!=="draft";
   const result={status:"success",session:{id:s.id,title:s.title,status:s.status,created_at:s.created_at,submitted_at:s.submitted_at,reviewed_at:s.reviewed_at,review_notes:s.review_notes},items:all.map(x=>view(x,reveal)),progress:{total:all.length,counted:all.filter(x=>x.counted_qty!==null).length}};
-  if(reveal)result.analysis=analyzeLines(all);
+  if(reveal){
+    Object.assign(result.session,{
+      created_by_name:s.created_by_name,submitted_by_name:s.submitted_by_name,reviewed_by_name:s.reviewed_by_name,
+      can_review:s.status==="submitted"&&["admin","manager"].includes(String(req.user?.role||"").toLowerCase())&&
+        Number(s.created_by)!==actor(req)&&Number(s.submitted_by)!==actor(req)
+    });
+    result.analysis=analyzeLines(all);
+  }
   return res.json(result);
  }catch(e){console.error("Stock count read",e);return res.status(503).json({status:"error",message:"Could not open this stock count."})}
 });
