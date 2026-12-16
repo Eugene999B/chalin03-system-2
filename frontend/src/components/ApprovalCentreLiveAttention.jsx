@@ -38,7 +38,7 @@ function needsAttention(request) {
   return (
     executionStatus === "pending" ||
     executionStatus === "failed" ||
-    (requestStatus === "pending" && !["executed", "rejected"].includes(executionStatus))
+    (requestStatus === "pending" && !["executed", "rejected", "expired"].includes(executionStatus))
   );
 }
 

@@ -266,7 +266,8 @@ export default function ReturnsPage() {
       setMessage(response.data.message || "Return processed successfully.");
       setForm(defaultForm());
 
-      if (isRefund) {
+      if (response.data.pending_approval) {
+        window.dispatchEvent(new Event("store-request-submitted"));
         await Promise.all([loadSaleItems(selectedSaleId), loadSales()]);
       } else {
         await Promise.all([
@@ -286,6 +287,7 @@ export default function ReturnsPage() {
     setMessage(result?.message || "");
     setError(result?.error || "");
 
+    if (result?.pendingApproval) window.dispatchEvent(new Event("store-request-submitted"));
     if (!result?.pendingApproval) {
       await Promise.all([
         loadSaleItems(selectedSaleId),
@@ -321,8 +323,7 @@ export default function ReturnsPage() {
         <div>
           <h1>Returns</h1>
           <p>
-            Record stock-only returns immediately or send financial refunds to
-            the Approval Centre for <strong>{currentStoreCode} — {currentStoreName}</strong>.
+            {requestOnly ? "Request a customer refund for" : "Record stock returns and refunds for"} <strong>{currentStoreCode} — {currentStoreName}</strong>.
           </p>
         </div>
         <button type="button" onClick={loadPageData}>Refresh</button>
@@ -341,7 +342,9 @@ export default function ReturnsPage() {
         {currentStoreLocation ? ` - ${currentStoreLocation}` : ""}
         <br />
         <small>
-          {role === "manager" ? "Refunds take effect only after your verified confirmation in Approval Centre. The Boss, administrators and auditor are notified automatically." : "Refund requests do not change stock, cash, debt or the original sale until authorized manager or administrator approval."}
+          {requestOnly ? "Stock and money change only after a manager or administrator approves your refund." :
+            "Your refunds are approved automatically and recorded immediately."}
+          {role === "manager" && " The Boss, administrators and auditor are notified automatically."}
         </small>
       </div>
 
@@ -414,8 +417,7 @@ export default function ReturnsPage() {
           <form className="returns-single-form" onSubmit={recordReturn}>
             <h2>Record Return - {currentStoreCode}</h2>
             <div className="warning-box">
-              Stock-only returns save immediately. A financial refund is sent to
-              authorized reviewers and executes only after one approves it.
+              {requestOnly ? "Track the request in the Approval Centre after submitting." : "Saving a refund updates stock and records the refund immediately."}
             </div>
 
             <label>Returned Product</label>
@@ -454,7 +456,7 @@ export default function ReturnsPage() {
                 Return Outcome
                 <select name="return_type" value={form.return_type} onChange={handleFormChange}>
                   {!requestOnly && <option value="stock_only">Stock only — no money returned</option>}
-                  <option value="refund">Financial refund — independent approval</option>
+                  <option value="refund">{requestOnly ? "Financial refund — send for review" : "Financial refund — record now"}</option>
                 </select>
               </label>
 
@@ -508,7 +510,7 @@ export default function ReturnsPage() {
               {saving
                 ? "Processing..."
                 : form.return_type === "refund"
-                ? role === "manager" ? "Prepare Refund for Confirmation" : "Send Refund for Approval"
+                ? requestOnly ? "Send Refund for Approval" : "Record Refund Now"
                 : "Save Stock-Only Return"}
             </button>
           </form>

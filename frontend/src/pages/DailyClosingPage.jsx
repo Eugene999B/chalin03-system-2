@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import axiosClient from "../api/axiosClient";
 import { useAuth } from "../context/AuthContext";
+import StaffClosingSubmission from "../components/StaffClosingSubmission";
 import "./DailyClosingPage.css";
 
 const PAYMENT_ICONS = {
@@ -402,7 +403,17 @@ function SavedClosingList({ closings, onOpenDate }) {
 }
 
 export default function DailyClosingPage() {
+  const { user, branchId, branchName, branchCode } = useAuth();
+  if (["staff", "cashier"].includes(String(user?.role || "").toLowerCase())) {
+    return <StaffClosingSubmission key={branchId} store={branchName || branchCode || user?.branch_name || "Selected store"} />;
+  }
+  return <ManagementClosingPage />;
+}
+
+function ManagementClosingPage() {
   const { user, branchId, branchCode, branchName, branchLocation } = useAuth();
+
+  const canReviewClosing = ["admin", "manager"].includes(String(user?.role || "").toLowerCase());
 
   const currentStoreCode =
     branchCode ||
@@ -793,9 +804,10 @@ export default function DailyClosingPage() {
         notes,
       });
 
-      setMessage(response.data.message || "Daily closing saved successfully.");
       await loadSummary(closingDate);
       await loadClosings();
+      setMessage(response.data.message || "Daily closing saved successfully.");
+      if (response.data.pending_approval) window.dispatchEvent(new Event("store-request-submitted"));
     } catch (requestError) {
       setError(
         requestError.response?.data?.message ||
@@ -1035,7 +1047,7 @@ export default function DailyClosingPage() {
             </section>
           )}
 
-          {alreadyClosed &&
+          {canReviewClosing && alreadyClosed &&
             Boolean(Number(existingClosing?.stale_after_close || 0)) &&
             Number(existingClosing?.closed_by || 0) !== Number(user?.id || 0) && (
               <section className="dc-panel dc-reconciliation-panel">
@@ -1075,7 +1087,7 @@ export default function DailyClosingPage() {
               </section>
             )}
 
-          {alreadyClosed &&
+          {canReviewClosing && alreadyClosed &&
             existingClosing?.verification_status !== "verified" &&
             Number(existingClosing?.counted_confirmed || 0) === 1 &&
             Number(existingClosing?.closed_by || 0) !== Number(user?.id || 0) &&
@@ -1699,7 +1711,7 @@ export default function DailyClosingPage() {
                     ? "Saving Closing…"
                     : alreadyClosed
                       ? "Day Already Closed"
-                      : "✓ Confirm and Save Daily Closing"}
+                      : canReviewClosing ? "✓ Confirm and Save Daily Closing" : "Send count to an administrator"}
                 </button>
               </div>
             </form>

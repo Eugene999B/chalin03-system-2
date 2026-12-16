@@ -549,6 +549,9 @@ export default function AuditUnlockRequestsPage() {
             flexWrap: "wrap",
           }}
         >
+          <button type="button" onClick={() => window.dispatchEvent(new Event("open-approval-centre"))}>
+            Open Approval Centre
+          </button>
           <button type="button" onClick={() => loadUnlockRequests()} disabled={loading}>
             {loading ? "Loading..." : "Refresh"}
           </button>

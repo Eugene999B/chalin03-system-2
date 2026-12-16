@@ -166,7 +166,9 @@ export const SPARE_PARTS_PAGES = Object.freeze([
     "roles": [
       "admin",
       "manager",
-      "auditor"
+      "auditor",
+      "cashier",
+      "staff"
     ],
     "gate": null,
     "permission": "page.spare_parts.expenses.view"
@@ -181,7 +183,9 @@ export const SPARE_PARTS_PAGES = Object.freeze([
     "roles": [
       "admin",
       "manager",
-      "auditor"
+      "auditor",
+      "cashier",
+      "staff"
     ],
     "gate": null,
     "permission": "page.spare_parts.daily_closing.view"

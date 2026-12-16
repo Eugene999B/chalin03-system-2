@@ -23,6 +23,8 @@ const emptyPurchaseForm = {
 export default function PurchasesPage() {
   const { user, branchId, branchCode, branchName, branchLocation } = useAuth();
   const role = String(user?.role || "").toLowerCase();
+  const requestOnly = !["admin", "manager"].includes(role);
+  const [submittingPurchase, setSubmittingPurchase] = useState(false);
   const canSettleSupplier = ["admin", "manager", "auditor"].includes(role);
 
   const currentStoreCode =
@@ -312,6 +314,8 @@ export default function PurchasesPage() {
       return;
     }
 
+    if (submittingPurchase) return;
+    setSubmittingPurchase(true);
     try {
       const response = await axiosClient.post("/purchases", {
         ...purchaseForm,
@@ -324,9 +328,12 @@ export default function PurchasesPage() {
       setPurchaseForm(emptyPurchaseForm);
       setItems([]);
 
-      await Promise.all([loadProducts(), loadPurchases()]);
+      if (response.data.pending_approval) window.dispatchEvent(new Event("store-request-submitted"));
+      else await Promise.all([loadProducts(), loadPurchases()]);
     } catch (error) {
       setError(error.response?.data?.message || "Failed to record purchase.");
+    } finally {
+      setSubmittingPurchase(false);
     }
   }
 
@@ -487,8 +494,7 @@ export default function PurchasesPage() {
         <div>
           <h1>Purchases</h1>
           <p>
-            Record stock purchases, pay supplier balances and view purchase
-            details for{" "}
+            {requestOnly ? "Submit purchases and view records for " : "Receive stock and manage supplier payments for "}
             <strong>
               {currentStoreCode} — {currentStoreName}
             </strong>
@@ -515,8 +521,9 @@ export default function PurchasesPage() {
         {currentStoreLocation ? ` - ${currentStoreLocation}` : ""}
         <br />
         <small>
-          Suppliers, purchases, stock updates, supplier balances and purchase
-          payments are filtered to this selected store only.
+          {requestOnly
+            ? "Stock, supplier balances and payments change only after approval. Track your request in the Approval Centre."
+            : "Saving a purchase updates stock and supplier balances immediately."}
         </small>
       </div>
 
@@ -601,7 +608,7 @@ export default function PurchasesPage() {
           <h2>Record Purchase - {currentStoreCode}</h2>
 
           <div className="warning-box">
-            This purchase will update stock only for {currentStoreCode} —{" "}
+            {requestOnly ? "After approval, stock will update for " : "This purchase will update stock only for "}{currentStoreCode} —{" "}
             {currentStoreName}.
           </div>
 
@@ -771,7 +778,9 @@ export default function PurchasesPage() {
             placeholder="Optional notes about this purchase"
           />
 
-          <button type="submit">Save Purchase and Update Stock</button>
+          <button type="submit" disabled={submittingPurchase}>
+            {submittingPurchase ? "Submitting…" : requestOnly ? "Send Purchase for Approval" : "Save Purchase and Update Stock"}
+          </button>
         </form>
       </div>
 

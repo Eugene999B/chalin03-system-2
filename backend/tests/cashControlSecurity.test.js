@@ -236,7 +236,8 @@ test("Manual boss summary uses the official saved Daily Closing snapshot", () =>
 });
 
 test("Daily Closing and new sales serialize on the selected store row", () => {
-  assert.match(dailyClosingSource, /SELECT id FROM branches WHERE id = \? LIMIT 1 FOR UPDATE/);
+  assert.match(dailyClosingSource, /await lockStoreWrite\(connection, req, "daily_closing"\)/);
+  assert.match(read("services/storeApprovalService.js"), /SELECT id FROM branches WHERE id = \? AND is_active = 1 LIMIT 1 FOR UPDATE/);
   assert.match(salesSource, /Serialize new sales against Daily Closing/);
   assert.match(salesSource, /SELECT id FROM branches WHERE id = \? LIMIT 1 FOR UPDATE/);
   assert.match(dailyClosingSource, /calculateClosingSummary\([\s\S]*cashControls,[\s\S]*connection/);
