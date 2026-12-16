@@ -37,6 +37,7 @@ function paymentLabel(value) {
 
 function kindLabel(value) {
   const labels = {
+    stock_movement: "Stock movement",
     expense_create: "Expense",
     purchase_create: "Stock purchase",
     daily_closing: "Daily closing",
@@ -48,10 +49,13 @@ function kindLabel(value) {
   return labels[value] || value || "Protected Action";
 }
 
-const managerKinds = ["return_refund", "product_price_change", "expense_create", "purchase_create", "daily_closing"];
+const managerKinds = ["stock_movement", "return_refund", "product_price_change", "expense_create", "purchase_create", "daily_closing"];
 
 function StoreRequestDetails({ request }) {
   const data = request.approval_payload || {};
+  if (request.approval_kind === "stock_movement") {
+    return <div><strong>{data.product_name}</strong><p>{data.movement_date} · {data.movement_type?.replaceAll("_"," ")}</p><p>Quantity {data.expected_quantity} → {data.proposed_quantity}</p><p>{data.reason}</p><p>{data.reference_number} {data.notes}</p></div>;
+  }
   if (request.approval_kind === "expense_create") {
     return <p><strong>Expense date</strong> · {data.expense_date}</p>;
   }

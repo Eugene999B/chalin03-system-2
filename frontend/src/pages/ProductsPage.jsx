@@ -251,6 +251,7 @@ export default function ProductsPage() {
     "";
 
   const canAddOrEdit = role === "admin" || role === "manager" || role === "auditor";
+  const canRequestStock = role === "staff";
   const canDelete = role === "admin";
   const canUseVerifiedBossControls = useSaleDiscountPermission(user?.id, branchId);
   const canChangePriceDirectly = canUseVerifiedBossControls;
@@ -777,6 +778,7 @@ export default function ProductsPage() {
     setStockHistoryLoading(true);
 
     try {
+      if (canRequestStock) { setStockAdjustments([]); return; }
       const response = await axiosClient.get(
         `/products/${product.id}/stock-adjustments`
       );
@@ -891,6 +893,11 @@ export default function ProductsPage() {
 
       setMessage(response.data.message || "Stock adjusted successfully.");
 
+      if (response.data.pending_approval) {
+        window.dispatchEvent(new Event("store-request-submitted"));
+        closeStockAdjustment();
+        return;
+      }
       const updatedProduct = response.data.product;
 
       setStockProduct(updatedProduct);
@@ -1429,6 +1436,7 @@ export default function ProductsPage() {
               <ProductCard
                 key={product.id}
                 product={product}
+                canRequestStock={canRequestStock}
                 canAddOrEdit={canAddOrEdit}
                 canDelete={canDelete}
                 canRequestPrice={!canChangePriceDirectly}
@@ -1689,6 +1697,7 @@ export default function ProductsPage() {
             <div className="modal-header">
               <div>
                 <h2>Stock Adjustment - {currentStoreCode}</h2>
+                {canRequestStock && <p>A Manager or Admin must approve this movement. Stock stays unchanged until approval. Track your request in the Approval Centre.</p>}
                 <p>
                   Product: <strong>{stockProduct.name}</strong>
                   <br />
@@ -1840,7 +1849,7 @@ export default function ProductsPage() {
 
               <div className="modal-actions">
                 <button type="submit" disabled={stockSaving}>
-                  {stockSaving ? "Saving..." : "Save Adjustment"}
+                  {stockSaving ? "Saving..." : canRequestStock ? "Send Movement for Approval" : "Save Adjustment"}
                 </button>
 
                 <button
@@ -2112,6 +2121,7 @@ function MiniInsight({ label, value }) {
 
 function ProductCard({
   product,
+  canRequestStock,
   canAddOrEdit,
   canDelete,
   canRequestPrice,
@@ -2176,7 +2186,7 @@ function ProductCard({
         </div>
       </div>
 
-      {(canAddOrEdit || canDelete || canRequestPrice) && (
+      {(canRequestStock || canAddOrEdit || canDelete || canRequestPrice) && (
         <div style={styles.productActions}>
           {canRequestPrice && (
             <button type="button" style={styles.smallPrimaryButton}
@@ -2184,6 +2194,7 @@ function ProductCard({
               {directManager?"Change Price":"Request Price Change"}
             </button>
           )}
+          {canRequestStock && <button type="button" style={styles.smallSecondaryButton} onClick={() => openStockAdjustment(product)}>Request Stock Movement</button>}
           {canAddOrEdit && (
             <>
               <button

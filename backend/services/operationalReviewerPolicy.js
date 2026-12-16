@@ -1,6 +1,6 @@
 "use strict";
 // A manager can still clear a refund prepared before the direct-entry release.
-const STORE_KINDS = new Set(["expense_create", "purchase_create", "daily_closing"]);
+const STORE_KINDS = new Set(["stock_movement", "expense_create", "purchase_create", "daily_closing"]);
 const MANAGER_KINDS = new Set(["return_refund", "product_price_change", ...STORE_KINDS]);
 const LOWER_ROLES=new Set(["cashier","staff"]);
 const AUDIT_VISIBLE_KINDS=new Set([...MANAGER_KINDS, "sale_edit", "sale_void"]);

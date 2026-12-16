@@ -145,6 +145,15 @@ function getBranchId(req) {
   return branchId;
 }
 
+function requireReceiptPermission(req, res, next) {
+  const role = getUserRole(req);
+  const branch = Number(req.user?.branch_id);
+  if (["admin","manager","staff","cashier"].includes(role) &&
+      Number.isSafeInteger(branch) && branch > 0 &&
+      (["admin","manager"].includes(role) || req.user.effective_permissions?.includes("spare_parts.sell"))) return next();
+  return res.status(403).json({status:"error",message:"You cannot send a sales receipt in this store."});
+}
+
 function requireSmsPermission(req, res, next) {
   const role = getUserRole(req);
 
@@ -1305,9 +1314,10 @@ router.post(
 router.post(
   "/receipt/:saleId",
   requireAuth,
-  requireSmsPermission,
+  requireReceiptPermission,
+  buildRateLimiter({windowMinutes:5,max:20,message:"Please wait before sending more receipt messages."}),
   asyncHandler(async (req, res) => {
-    const branchId = getBranchId(req);
+    const branchId = Number(req.user.branch_id);
     const sentBy = getUserId(req);
     const saleId = Number(req.params.saleId);
 
