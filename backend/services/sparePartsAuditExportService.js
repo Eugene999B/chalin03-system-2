@@ -42,12 +42,18 @@ function escapeRows(rows, columns) {
 async function sendAuditExport(res, config) {
   const { format = "xlsx", title, description, period, branch, generatedBy, columns,
     rows, metrics = [], filename = "chalin03-audit", sections = [], fromDate, toDate,
-    charts = [], dashboardCards = [], primarySectionName = "Transaction Lines" } = config;
+    charts = [], dashboardCards = [], primarySectionName = "Transaction Lines", reportBasisNote } = config;
   const mode = String(format).toLowerCase();
   const showDateRange = fromDate !== undefined || toDate !== undefined;
   const startLabel = fromDate || "Earliest available";
   const endLabel = toDate || "Latest available";
   const data = escapeRows(rows, columns);
+  const displayNumber=(value,descriptor={})=>{
+    if(typeof value!=="number")return clean(value);
+    const digits=descriptor.numericFormat==="money"?2:descriptor.numericFormat==="quantity"?0:undefined;
+    return digits===undefined?fmtNumber(value):value.toLocaleString("en-GH",{minimumFractionDigits:digits,maximumFractionDigits:digits});
+  };
+  const chartColor=(tone,otherwise)=>({negative:"#AC3644",positive:"#147C55",warning:"#B4811E",neutral:"#173B68"}[tone]||otherwise);
   const date = new Date().toISOString().replace("T"," ").slice(0,19) + " UTC";
   const meta = [
     ["Report", title], ["Purpose", description || ""], ["Selected store", branch],
@@ -181,7 +187,7 @@ async function sendAuditExport(res, config) {
       cover.getRow(topRow + 1).height = 37;
       cover.getRow(topRow + 2).height = 22;
     });
-    const detailsBandRow = cards.length > 4 ? 14 : 10;
+    const detailsBandRow = 6+Math.ceil(cards.length/4)*4;
     band(detailsBandRow, "02  /  REPORT INFORMATION", COLOR.navy2);
     let cursor = detailsBandRow + 1;
     const metadataLabels = new Set(["Report", "Purpose", "Selected store", "Period",
@@ -250,7 +256,7 @@ async function sendAuditExport(res, config) {
       measureCell.alignment = { indent: 1, vertical: "middle", wrapText: true };
       valueCell.alignment = { indent: 1, vertical: "middle", horizontal: typeof rawValue === "number" ? "right" : "left" };
       if (typeof rawValue === "number") {
-        valueCell.numFmt = /margin %|rate %/i.test(label) ? percentFormat :
+        valueCell.numFmt = /%/.test(label) ? percentFormat :
           /\(GHS\)|amount|refunded|expenses|cash|bank|momo|profit|total|receipts in/i.test(label)
             ? moneyFormat : countFormat;
         if (/difference|unknown channel|issues needing investigation/i.test(label) && rawValue !== 0) {
@@ -290,16 +296,17 @@ async function sendAuditExport(res, config) {
     cursor += 1;
     cover.mergeCells(cursor, 1, cursor, 8);
     const caution = cover.getCell(cursor, 1);
-    caution.value = "CONTROL NOTE: Source evidence and period cut-offs must be reconciled. An indicative margin bridge is not a final audited profit figure; stock-only returns do not represent cash paid out.";
+    caution.value = reportBasisNote || "CONTROL NOTE: Source evidence and period cut-offs must be reconciled. An indicative margin bridge is not a final audited profit figure; stock-only returns do not represent cash paid out.";
     caution.fill = fill(COLOR.amber);
     caution.font = { name: "Aptos", color: { argb: COLOR.navy }, size: 9, italic: true };
     caution.alignment = { indent: 1, vertical: "middle", wrapText: true };
-    cover.getRow(cursor).height = 36;
+    cover.getRow(cursor).height = reportBasisNote ? 65 : 36;
     cover.pageSetup.printArea = "A1:H" + cursor;
 
     const amountKey = key =>
       /^(unit_price|gross|discount|net|tax|receipt_amount|unit_cost|cost|profit|subtotal|line_subtotal|subtotal_difference|pretax_sales|total|allocated_total|total_difference|paid_lifetime|debt_payments_lifetime|initial_paid_reconstructed|balance_lifetime|refund_amount|cash_refund|momo_refund|bank_refund|other_refund|original_item_gross_estimate|estimated_net_refundable|refund_vs_estimated_value|historical_unit_cost_estimate|recovered_stock_cost_estimate|amount|effective_amount|historical_sale_cost|cash_out|momo_out|bank_out|other_out|sales_total)$/.test(key);
     function columnWidth(column) {
+      if(column.width)return column.width;
       const key = String(column.key);
       if (/reason|description|issue|review_status|reference/.test(key)) return 43;
       if (/item|customer|product_name/.test(key)) return 32;
@@ -371,6 +378,10 @@ async function sendAuditExport(res, config) {
         cols.forEach(col => { values[col.key] = safeCell(record[col.key]); });
         const row = sheet.addRow(values);
         row.height = /Notes|Exception/.test(name) ? 34 : 25;
+        if(reportBasisNote&&/Count confirmation|Business impact/.test(name)) {
+          const widest=Math.max(0,...cols.map(col=>String(record[col.key]??"").length/(columnWidth(col)||20)));
+          row.height=Math.min(144,Math.max(28,Math.ceil(widest)*14+10));
+        }
         for (let column = 1; column <= cols.length; column++) {
           const descriptor = cols[column - 1];
           const cell = row.getCell(column);
@@ -380,13 +391,20 @@ async function sendAuditExport(res, config) {
           cell.font = defaultFont;
           cell.alignment = {
             vertical: "middle", horizontal: numeric ? "right" : "left",
-            wrapText: /item|reason|description|issue|review_status|measure|value/.test(key)
+            wrapText: /item|reason|description|issue|review_status|measure|value|name|explanation|action|topic|risk|notes/.test(key)
           };
           cell.border = lineBorder;
           if (numeric) {
-            cell.numFmt = /margin|percentage/.test(key) ? percentFormat :
+            cell.numFmt = descriptor.numericFormat==="money" ? '#,##0.00;[Red](#,##0.00);0.00' :
+              descriptor.numericFormat==="quantity" ? '#,##0;[Red](#,##0);0' :
+              descriptor.numericFormat==="percent" || (key==="value"&&/%/.test(String(record.measure||""))) ? '0.0"%"' :
+              /margin|percentage/.test(key) ? percentFormat :
               amountKey(key) || (key === "value" && /\(GHS\)|amount|refund|expense|profit|total|money|collected/i.test(String(record.measure || "")))
                 ? moneyFormat : countFormat;
+          }
+          if(reportBasisNote&&numeric&&/^(variance|net_variance_cost|net_variance_retail|variance_at_submit|variance_cost_at_submit)$/.test(key)&&cell.value!==0){
+            cell.font={...defaultFont,bold:true,color:{argb:cell.value<0?COLOR.red:COLOR.green}};
+            if(cell.value<0)cell.fill=redFill;
           }
           if (/review_status/.test(key) && cell.value &&
               !/^reconciled$/i.test(String(cell.value))) {
@@ -457,14 +475,14 @@ async function sendAuditExport(res, config) {
           const value=Number(point.value)||0;
           const valueCell=chartSheet.getCell(row,5);
           valueCell.value=value;
-          valueCell.numFmt=moneyFormat;
+          valueCell.numFmt=chart.unit==="Items"||chart.unit==="Units"?countFormat:moneyFormat;
           valueCell.font={bold:true,size:10,color:{argb:COLOR.navy}};
           valueCell.alignment={horizontal:"right",vertical:"middle"};
           const filled=maxValue>0?Math.round(Math.max(0,value)/maxValue*7):0;
           for(let n=0;n<7;n++){
             const cell=chartSheet.getCell(row,6+n);
             cell.value=" ";
-            cell.fill=fill(n<filled?(i%2?COLOR.teal:COLOR.navy2):COLOR.blueLight);
+            cell.fill=fill(n<filled?("FF"+chartColor(point.tone,i%2?"#087F75":"#203E53").slice(1)):COLOR.blueLight);
           }
           chartSheet.getRow(row).height=23;
           row++;
@@ -522,7 +540,7 @@ async function sendAuditExport(res, config) {
     // New intelligence series uses native OOXML, not an HTML .doc alias.
     const result=await buildManagementDocx({
       title,description,period,branch,generated:date,generatedBy,
-      columns,rows,charts,dashboardCards,sections
+      columns,rows,charts,dashboardCards,sections,primarySectionName,reportBasisNote
     });
     setHeaders(res,"application/vnd.openxmlformats-officedocument.wordprocessingml.document",
       filename+".docx");
@@ -622,7 +640,7 @@ async function sendAuditExport(res, config) {
       doc.font("Helvetica-Bold").fontSize(24).fillColor("#163a49")
         .text("What the numbers are saying",36,60,{width:width-72});
       doc.font("Helvetica").fontSize(9).fillColor("#627985")
-        .text("Read the source meaning before presenting a figure as profit, cash or a debt movement.",
+        .text(reportBasisNote?"Variance evidence and recommended management actions. Values are not posted stock adjustments.":"Read the source meaning before presenting a figure as profit, cash or a debt movement.",
           36,101,{width:width-90});
       const stories=rows.slice(0,6);
       stories.forEach((row,index)=>{
@@ -638,8 +656,8 @@ async function sendAuditExport(res, config) {
             x+13,y+43,{width:349,height:65,ellipsis:true,lineGap:2});
       });
       doc.font("Helvetica").fontSize(8).fillColor("#6c7d80")
-        .text("Period activity and current balance snapshots are separate. See basis notes and original records.",
-          36,552,{width:width-72});
+        .text(reportBasisNote?"Opening stock is the comparison baseline. Read the detailed movement and valuation evidence.":"Period activity and current balance snapshots are separate. See basis notes and original records.",
+          36,535,{width:width-72});
       doc.addPage();
     } else {
       doc.fillColor("#153B37").font("Helvetica-Bold").fontSize(18).text(title);
@@ -703,7 +721,7 @@ async function sendAuditExport(res, config) {
               clean(p.label).slice(0,38),chartX,rowY+3,{width:graphX-chartX-11,ellipsis:true}
             );
             doc.rect(graphX,rowY+4,graphWidth,13).fill("#DFE9EE");
-            if(bar>0)doc.rect(graphX,rowY+4,bar,13).fill(i%2?"#087F75":"#173B68");
+            if(bar>0)doc.rect(graphX,rowY+4,bar,13).fill(chartColor(p.tone,i%2?"#087F75":"#173B68"));
             doc.font("Helvetica-Bold").fontSize(8).fillColor("#203847").text(
               fmtNumber(Number(p.value)||0),amountX,rowY+3,{width:100,align:"right"}
             );
@@ -776,7 +794,11 @@ async function sendAuditExport(res, config) {
         const splits=weights.map(w=>usable*w/denom);
         const widthEnough=splits.every(w=>w>22);
         const drawRow=(values,header=false)=>{
-          const height=header?36:34;
+          let height=header?36:34;
+          if(reportBasisNote&&!header){
+            doc.font("Helvetica").fontSize(widthEnough?8:7);
+            height=Math.min(170,Math.max(34,...values.map((v,i)=>doc.heightOfString(displayNumber(v,subset[i]),{width:Math.max(12,splits[i]-6)})+12)));
+          }
           if(doc.y+height>doc.page.height-42) {
             doc.addPage();
             if(!header)drawRow(subset.map(col=>col.label),true);
@@ -784,10 +806,10 @@ async function sendAuditExport(res, config) {
           const y=doc.y;
           doc.rect(36,y,usable,height).fill(header?"#153B37":(Math.floor(y/height)%2?"#F3F8F6":"#FFFFFF"));
           let x=36;
-          doc.font(header?"Helvetica-Bold":"Helvetica").fontSize(widthEnough?7:6)
+          doc.font(header?"Helvetica-Bold":"Helvetica").fontSize(widthEnough?(reportBasisNote?8:7):6)
             .fillColor(header?"#FFFFFF":"#263C37");
           values.forEach((v,i)=>{
-            doc.text(String(fmtNumber(v)).slice(0,130),x+3,y+5,{
+            doc.text(reportBasisNote?displayNumber(v,subset[i]):String(fmtNumber(v)).slice(0,130),x+3,y+5,{
               width:Math.max(12,splits[i]-6),height:height-8,ellipsis:true
             });
             x+=splits[i];
@@ -803,10 +825,15 @@ async function sendAuditExport(res, config) {
     const pages=doc.bufferedPageRange();
     for(let k=pages.start;k<pages.start+pages.count;k++){
       doc.switchToPage(k);
-      doc.fontSize(7).fillColor("#6B7975").text(
+      // Footer is outside the content margin; temporarily disable the bottom
+      // margin to prevent PDFKit from adding an otherwise empty page.
+      const bottomMargin=doc.page.margins.bottom;
+      doc.page.margins.bottom=0;
+      doc.font("Helvetica").fontSize(7).fillColor(k===pages.start&&isPresentation?"#94b9b6":"#6B7975").text(
         "CHALIN03 • "+clean(branch)+" • Page "+(k+1)+" of "+pages.count,
-        36,doc.page.height-25,{width:usable,align:"right"}
+        36,doc.page.height-23,{width:usable,align:"right",lineBreak:false}
       );
+      doc.page.margins.bottom=bottomMargin;
     }
     doc.end();
     return;

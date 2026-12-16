@@ -13,7 +13,8 @@ function label(value, maxLength=38) {
   return escapeText(str.length>maxLength?str.slice(0,maxLength-1)+"…":str);
 }
 function nonnegative(value){const n=Number(value);return Number.isFinite(n)?Math.max(0,n):0;}
-function money(value){return nonnegative(value).toLocaleString("en-GH",{maximumFractionDigits:0});}
+function money(value,unit){return nonnegative(value).toLocaleString("en-GH",unit==="GHS"?{minimumFractionDigits:2,maximumFractionDigits:2}:{maximumFractionDigits:0});}
+const toneColor=(tone,fallback)=>({negative:"#ac3644",positive:"#147c55",warning:"#b4811e",neutral:"#173b68"}[tone]||fallback);
 const colors={navy:"#0c2c3b",sea:"#078579",gold:"#c5a05b",paper:"#f7f9f7",muted:"#647c85"};
 function barChart(chart) {
   const points=(Array.isArray(chart.points)?chart.points:[]).slice(0,9);
@@ -22,8 +23,8 @@ function barChart(chart) {
     const y=137+i*30,bar=Math.round(nonnegative(p.value)/max*450);
     return '<text x="36" y="'+(y+12)+'" font-family="Arial" font-size="14" fill="'+colors.navy+'">'+label(p.label,25)+'</text>'+
       '<rect x="309" y="'+y+'" width="450" height="17" rx="5" fill="#e4eceb"/>'+
-      '<rect x="309" y="'+y+'" width="'+bar+'" height="17" rx="5" fill="'+(i%2?colors.sea:"#164c5c")+'"/>'+
-      '<text x="950" y="'+(y+13)+'" text-anchor="end" font-family="Arial" font-size="15" font-weight="bold" fill="'+colors.navy+'">'+label(money(p.value),20)+'</text>';
+      '<rect x="309" y="'+y+'" width="'+bar+'" height="17" rx="5" fill="'+toneColor(p.tone,i%2?colors.sea:"#164c5c")+'"/>'+
+      '<text x="950" y="'+(y+13)+'" text-anchor="end" font-family="Arial" font-size="15" font-weight="bold" fill="'+colors.navy+'">'+label(money(p.value,chart.unit),24)+'</text>';
   }).join("");
   return rows||'<text x="42" y="180" font-family="Arial" font-size="18" fill="#637781">No matching records for this period</text>';
 }

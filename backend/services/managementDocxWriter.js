@@ -51,7 +51,7 @@ function table(columns,records){
     return '<w:tr><w:trPr><w:cantSplit/></w:trPr>'+
       columns.map(col=>cell(
         typeof row[col.key]==="number"
-          ?row[col.key].toLocaleString("en-GH",{maximumFractionDigits:2})
+          ?row[col.key].toLocaleString("en-GH",col.numericFormat==="money"?{minimumFractionDigits:2,maximumFractionDigits:2}:{maximumFractionDigits:2})
           :String(row[col.key]??""),false,shade)).join("")+'</w:tr>';
   }).join("");
   return '<w:tbl><w:tblPr><w:tblW w:w="0" w:type="auto"/>'+
@@ -139,7 +139,7 @@ function zip(files){
 }
 async function buildManagementDocx({
   title,description,branch,period,generated,generatedBy,
-  rows=[],columns=[],sections=[],charts=[],dashboardCards=[]
+  rows=[],columns=[],sections=[],charts=[],dashboardCards=[],primarySectionName="Business Narrative",reportBasisNote
 }={}){
   const body=[];
   body.push(p("CHALIN03", "ReportBrand"));
@@ -150,7 +150,7 @@ async function buildManagementDocx({
   body.push(p("PERIOD   "+(period||"Current snapshot"),"Normal"));
   body.push(p("PREPARED   "+(generatedBy||"Authorised CHALIN03 user"),"Normal"));
   body.push(p("GENERATED   "+(generated||new Date().toISOString()),"BodyNote"));
-  body.push(p("SALES    /    COLLECTIONS    /    DEBT    /    STOCK    /    AUDIT","Micro"));
+  body.push(p(reportBasisNote?"PHYSICAL COUNT  /  RECONCILIATION  /  INVENTORY VALUATION":"SALES    /    COLLECTIONS    /    DEBT    /    STOCK    /    AUDIT","Micro"));
   body.push(p("CONFIDENTIAL   •   INTERNAL DECISION SUPPORT","BodyNote"));
   body.push(pageBreak());
 
@@ -166,9 +166,10 @@ async function buildManagementDocx({
     body.push(p(String(index+1).padStart(2,"0")+"  /  "+
       (row.topic||row.heading||row[columns[0]?.key]||"Analysis"),"Heading2"));
     body.push(p(row.explanation||row.text||row[columns[1]?.key]||"","Normal"));
+    if(reportBasisNote&&row.action)body.push(p("Action: "+row.action,"BodyNote"));
   }
   body.push(p("Accounting basis","Heading1"));
-  body.push(p("Completed invoices are sale-date values. At-sale collections and later debt repayments use different events. Open debts, supplier balances and stock are current snapshots. Recorded receipts are not verified bank balances. Historical gross margin is not statutory net profit.","BodyNote"));
+  body.push(p(reportBasisNote||"Completed invoices are sale-date values. At-sale collections and later debt repayments use different events. Open debts, supplier balances and stock are current snapshots. Recorded receipts are not verified bank balances. Historical gross margin is not statutory net profit.","BodyNote"));
   if(charts.length)body.push(pageBreak());
   const files=[];
   const imageRelationships=[];
@@ -187,14 +188,14 @@ async function buildManagementDocx({
   }
   body.push(p("03 / SOURCE EVIDENCE","Micro"));
   body.push(p("Detailed records and reconciliations","Title"));
-  const all=[{name:"Business Narrative",columns,rows},...sections];
+  const all=[{name:primarySectionName,columns,rows},...sections];
   for(const section of all){
     body.push(p(section.name+"  /  "+(section.rows||[]).length+" records","Heading1"));
     if(section.columns?.length)body.push(table(section.columns,section.rows||[]));
     else body.push(p("No matching source records.","BodyNote"));
   }
   body.push(p("Prepared from read-only selected store evidence. Investigation flags are not proof of fraud. An accountant must validate any statutory financial conclusion.","BodyNote"));
-  body.push('<w:sectPr><w:pgSz w:w="11906" w:h="16838"/>'+
+  body.push('<w:sectPr>'+(reportBasisNote?'<w:pgSz w:w="16838" w:h="11906" w:orient="landscape"/>':'<w:pgSz w:w="11906" w:h="16838"/>')+
     '<w:pgMar w:top="1080" w:bottom="1000" w:left="1040" w:right="1040" '+
     'w:header="420" w:footer="420"/></w:sectPr>');
   const document='<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'+
