@@ -1,8 +1,9 @@
 const express = require("express");
 
 const { pool } = require("../config/db");
+const { resolveStaffBearer } = require("../services/staffCookieSession");
 const {executeApprovedPrice}=require("./productPriceApprovalRoutes");
-const {canReviewOperationalKind,managerCanReviewRequest}=require("../services/operationalReviewerPolicy");
+const {STORE_KINDS,canReviewOperationalKind,managerCanReviewRequest}=require("../services/operationalReviewerPolicy");
 const {verifyStaffProtectedAction}=require("../services/staffProtectedActionService");
 const {legacyStaffLoginRetired}=require("../services/staffRecoveryPolicy");
 const { calculateReturnLimit } = require("../services/sparePartsReturnLimitService");
@@ -38,13 +39,13 @@ function requireEmployee(req,res,next) {
 
 async function requireAuthorizedReviewer(req,res,next) {
   const role=getRole(req),id=positiveInteger(req.params.id);
-  if(!["admin","manager"].includes(role))return res.status(403).json({status:"error",code:"REVIEWER_NOT_AUTHORIZED",message:"Administrators review staff requests; managers review eligible price and refund requests."});
+  if(!["admin","manager"].includes(role))return res.status(403).json({status:"error",code:"REVIEWER_NOT_AUTHORIZED",message:"Only authorized managers and administrators can review requests."});
   if(!id)return res.status(400).json({status:"error",message:"Select a valid request."});
   try{
     const [rows]=await pool.query("SELECT aur.approval_kind,aur.branch_id,aur.requested_by,u.role AS requested_by_role FROM audit_unlock_requests aur LEFT JOIN users u ON u.id=aur.requested_by WHERE aur.id=? LIMIT 1",[id]);
     const request=rows[0];
     if(!request)return res.status(404).json({status:"error",message:"Approval request not found."});
-    if(!canReviewOperationalKind(role,request.approval_kind)||(role==="manager"&&Number(request.branch_id)!==getBranchId(req))||!managerCanReviewRequest(role,getUserId(req),request))return res.status(403).json({status:"error",code:"REVIEWER_NOT_AUTHORIZED",message:"This request requires an administrator or a manager authorized for this price/refund request."});
+    if(!canReviewOperationalKind(role,request.approval_kind)||(role==="manager"&&Number(request.branch_id)!==getBranchId(req))||!managerCanReviewRequest(role,getUserId(req),request))return res.status(403).json({status:"error",code:"REVIEWER_NOT_AUTHORIZED",message:"You cannot review this request in the selected store."});
     return next();
   }catch(error){return sendError(res,error,"Could not verify reviewer authority.");}
 }
@@ -150,6 +151,7 @@ function assertActiveSale(sale) {
 
 async function createReturnRefundRequest(req, res) {
   const connection = await pool.getConnection();
+  let released = false;
   try {
     const branchId = getBranchId(req);
     const saleId = positiveInteger(req.body?.sale_id);
@@ -314,7 +316,9 @@ async function createReturnRefundRequest(req, res) {
       refundReference ? `Reference ${refundReference}` : "",
       `Requested by ${req.user?.full_name || req.user?.username || `user ${getUserId(req)}`}`,
       `Reason: ${reason}`,
-      "No stock or money record changes until an authorized reviewer approves.",
+      ["manager", "admin"].includes(getRole(req))
+        ? "Approved by the operator at entry."
+        : "No stock or money record changes until an authorized reviewer approves.",
     ]
       .filter(Boolean)
       .join(" | ");
@@ -328,7 +332,7 @@ async function createReturnRefundRequest(req, res) {
       entityId: saleId,
       requestArea: "return",
       periodLabel: `Refund approval — ${sale.receipt_number}`,
-      requestedAction: `Refund GHS ${refundAmount.toFixed(2)} for ${item.product_name}`,
+      requestedAction: `Refund GHS ${refundAmount.toFixed(2)} for ${item.product_name}`.slice(0, 105),
       reason: detail,
       amount: refundAmount,
       payload,
@@ -336,13 +340,20 @@ async function createReturnRefundRequest(req, res) {
     });
 
     await connection.commit();
+    if (!created.duplicate && ["manager", "admin"].includes(getRole(req))) {
+      // Reuse receipt limits, atomic refund execution and stakeholder alerts.
+      // Release the submission connection before claiming and applying the refund.
+      connection.release();
+      released = true;
+      return executeApprovedRequest(req, res, { directRefundId: created.request.id });
+    }
     return res.status(created.duplicate ? 200 : 201).json({
       status: "success",
       pending_approval: true,
       duplicate: created.duplicate,
       message: created.duplicate
         ? "This refund request is already waiting for independent approval."
-        : getRole(req)==="manager" ? "Refund prepared. Confirm it with your own credential in Approval Centre to process it and notify the Boss, administrators and auditor." : "Refund request sent for authorized manager or administrator review. No stock or refund record has changed yet.",
+        : created.request.request_code + " sent for authorized manager or administrator review. No stock or refund record has changed yet.",
       request: {
         id: created.request.id,
         request_code: created.request.request_code,
@@ -353,7 +364,7 @@ async function createReturnRefundRequest(req, res) {
     await connection.rollback().catch(() => {});
     return sendError(res, error, "Failed to send the refund approval request.");
   } finally {
-    connection.release();
+    if (!released) connection.release();
   }
 }
 
@@ -586,11 +597,11 @@ async function reviewAuthenticatorProof(req){
  if(!result.ok)throw Object.assign(new Error(result.message),{statusCode:result.status,code:result.code});
  return true;
 }
-async function executeApprovedRequest(req, res) {
-  const requestId = positiveInteger(req.params.id);
-  const password = String(req.body?.password || "");
-  const reviewNote = cleanText(req.body?.review_note, 5000) ||
-    "Approved after reviewing the protected request details.";
+async function executeApprovedRequest(req, res, { directRefundId = null } = {}) {
+  const requestId = positiveInteger(directRefundId || req.params.id);
+  const password = directRefundId ? "" : String(req.body?.password || "");
+  const reviewNote = directRefundId ? "Automatically approved at entry by the authorized refund operator." :
+    cleanText(req.body?.review_note, 5000) || "Approved after reviewing the protected request details.";
 
   if (!requestId) {
     return res.status(400).json({
@@ -606,10 +617,29 @@ async function executeApprovedRequest(req, res) {
       requestId,
       password,
       reviewNote,
-      authenticatorVerified:await reviewAuthenticatorProof(req),
+      directRefundId,
+      authenticatorVerified: directRefundId ? false : await reviewAuthenticatorProof(req),
     });
   } catch (error) {
     return sendError(res, error, "The request could not be approved.");
+  }
+
+  if (STORE_KINDS.has(claimed.request.approval_kind)) {
+    const { executeStoreRequest } = require("../services/storeApprovalService");
+    try {
+      const result = await executeStoreRequest(claimed);
+      await finishOperationalExecution({ requestId, success: true, result });
+      return res.json({ status: "success", message: result.message, request_id: requestId, action_result: result });
+    } catch (error) {
+      const message = error.statusCode ? error.message : "Unable to record the transaction. Review it before retrying.";
+      const saved = await finishOperationalExecution({ requestId, success: false, errorMessage: message }).catch(() => null);
+      if (saved?.execution_status === "executed") {
+        return res.json({ status: "success", message: "Approved and recorded successfully.", request_id: requestId });
+      }
+      return res.status(error.statusCode || 500).json({
+        status: "error", code: "APPROVED_ACTION_FAILED", message, request_id: requestId,
+      });
+    }
   }
 
   // The price transaction already validates the stored approval, one-time token,
@@ -647,14 +677,17 @@ async function executeApprovedRequest(req, res) {
     "x-chalin-approval-request-id": String(requestId),
     "x-chalin-approval-execution": claimed.executionToken,
   };
-  const authorization = req.get("authorization");
-  const cookie = req.get("cookie");
-  if (authorization) headers.authorization = authorization;
-  if (cookie) headers.cookie = cookie;
+  // Resolve the browser marker against the authenticated original host and
+  // origin. The local route authenticates the session again. Never forward
+  // the browser's cookie jar or follow redirects with these credentials.
+  const bearer = req.get("authorization")?.split(" ")[1];
+  const { token } = resolveStaffBearer(req, bearer);
+  if (token) headers.authorization = "Bearer " + token;
 
   try {
     const internalResponse = await fetch(url, {
       method: route.method,
+      redirect: "error",
       headers,
       body: JSON.stringify({
         ...(claimed.request.approval_payload || {}),
@@ -698,7 +731,9 @@ async function executeApprovedRequest(req, res) {
 
     return res.json({
       status: "success",
-      message: responseBody?.notification ? responseBody.message : "Request approved and the protected action was executed successfully.",
+      message: responseBody?.notification ? responseBody.message :
+        directRefundId ? "Refund approved and recorded. Stock has been updated." :
+        "Request approved and the protected action was executed successfully.",
       request_id: requestId,
       action_result: responseBody,
     });
@@ -776,7 +811,7 @@ router.post(
 router.post(
   "/operational/:id/approve",
   requireAuthorizedReviewer,
-  executeApprovedRequest
+  (req, res) => executeApprovedRequest(req, res)
 );
 router.post(
   "/operational/:id/reject",

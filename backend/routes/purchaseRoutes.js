@@ -9,6 +9,11 @@ const { validateRequest } = require("../middleware/requestValidationMiddleware")
 const { validatePurchasePaymentRequest } = require("../validation/financialRequestValidators");
 const { validatePurchaseCreateRequest } = require("../validation/operationsRequestValidators");
 
+const {
+  canPostDirectly, storeOperator, storeEndpoint, storeResult, queueStoreRequest,
+  lockStoreWrite, completeStoreWrite,
+} = require("../services/storeApprovalService");
+
 const router = express.Router();
 const { requirePermission } = require("../middleware/permissionMiddleware");
 function purchaseOperator(req,res,next) {
@@ -585,271 +590,291 @@ router.patch(
 router.post(
   "/",
   requireAuth,
-  purchaseOperator,
+  storeOperator("purchase_create"),
   validateRequest(validatePurchaseCreateRequest),
-  async (req, res) => {
-    const connection = await pool.getConnection();
+  storeEndpoint(recordPurchase)
+);
 
-    try {
-      const branchId = getBranchId(req);
+async function recordPurchase(req) {
+  const connection = await pool.getConnection();
 
-      const {
+  try {
+    const branchId = getBranchId(req);
+
+    const {
+      supplier_id,
+      invoice_number,
+      purchase_date,
+      amount_paid,
+      notes,
+      items,
+    } = req.validated.body;
+
+    if (!purchase_date) {
+      return storeResult(400, {
+        status: "error",
+        message: "Purchase date is required.",
+      });
+    }
+
+    if (!items || !Array.isArray(items) || items.length === 0) {
+      return storeResult(400, {
+        status: "error",
+        message: "At least one purchase item is required.",
+      });
+    }
+
+    await connection.beginTransaction();
+    await lockStoreWrite(connection, req, "purchase_create");
+
+    const supplierId = supplier_id ? Number(supplier_id) : null;
+    let supplierName = "";
+
+    if (supplierId) {
+      const [suppliers] = await connection.query(
+        `SELECT id, name
+         FROM suppliers
+         WHERE id = ?
+         AND branch_id = ?
+         AND is_active = TRUE
+         LIMIT 1`,
+        [supplierId, branchId]
+      );
+
+      supplierName = suppliers[0]?.name || "";
+      if (suppliers.length === 0) {
+        await connection.rollback();
+
+        return storeResult(404, {
+          status: "error",
+          message: "Supplier not found in the selected store.",
+        });
+      }
+    }
+
+    let totalAmount = 0;
+    const cleanItems = [];
+
+    for (const item of items) {
+      const productId = Number(item.product_id);
+      const quantity = Number(item.quantity);
+      const costPrice = toNonNegativeNumber(item.cost_price);
+
+      if (!productId || !Number.isInteger(quantity) || quantity <= 0) {
+        await connection.rollback();
+
+        return storeResult(400, {
+          status: "error",
+          message:
+            "Each item must have product and quantity greater than zero.",
+        });
+      }
+
+      if (costPrice === null) {
+        await connection.rollback();
+
+        return storeResult(400, {
+          status: "error",
+          message: "Each item must have a valid cost price.",
+        });
+      }
+
+      const [products] = await connection.query(
+        `SELECT id, branch_id, name
+         FROM products
+         WHERE id = ?
+         AND branch_id = ?
+         AND is_active = TRUE
+         LIMIT 1`,
+        [productId, branchId]
+      );
+
+      if (products.length === 0) {
+        await connection.rollback();
+
+        return storeResult(404, {
+          status: "error",
+          message: `Product with ID ${productId} was not found in the selected store.`,
+        });
+      }
+
+      const lineTotal = Number((quantity * costPrice).toFixed(2));
+      totalAmount += lineTotal;
+
+      cleanItems.push({
+        product_id: productId,
+        product_name: products[0].name,
+        quantity,
+        cost_price: costPrice,
+        line_total: lineTotal,
+      });
+    }
+
+    totalAmount = Number(totalAmount.toFixed(2));
+
+    const cleanAmountPaid = toNonNegativeNumber(amount_paid || 0);
+
+    if (cleanAmountPaid === null) {
+      await connection.rollback();
+
+      return storeResult(400, {
+        status: "error",
+        message: "Amount paid must be a valid number.",
+      });
+    }
+
+    if (cleanAmountPaid > totalAmount) {
+      await connection.rollback();
+
+      return storeResult(400, {
+        status: "error",
+        message: "Amount paid cannot be greater than purchase total.",
+      });
+    }
+
+    const balance = Number((totalAmount - cleanAmountPaid).toFixed(2));
+    const paymentStatus = getPaymentStatus(totalAmount, cleanAmountPaid);
+
+    if (!canPostDirectly(req) && !req.storeClaim) {
+      return await queueStoreRequest(connection, req, {
+        approvalKind: "purchase_create", entityType: "purchase", requestArea: "purchase",
+        periodLabel: "Purchase · " + purchase_date, amount: totalAmount,
+        requestedAction: "Receive stock worth GHS " + totalAmount.toFixed(2),
+        reason: [supplierName, invoice_number && "Invoice " + invoice_number,
+          "Paid GHS " + cleanAmountPaid.toFixed(2), "Balance GHS " + balance.toFixed(2), notes]
+          .filter(Boolean).join(" · "),
+        payload: { ...req.validated.body, items: cleanItems },
+      });
+    }
+
+    const [purchaseResult] = await connection.query(
+      `INSERT INTO purchases (
+        branch_id,
         supplier_id,
         invoice_number,
         purchase_date,
+        total_cost,
+        total_amount,
         amount_paid,
+        balance,
+        payment_status,
         notes,
-        items,
-      } = req.validated.body;
+        created_by
+      )
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      [
+        branchId,
+        supplierId,
+        cleanNullableText(invoice_number),
+        purchase_date,
+        totalAmount,
+        totalAmount,
+        cleanAmountPaid,
+        balance,
+        paymentStatus,
+        cleanNullableText(notes),
+        req.user.id,
+      ]
+    );
 
-      if (!purchase_date) {
-        return res.status(400).json({
-          status: "error",
-          message: "Purchase date is required.",
-        });
-      }
+    const purchaseId = purchaseResult.insertId;
 
-      if (!items || !Array.isArray(items) || items.length === 0) {
-        return res.status(400).json({
-          status: "error",
-          message: "At least one purchase item is required.",
-        });
-      }
-
-      await connection.beginTransaction();
-
-      const supplierId = supplier_id ? Number(supplier_id) : null;
-
-      if (supplierId) {
-        const [suppliers] = await connection.query(
-          `SELECT id
-           FROM suppliers
-           WHERE id = ?
-           AND branch_id = ?
-           AND is_active = TRUE
-           LIMIT 1`,
-          [supplierId, branchId]
-        );
-
-        if (suppliers.length === 0) {
-          await connection.rollback();
-
-          return res.status(404).json({
-            status: "error",
-            message: "Supplier not found in the selected store.",
-          });
-        }
-      }
-
-      let totalAmount = 0;
-      const cleanItems = [];
-
-      for (const item of items) {
-        const productId = Number(item.product_id);
-        const quantity = Number(item.quantity);
-        const costPrice = toNonNegativeNumber(item.cost_price);
-
-        if (!productId || !Number.isInteger(quantity) || quantity <= 0) {
-          await connection.rollback();
-
-          return res.status(400).json({
-            status: "error",
-            message:
-              "Each item must have product and quantity greater than zero.",
-          });
-        }
-
-        if (costPrice === null) {
-          await connection.rollback();
-
-          return res.status(400).json({
-            status: "error",
-            message: "Each item must have a valid cost price.",
-          });
-        }
-
-        const [products] = await connection.query(
-          `SELECT id, branch_id, name
-           FROM products
-           WHERE id = ?
-           AND branch_id = ?
-           AND is_active = TRUE
-           LIMIT 1`,
-          [productId, branchId]
-        );
-
-        if (products.length === 0) {
-          await connection.rollback();
-
-          return res.status(404).json({
-            status: "error",
-            message: `Product with ID ${productId} was not found in the selected store.`,
-          });
-        }
-
-        const lineTotal = Number((quantity * costPrice).toFixed(2));
-        totalAmount += lineTotal;
-
-        cleanItems.push({
-          product_id: productId,
-          product_name: products[0].name,
-          quantity,
-          cost_price: costPrice,
-          line_total: lineTotal,
-        });
-      }
-
-      totalAmount = Number(totalAmount.toFixed(2));
-
-      const cleanAmountPaid = toNonNegativeNumber(amount_paid || 0);
-
-      if (cleanAmountPaid === null) {
-        await connection.rollback();
-
-        return res.status(400).json({
-          status: "error",
-          message: "Amount paid must be a valid number.",
-        });
-      }
-
-      if (cleanAmountPaid > totalAmount) {
-        await connection.rollback();
-
-        return res.status(400).json({
-          status: "error",
-          message: "Amount paid cannot be greater than purchase total.",
-        });
-      }
-
-      const balance = Number((totalAmount - cleanAmountPaid).toFixed(2));
-      const paymentStatus = getPaymentStatus(totalAmount, cleanAmountPaid);
-
-      const [purchaseResult] = await connection.query(
-        `INSERT INTO purchases (
-          branch_id,
-          supplier_id,
-          invoice_number,
-          purchase_date,
-          total_cost,
-          total_amount,
-          amount_paid,
-          balance,
-          payment_status,
-          notes,
-          created_by
-        )
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-        [
-          branchId,
-          supplierId,
-          cleanNullableText(invoice_number),
-          purchase_date,
-          totalAmount,
-          totalAmount,
-          cleanAmountPaid,
-          balance,
-          paymentStatus,
-          cleanNullableText(notes),
-          req.user.id,
-        ]
-      );
-
-      const purchaseId = purchaseResult.insertId;
-
-      if (cleanAmountPaid > 0) {
-        await connection.query(
-          `INSERT INTO purchase_payments (
-            branch_id,
-            purchase_id,
-            amount,
-            payment_method,
-            paid_by,
-            notes
-          )
-          VALUES (?, ?, ?, ?, ?, ?)`,
-          [
-            branchId,
-            purchaseId,
-            cleanAmountPaid,
-            "cash",
-            req.user.id,
-            "Initial amount paid when purchase was recorded",
-          ]
-        );
-      }
-
-      for (const item of cleanItems) {
-        await connection.query(
-          `INSERT INTO purchase_items (
-            purchase_id,
-            product_id,
-            product_name,
-            quantity,
-            cost_price,
-            line_total
-          )
-          VALUES (?, ?, ?, ?, ?, ?)`,
-          [
-            purchaseId,
-            item.product_id,
-            item.product_name,
-            item.quantity,
-            item.cost_price,
-            item.line_total,
-          ]
-        );
-
-        // The actual supplier invoice unit cost remains in purchase_items.
-        // Only an administrator/auditor can update the product master cost.
-        await connection.query(
-          "UPDATE products SET quantity=quantity+?," +
-          "cost_price=CASE WHEN ? THEN ? ELSE cost_price END " +
-          "WHERE id=? AND branch_id=?",
-          [item.quantity,await canChangeMasterPriceDirectly(req.user,connection),
-           item.cost_price,item.product_id,branchId]
-        );
-      }
-
+    if (cleanAmountPaid > 0) {
       await connection.query(
-        `INSERT INTO activity_log (branch_id, user_id, action, details)
-         VALUES (?, ?, ?, ?)`,
+        `INSERT INTO purchase_payments (
+          branch_id,
+          purchase_id,
+          amount,
+          payment_method,
+          paid_by,
+          notes
+        )
+        VALUES (?, ?, ?, ?, ?, ?)`,
         [
           branchId,
+          purchaseId,
+          cleanAmountPaid,
+          "cash",
           req.user.id,
-          "CREATE_PURCHASE",
-          `Recorded purchase worth GHS ${totalAmount.toFixed(2)}`,
+          "Initial amount paid when purchase was recorded",
+        ]
+      );
+    }
+
+    for (const item of cleanItems) {
+      await connection.query(
+        `INSERT INTO purchase_items (
+          purchase_id,
+          product_id,
+          product_name,
+          quantity,
+          cost_price,
+          line_total
+        )
+        VALUES (?, ?, ?, ?, ?, ?)`,
+        [
+          purchaseId,
+          item.product_id,
+          item.product_name,
+          item.quantity,
+          item.cost_price,
+          item.line_total,
         ]
       );
 
-      await connection.commit();
-
-      return res.status(201).json({
-        status: "success",
-        message: "Purchase recorded successfully. Stock has been updated.",
-        purchase: {
-          id: purchaseId,
-          branch_id: branchId,
-          total_cost: totalAmount,
-          total_amount: totalAmount,
-          amount_paid: cleanAmountPaid,
-          balance,
-          payment_status: paymentStatus,
-        },
-      });
-    } catch (error) {
-      await connection.rollback();
-
-      console.error("Create purchase error:", error);
-
-      return res.status(500).json({
-        status: "error",
-        message:
-          error.message || "Something went wrong while recording purchase.",
-      });
-    } finally {
-      connection.release();
+      // The actual supplier invoice unit cost remains in purchase_items.
+      // Only an administrator/auditor can update the product master cost.
+      await connection.query(
+        "UPDATE products SET quantity=quantity+?," +
+        "cost_price=CASE WHEN ? THEN ? ELSE cost_price END " +
+        "WHERE id=? AND branch_id=?",
+        [item.quantity,await canChangeMasterPriceDirectly(req.user,connection),
+         item.cost_price,item.product_id,branchId]
+      );
     }
+
+    await connection.query(
+      `INSERT INTO activity_log (branch_id, user_id, action, details)
+       VALUES (?, ?, ?, ?)`,
+      [
+        branchId,
+        req.user.id,
+        "CREATE_PURCHASE",
+        `Recorded purchase worth GHS ${totalAmount.toFixed(2)}`,
+      ]
+    );
+
+    await completeStoreWrite(connection, req, purchaseId);
+    await connection.commit();
+
+    return storeResult(201, {
+      status: "success",
+      message: "Purchase recorded successfully. Stock has been updated.",
+      purchase: {
+        id: purchaseId,
+        branch_id: branchId,
+        total_cost: totalAmount,
+        total_amount: totalAmount,
+        amount_paid: cleanAmountPaid,
+        balance,
+        payment_status: paymentStatus,
+      },
+    });
+  } catch (error) {
+    await connection.rollback();
+    if (error.statusCode) return storeResult(error.statusCode, { status: "error", message: error.message });
+
+    console.error("Create purchase error:", error);
+
+    return storeResult(500, {
+      status: "error",
+      message:
+        error.message || "Something went wrong while recording purchase.",
+    });
+  } finally {
+    connection.release();
   }
-);
+}
 
 module.exports = router;
+module.exports.recordPurchase = recordPurchase;
