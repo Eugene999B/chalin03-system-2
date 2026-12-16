@@ -9,6 +9,7 @@ const { managerCanReviewRequest } = require("./operationalReviewerPolicy");
 const { resolveEffectivePermissions } = require("./permissionOverrideService");
 
 const pages = {
+  stock_movement: "products",
   expense_create: "expenses",
   purchase_create: "purchases",
   daily_closing: "daily_closing",
@@ -19,7 +20,7 @@ function canPostDirectly(req) {
 }
 
 function hasSubmissionAccess(role, permissions, kind) {
-  return ["staff", "cashier", "auditor"].includes(role) &&
+  return (kind === "stock_movement" ? role === "staff" : ["staff", "cashier", "auditor"].includes(role)) &&
     permissions.includes("spare_parts.sell") &&
     permissions.includes("page.spare_parts." + pages[kind] + ".view");
 }
@@ -144,6 +145,7 @@ async function completeStoreWrite(connection, req, recordId) {
 async function executeStoreRequest(claim) {
   const { request } = claim;
   const handlers = {
+    stock_movement: () => require("../routes/productRoutes").recordStockMovement,
     expense_create: () => require("../routes/expenseRoutes").recordExpense,
     purchase_create: () => require("../routes/purchaseRoutes").recordPurchase,
     daily_closing: () => require("../routes/dailyClosingRoutes").recordClosing,
@@ -159,7 +161,7 @@ async function executeStoreRequest(claim) {
       full_name: request.requested_by_name, username: request.requested_by_username,
       branch_id: request.branch_id, workspace_code: "spare_parts",
     },
-    storeClaim: claim, body, validated: { body },
+    storeClaim: claim, body, validated: { body, params: { id: request.entity_id } },
   });
   if (result.statusCode !== 201) throw conflict(result.body.message || "Could not post this action.");
   return result.body;
