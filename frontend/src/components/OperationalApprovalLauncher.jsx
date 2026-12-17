@@ -41,7 +41,7 @@ function kindLabel(value) {
     expense_create: "Expense",
     purchase_create: "Stock purchase",
     daily_closing: "Daily closing",
-    return_refund: "Customer Refund",
+    return_refund: "Customer Return / Refund",
     sale_edit: "Completed Sale Edit",
     sale_void: "Void Completed Sale",
     product_price_change: "Product Price Change",
@@ -65,6 +65,13 @@ function StoreRequestDetails({ request }) {
       {(data.items || []).map(item => (
         <p key={item.product_id}>{item.product_name} · {item.quantity} × {formatMoney(item.cost_price)} = {formatMoney(item.line_total)}</p>
       ))}
+    </div>;
+  }
+  if (request.approval_kind === "return_refund") {
+    return <div className="approval-store-details">
+      <strong>{data.return_type === "stock_only" ? "Stock only — no money returned" : "Financial refund"}</strong>
+      <p>Quantity: {data.quantity} · Refund: {formatMoney(data.refund_amount)} {data.return_type === "refund" && `· ${data.refund_method?.toUpperCase()}`}</p>
+      {data.refund_reference && <p>Reference: {data.refund_reference}</p>}
     </div>;
   }
   if (request.approval_kind !== "daily_closing") return null;

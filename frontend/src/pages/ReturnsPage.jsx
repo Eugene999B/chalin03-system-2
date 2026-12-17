@@ -19,7 +19,7 @@ export default function ReturnsPage() {
   const role = String(user?.role || "").toLowerCase();
   const requestOnly = !["admin","manager"].includes(role);
   const canReadHistory = ["admin","manager","auditor"].includes(role);
-  const defaultForm = () => ({...EMPTY_FORM, return_type: requestOnly ? "refund" : "stock_only"});
+  const defaultForm = () => ({...EMPTY_FORM, return_type: "stock_only"});
 
   const currentStoreCode =
     branchCode || user?.branch_code || user?.selected_branch?.branch_code ||
@@ -215,7 +215,6 @@ export default function ReturnsPage() {
     }
 
     const isRefund = form.return_type === "refund";
-    if (requestOnly && !isRefund) { setError("Submit a financial refund request for manager or administrator review."); return; }
     if (isRefund) {
       const refundAmount = Number(form.refund_amount || 0);
       if (!Number.isFinite(refundAmount) || refundAmount <= 0) {
@@ -256,7 +255,7 @@ export default function ReturnsPage() {
         refund_reference: isRefund ? form.refund_reference.trim() : "",
       };
 
-      const response = isRefund
+      const response = isRefund || requestOnly
         ? await axiosClient.post(
             "/audit-unlock-requests/operational/return-refund",
             payload
@@ -323,7 +322,7 @@ export default function ReturnsPage() {
         <div>
           <h1>Returns</h1>
           <p>
-            {requestOnly ? "Request a customer refund for" : "Record stock returns and refunds for"} <strong>{currentStoreCode} — {currentStoreName}</strong>.
+            {requestOnly ? "Request a customer return or refund for" : "Record stock returns and refunds for"} <strong>{currentStoreCode} — {currentStoreName}</strong>.
           </p>
         </div>
         <button type="button" onClick={loadPageData}>Refresh</button>
@@ -342,7 +341,7 @@ export default function ReturnsPage() {
         {currentStoreLocation ? ` - ${currentStoreLocation}` : ""}
         <br />
         <small>
-          {requestOnly ? "Stock and money change only after a manager or administrator approves your refund." :
+          {requestOnly ? "Stock and money change only after a manager or administrator approves your return." :
             "Your refunds are approved automatically and recorded immediately."}
           {role === "manager" && " The Boss, administrators and auditor are notified automatically."}
         </small>
@@ -455,7 +454,7 @@ export default function ReturnsPage() {
               <label>
                 Return Outcome
                 <select name="return_type" value={form.return_type} onChange={handleFormChange}>
-                  {!requestOnly && <option value="stock_only">Stock only — no money returned</option>}
+                  <option value="stock_only">Stock only — no money returned</option>
                   <option value="refund">{requestOnly ? "Financial refund — send for review" : "Financial refund — record now"}</option>
                 </select>
               </label>
@@ -511,7 +510,7 @@ export default function ReturnsPage() {
                 ? "Processing..."
                 : form.return_type === "refund"
                 ? requestOnly ? "Send Refund for Approval" : "Record Refund Now"
-                : "Save Stock-Only Return"}
+                : requestOnly ? "Send Stock Return for Approval" : "Save Stock-Only Return"}
             </button>
           </form>
         </details>

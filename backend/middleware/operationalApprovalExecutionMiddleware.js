@@ -161,13 +161,16 @@ async function operationalApprovalExecutionMiddleware(req, res, next) {
       requester_role: request.requested_by_role,
       reviewer_role: originalAdmin.role,
       reviewer_name: originalAdmin.full_name || originalAdmin.username,
+      reviewer_username: originalAdmin.username,
       actor: req.user,
     };
 
     req.body = {
       ...(request.approval_payload || {}),
-      approver_username: suppliedAdminUsername,
-      approver_password: suppliedAdminPassword,
+      ...(request.approval_kind === "return_refund" && request.approval_payload?.return_type === "stock_only" ? {} : {
+        approver_username: suppliedAdminUsername,
+        approver_password: suppliedAdminPassword,
+      }),
     };
 
     return next();

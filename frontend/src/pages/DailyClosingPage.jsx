@@ -1,7 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import axiosClient from "../api/axiosClient";
 import { useAuth } from "../context/AuthContext";
-import StaffClosingSubmission from "../components/StaffClosingSubmission";
 import "./DailyClosingPage.css";
 
 const PAYMENT_ICONS = {
@@ -403,11 +402,8 @@ function SavedClosingList({ closings, onOpenDate }) {
 }
 
 export default function DailyClosingPage() {
-  const { user, branchId, branchName, branchCode } = useAuth();
-  if (["staff", "cashier"].includes(String(user?.role || "").toLowerCase())) {
-    return <StaffClosingSubmission key={branchId} store={branchName || branchCode || user?.branch_name || "Selected store"} />;
-  }
-  return <ManagementClosingPage />;
+  const { user, branchId } = useAuth();
+  return <ManagementClosingPage key={`${branchId}:${user?.role}`} />;
 }
 
 function ManagementClosingPage() {
@@ -439,6 +435,7 @@ function ManagementClosingPage() {
   const [closings, setClosings] = useState([]);
   const [controlSummary, setControlSummary] = useState(null);
   const [existingClosing, setExistingClosing] = useState(null);
+  const [submission, setSubmission] = useState(null);
   const [closingRevisions, setClosingRevisions] = useState([]);
   const [currentVsSavedDifference, setCurrentVsSavedDifference] = useState(0);
 
@@ -464,6 +461,8 @@ function ManagementClosingPage() {
   const [error, setError] = useState("");
 
   const alreadyClosed = Boolean(existingClosing);
+  const pendingClosing = ["pending", "executing", "failed"].includes(submission?.state);
+  const closingLocked = alreadyClosed || pendingClosing || loading || saving;
 
   const denominationTotal = useMemo(() => {
     const notesTotal = DENOMINATIONS.reduce(
@@ -474,10 +473,10 @@ function ManagementClosingPage() {
   }, [denominations]);
 
   useEffect(() => {
-    if (useDenominationCounter && !alreadyClosed) {
+    if (useDenominationCounter && !closingLocked) {
       setCashCounted(denominationTotal.toFixed(2));
     }
-  }, [denominationTotal, useDenominationCounter, alreadyClosed]);
+  }, [denominationTotal, useDenominationCounter, closingLocked]);
 
   const counted = useMemo(
     () => ({
@@ -554,6 +553,8 @@ function ManagementClosingPage() {
     [expectedSnapshot, counted]
   );
 
+  const hasChannelVariance = reconciliationRows.some(row => Math.abs(row.difference) >= 0.01);
+
   function fillClosingAmounts(closing) {
     setCashCounted(safeNumber(closing.cash_counted).toFixed(2));
     setMomoCounted(safeNumber(closing.momo_counted).toFixed(2));
@@ -587,6 +588,7 @@ function ManagementClosingPage() {
 
       setSummary(summaryData);
       setExistingClosing(savedClosing);
+      setSubmission(response.data.submission || null);
       setCurrentVsSavedDifference(
         safeNumber(response.data.current_vs_saved_difference)
       );
@@ -594,6 +596,7 @@ function ManagementClosingPage() {
       if (savedClosing) {
         fillClosingAmounts(savedClosing);
         try {
+          if (!canReviewClosing) { setClosingRevisions([]); return; }
           const revisionsResponse = await axiosClient.get(
             `/daily-closing/${savedClosing.id}/revisions`
           );
@@ -601,6 +604,9 @@ function ManagementClosingPage() {
         } catch {
           setClosingRevisions([]);
         }
+      } else if (response.data.submission?.count) {
+        setClosingRevisions([]);
+        fillClosingAmounts(response.data.submission.count);
       } else {
         setClosingRevisions([]);
         setCashCounted("");
@@ -613,6 +619,9 @@ function ManagementClosingPage() {
         setNotes("");
       }
     } catch (requestError) {
+      setSummary(null);
+      setExistingClosing(null);
+      setSubmission(null);
       setError(
         requestError.response?.data?.message ||
           "Failed to load the daily closing summary."
@@ -748,6 +757,7 @@ function ManagementClosingPage() {
     setMessage("");
     setError("");
 
+    if (closingLocked) return;
     if (!summary) {
       setError("Load the summary before closing the day.");
       return;
@@ -773,7 +783,7 @@ function ManagementClosingPage() {
       return;
     }
 
-    if (Math.abs(differenceTotal) >= 0.01 && !notes.trim()) {
+    if (hasChannelVariance && !notes.trim()) {
       setError(
         "Explain the variance in Closing Notes before saving a closing that does not balance."
       );
@@ -781,7 +791,7 @@ function ManagementClosingPage() {
     }
 
     const confirmed = window.confirm(
-      `Close ${currentStoreCode} for ${closingDate}?\n\nExpected: ${formatMoney(
+      `${canReviewClosing ? "Close" : "Submit for manager approval:"} ${currentStoreCode} for ${closingDate}?\n\nExpected: ${formatMoney(
         expectedSnapshot.total
       )}\nCounted: ${formatMoney(countedTotal)}\nDifference: ${formatMoney(
         differenceTotal
@@ -942,12 +952,10 @@ function ManagementClosingPage() {
               type="date"
               value={closingDate}
               onChange={handleDateChange}
+              disabled={loading || saving}
             />
           </div>
-          <StatusPill
-            closing={existingClosing}
-            difference={differenceTotal}
-          />
+          {pendingClosing ? <strong>Awaiting approval</strong> : <StatusPill closing={existingClosing} difference={differenceTotal} />}
           <div className="dc-hero-actions">
             <button
               className="dc-secondary-button"
@@ -961,7 +969,7 @@ function ManagementClosingPage() {
               className="dc-secondary-button"
               type="button"
               onClick={exportExcel}
-              disabled={!summary || Boolean(exporting)}
+              disabled={!summary || Boolean(exporting) || (!canReviewClosing && !alreadyClosed)}
             >
               {exporting === "excel" ? "Preparing…" : "📊 Excel"}
             </button>
@@ -969,7 +977,7 @@ function ManagementClosingPage() {
               className="dc-primary-button"
               type="button"
               onClick={openPdfReport}
-              disabled={!summary || Boolean(exporting)}
+              disabled={!summary || Boolean(exporting) || (!canReviewClosing && !alreadyClosed)}
             >
               {exporting === "pdf" ? "Generating…" : "🖨 PDF Report"}
             </button>
@@ -977,7 +985,7 @@ function ManagementClosingPage() {
               className="dc-secondary-button"
               type="button"
               onClick={exportWordReport}
-              disabled={!summary || Boolean(exporting)}
+              disabled={!summary || Boolean(exporting) || (!canReviewClosing && !alreadyClosed)}
             >
               {exporting === "word" ? "Preparing…" : "📝 Word"}
             </button>
@@ -985,6 +993,12 @@ function ManagementClosingPage() {
         </div>
       </section>
 
+      {pendingClosing && <div className="dc-alert">
+        {submission.state === "failed" ? "Approval has not posted the closing. A manager must retry or reject the request." : "Count submitted — awaiting manager or administrator approval. The day is not officially closed."}
+        {submission.request_code && ` Reference: ${submission.request_code}.`} Refresh to check the status.
+      </div>}
+      {submission?.state === "rejected" && <div className="dc-alert dc-alert-error">Previous count rejected. {submission.reason || "Enter a fresh count and submit again."}</div>}
+      {submission?.state === "expired" && <div className="dc-alert">Previous request expired. Enter a fresh count.</div>}
       {message && <div className="dc-alert dc-alert-success">{message}</div>}
       {error && <div className="dc-alert dc-alert-error">{error}</div>}
 
@@ -1523,7 +1537,7 @@ function ManagementClosingPage() {
                                 ? bankCounted
                                 : otherCounted
                         }
-                        disabled={alreadyClosed}
+                        disabled={closingLocked}
                         readOnly={row.key === "cash" && useDenominationCounter}
                         onChange={(event) => {
                           const value = event.target.value;
@@ -1563,7 +1577,7 @@ function ManagementClosingPage() {
                     <input
                       type="checkbox"
                       checked={useDenominationCounter}
-                      disabled={alreadyClosed}
+                      disabled={closingLocked}
                       onChange={(event) => {
                         const enabled = event.target.checked;
                         if (!enabled) {
@@ -1588,7 +1602,7 @@ function ManagementClosingPage() {
                             min="0"
                             step="1"
                             value={denominations[key]}
-                            disabled={alreadyClosed}
+                            disabled={closingLocked}
                             onChange={(event) =>
                               setDenominations((current) => ({
                                 ...current,
@@ -1613,7 +1627,7 @@ function ManagementClosingPage() {
                           min="0"
                           step="0.01"
                           value={denominations.coins}
-                          disabled={alreadyClosed}
+                          disabled={closingLocked}
                           onChange={(event) =>
                             setDenominations((current) => ({
                               ...current,
@@ -1662,7 +1676,7 @@ function ManagementClosingPage() {
                 <input
                   type="checkbox"
                   checked={countedConfirmed}
-                  disabled={alreadyClosed}
+                  disabled={closingLocked}
                   onChange={(event) => setCountedConfirmed(event.target.checked)}
                 />
                 <span>
@@ -1673,14 +1687,14 @@ function ManagementClosingPage() {
               <div className="dc-notes-area">
                 <label htmlFor="dc-closing-notes">
                   Closing notes
-                  {Math.abs(differenceTotal) >= 0.01 && (
+                  {hasChannelVariance && (
                     <b> · Required because there is a variance</b>
                   )}
                 </label>
                 <textarea
                   id="dc-closing-notes"
                   value={notes}
-                  disabled={alreadyClosed}
+                  disabled={closingLocked}
                   onChange={(event) => setNotes(event.target.value)}
                   placeholder="Example: Cash is GHS 20 short. Manager confirmed a pending petty cash receipt that will be recorded before review."
                   rows={4}
@@ -1690,28 +1704,29 @@ function ManagementClosingPage() {
               <div className="dc-submit-row">
                 <div className="dc-submit-guidance">
                   <strong>
-                    {Math.abs(differenceTotal) < 0.01
-                      ? "✓ The closing balances"
+                    {!hasChannelVariance
+                      ? "✓ Every payment channel balances"
                       : "⚠ The closing contains a variance"}
                   </strong>
                   <span>
                     {alreadyClosed
                       ? "This record is locked against duplicate closing."
-                      : Math.abs(differenceTotal) < 0.01
-                        ? "Review the grouped transactions, then save the closing."
+                      : pendingClosing ? "Count locked while awaiting review."
+                      : !hasChannelVariance
+                        ? (canReviewClosing ? "Review the grouped transactions, then save the closing." : "Submit the full count for manager approval.")
                         : "Record a clear explanation before saving."}
                   </span>
                 </div>
                 <button
                   className="dc-close-button"
                   type="submit"
-                  disabled={saving || alreadyClosed}
+                  disabled={closingLocked || !summary}
                 >
                   {saving
                     ? "Saving Closing…"
                     : alreadyClosed
                       ? "Day Already Closed"
-                      : canReviewClosing ? "✓ Confirm and Save Daily Closing" : "Send count to an administrator"}
+                      : pendingClosing ? "Awaiting Approval" : canReviewClosing ? "✓ Confirm and Save Daily Closing" : "Submit Daily Closing for Approval"}
                 </button>
               </div>
             </form>
