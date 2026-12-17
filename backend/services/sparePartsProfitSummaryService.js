@@ -15,8 +15,10 @@ function calculateSparePartsProfitSummary({ profit = {}, expenses = {}, refunds 
   const recoveredReturnCost = amount(refunds.recovered_return_cost);
   // Merchandise profit reverses the original pre-tax returned value, not cash payouts.
   // Keep the older refund basis for callers lacking return evidence, but never guess when evidence is explicitly unavailable.
-  const returnedValue = returnedMerchandiseBeforeTax === undefined ? totalRefunds : returnedMerchandiseBeforeTax;
-  const grossProfit = returnedValue === null ? null : amount(grossProfitBeforeReturns - amount(returnedValue) + recoveredReturnCost);
+  const grossProfit = returnedMerchandiseBeforeTax === undefined
+    ? amount(grossProfitBeforeReturns - totalRefunds + recoveredReturnCost)
+    : returnedMerchandiseBeforeTax === null ? null
+      : amount(grossProfitBeforeReturns - amount(returnedMerchandiseBeforeTax) + recoveredReturnCost);
   const netProfit = grossProfit === null ? null : amount(grossProfit - totalExpenses);
 
   return {
