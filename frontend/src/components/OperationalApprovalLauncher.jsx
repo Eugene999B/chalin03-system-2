@@ -1,7 +1,9 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import axiosClient from "../api/axiosClient";
 import useSaleDiscountPermission from "../hooks/useSaleDiscountPermission";
+import { formatBusinessDate, formatBusinessDateTime } from "../utils/businessDate";
+import { APPROVAL_VIEW_LABELS, closingBusinessDate, fallbackApprovalView } from "../utils/approvalRequestViews";
 
 const USER_KEY = "chalin03_user";
 const TOKEN_KEY = "chalin03_token";
@@ -16,12 +18,6 @@ function parseStoredUser() {
 
 function formatMoney(value) {
   return `GHS ${Number(value || 0).toFixed(2)}`;
-}
-
-function formatDateTime(value) {
-  if (!value) return "-";
-  const date = new Date(value);
-  return Number.isNaN(date.getTime()) ? "-" : date.toLocaleString();
 }
 
 function paymentLabel(value) {
@@ -90,7 +86,7 @@ function StoreRequestDetails({ request }) {
 
 function executionLabel(request) {
   if (request.execution_status === "expired") return "Expired";
-  if (request.execution_status === "executed") return "Executed";
+  if (request.execution_status === "executed") return request.approval_kind === "daily_closing" ? "Approved & posted" : "Executed";
   if (request.execution_status === "executing") return "Executing";
   if (request.execution_status === "failed") return "Execution Failed";
   if (request.execution_status === "rejected") return "Rejected";
@@ -100,7 +96,7 @@ function executionLabel(request) {
 
 function statusClass(request) {
   if (request.execution_status === "executed") return "approval-status-success";
-  if (request.execution_status === "failed") return "approval-status-danger";
+  if (request.execution_status === "failed" || request.execution_status === "expired") return "approval-status-danger";
   if (request.execution_status === "executing") return "approval-status-info";
   if (request.status === "rejected" || request.execution_status === "rejected") {
     return "approval-status-danger";
@@ -142,6 +138,14 @@ export default function OperationalApprovalLauncher() {
   const [tab, setTab] = useState("requests");
   const [requests, setRequests] = useState([]);
   const [summary, setSummary] = useState({});
+  const [requestView, setRequestView] = useState("today");
+  const [viewCounts, setViewCounts] = useState({});
+  const [viewPage, setViewPage] = useState(null);
+  const [requestLoading, setRequestLoading] = useState(false);
+  const [requestLoadError, setRequestLoadError] = useState("");
+  const requestSelection = useRef({ key: "today", page: 1 });
+  const requestSequence = useRef(0);
+  const requestBodyRef = useRef(null);
   const [sales, setSales] = useState([]);
   const [products, setProducts] = useState([]);
   const [saleMode, setSaleMode] = useState("edit");
@@ -184,15 +188,8 @@ export default function OperationalApprovalLauncher() {
   const useSessionReview=reviewTarget?.approval_kind==="product_price_change"&&priceReviewSession;
   const useAuthenticator=reviewTarget?.approval_kind!=="product_delete"&&(reviewAuthMethod==="authenticator"||["authenticator","passkey"].includes(user?.login_method));
 
-  const pendingCount = useMemo(
-    () =>
-      requests.filter(
-        (request) =>
-          request.execution_status === "pending" ||
-          request.execution_status === "failed"
-      ).length,
-    [requests]
-  );
+  // The launcher badge covers every authorized approval, not just the selected section.
+  const pendingCount = Number(summary.pending || 0) + Number(summary.failed || 0);
 
   useEffect(() => {
     const syncIdentity = () => {
@@ -214,46 +211,46 @@ export default function OperationalApprovalLauncher() {
     };
   }, []);
 
-  useEffect(() => {
-    if (!visible) return undefined;
-
-    loadRequests(true);
-    const refresh = () => loadRequests(true);
-    const interval = window.setInterval(refresh, 45000);
-    const openRequests = () => showCentre("requests");
-    window.addEventListener("open-approval-centre", openRequests);
-    window.addEventListener("store-request-submitted", refresh);
-    return () => {
-      window.removeEventListener("open-approval-centre", openRequests);
-      window.removeEventListener("store-request-submitted", refresh);
-      window.clearInterval(interval);
-    };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [visible, user?.branch_id, user?.id, role]);
 
   async function loadRequests(silent = false) {
     if (!visible) return;
-    if (!silent) setLoading(true);
+    const selection = requestSelection.current;
+    const sequence = ++requestSequence.current;
+    if (!silent) setRequestLoading(true);
 
     try {
       const response = await axiosClient.get(
-        "/audit-unlock-requests/operational"
+        "/audit-unlock-requests/operational",
+        { params: { view: selection.key, page: selection.page }, __skipChalinReadCache: true }
       );
-      setRequests(response.data.requests || []);
-      setSummary(response.data.summary || {});
-      setReviewAuthMethod(response.data.review_auth_method||null);
+      if (sequence !== requestSequence.current) return;
+      const data = response.data.request_view?.key === selection.key
+        ? response.data : fallbackApprovalView(response.data, selection.key, selection.page);
+      setRequests(data.requests || []);
+      setSummary(data.summary || {});
+      setViewCounts(data.request_views || {});
+      setViewPage(data.request_view);
+      requestSelection.current = { key: selection.key, page: data.request_view?.page || 1 };
+      setReviewAuthMethod(response.data.review_auth_method || null);
       setPriceReviewSession(response.data.price_review_session === true);
-      if (!silent) setError("");
+      setRequestLoadError("");
     } catch (requestError) {
-      if (!silent) {
-        setError(
-          requestError.response?.data?.message ||
-            "Failed to load protected approval requests."
-        );
-      }
+      if (sequence !== requestSequence.current) return;
+      setRequestLoadError(requestError.response?.data?.message || "Failed to load protected approval requests.");
     } finally {
-      if (!silent) setLoading(false);
+      if (sequence === requestSequence.current) setRequestLoading(false);
     }
+  }
+
+  async function selectApprovalView(key, page = 1) {
+    if (!Object.hasOwn(APPROVAL_VIEW_LABELS, key)) key = "today";
+    requestSelection.current = { key, page };
+    setRequestView(key);
+    setViewPage(null);
+    setRequests([]);
+    setRequestLoadError("");
+    if (requestBodyRef.current) requestBodyRef.current.scrollTop = 0;
+    await loadRequests();
   }
 
   async function loadSales() {
@@ -286,12 +283,12 @@ export default function OperationalApprovalLauncher() {
     }
   }
 
-  function showCentre(nextTab = "requests") {
+  function showCentre(nextTab = "requests", view = "today") {
     setOpen(true);
     setTab(nextTab);
     setMessage("");
     setError("");
-    loadRequests();
+    selectApprovalView(view);
     if (nextTab === "new" && canSubmitSaleCorrections) loadSales();
   }
 
@@ -302,6 +299,34 @@ export default function OperationalApprovalLauncher() {
     setReviewPassword("");
     setReviewNote("");
   }
+
+  useEffect(() => {
+    if (!visible) return undefined;
+
+    // Never carry an old branch/account's review list into a newly selected scope.
+    setOpen(false);
+    setRequests([]);
+    setViewPage(null);
+    setViewCounts({});
+    setSummary({});
+    setReviewTarget(null);
+    setReviewPassword("");
+    setRequestLoadError("");
+    setRequestLoading(true);
+    loadRequests(true);
+    const refresh = () => loadRequests(true);
+    const interval = window.setInterval(refresh, 45000);
+    const openRequests = event => showCentre("requests", event.detail?.view || "today");
+    window.addEventListener("open-approval-centre", openRequests);
+    window.addEventListener("store-request-submitted", refresh);
+    return () => {
+      requestSequence.current += 1;
+      window.removeEventListener("open-approval-centre", openRequests);
+      window.removeEventListener("store-request-submitted", refresh);
+      window.clearInterval(interval);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [visible, user?.branch_id, user?.id, role]);
 
   async function selectSale(saleIdValue) {
     const saleId = Number(saleIdValue);
@@ -426,8 +451,8 @@ export default function OperationalApprovalLauncher() {
         );
         setMessage(response.data.message || "Sale-void request sent.");
         setVoidReason("");
-        await loadRequests(true);
         setTab("requests");
+        await selectApprovalView("other");
       } catch (requestError) {
         setError(
           requestError.response?.data?.message ||
@@ -497,8 +522,8 @@ export default function OperationalApprovalLauncher() {
       setMessage(response.data.message || "Sale-edit request sent.");
       setSaleForm(emptySaleForm());
       setSelectedSale(null);
-      await loadRequests(true);
       setTab("requests");
+      await selectApprovalView("other");
     } catch (requestError) {
       setError(
         requestError.response?.data?.message ||
@@ -537,10 +562,13 @@ export default function OperationalApprovalLauncher() {
       return;
     }
 
+    const reviewDescription = reviewTarget.approval_kind === "daily_closing"
+      ? `daily closing for ${formatBusinessDate(closingBusinessDate(reviewTarget))} · ${reviewTarget.branch_code || "Store"} · ${formatMoney(reviewTarget.approval_amount)} counted (${reviewTarget.request_code})`
+      : reviewTarget.request_code;
     const confirmed = window.confirm(
       reviewDecision === "approve"
-        ? `Approve and execute ${reviewTarget.request_code}?`
-        : `Reject ${reviewTarget.request_code} without changing any business record?`
+        ? `Approve and execute ${reviewDescription}?`
+        : `Reject ${reviewDescription} without changing any business record?`
     );
     if (!confirmed) return;
 
@@ -671,6 +699,17 @@ export default function OperationalApprovalLauncher() {
         .approval-summary-card { background: white; border: 1px solid #dbe3ef; border-radius: 15px; padding: 12px; }
         .approval-summary-card span { display:block; color:#64748b; font-size:12px; font-weight:800; }
         .approval-summary-card strong { display:block; margin-top:5px; font-size:20px; color:#07182c; }
+        .approval-view-filters { display:grid; grid-template-columns:repeat(auto-fit,minmax(145px,1fr)); gap:8px; margin:0 0 16px; }
+        .approval-view-filter { display:flex; flex-direction:column; align-items:flex-start; justify-content:space-between; gap:5px; min-width:0; min-height:66px; background:white; color:#153452; padding:11px 12px; border:1px solid #dbe3ef; border-radius:13px; text-align:left; cursor:pointer; font:inherit; font-weight:800; font-size:13px; }
+        .approval-view-filter[aria-pressed="true"] { background:#0d2f55; border-color:#0d2f55; color:white; box-shadow:0 4px 12px rgba(13,47,85,.15); }
+        .approval-view-filter strong { font-size:22px; line-height:1; font-variant-numeric:tabular-nums; }
+        .approval-view-filter small { font-size:11px; color:#6b4b0a; background:#fef3c7; border-radius:7px; padding:3px 6px; font-weight:750; }
+        .approval-view-heading { display:flex; align-items:flex-start; justify-content:space-between; flex-wrap:wrap; margin-bottom:12px; gap:10px; }
+        .approval-view-heading h3 { margin:0; color:#07182c; font-size:19px; }
+        .approval-view-heading p { margin:4px 0 0; color:#64748b; font-size:13px; }
+        .approval-pagination { display:flex; align-items:center; justify-content:space-between; gap:8px; margin:14px 0 0; }
+        .approval-pagination button { min-height:42px; }
+        .approval-pagination button:disabled { opacity:.45; cursor:not-allowed; }
         .approval-list { display:grid; gap:11px; }
         .approval-card { background:white; border:1px solid #dbe3ef; border-radius:17px; padding:14px; box-shadow:0 10px 24px rgba(15,23,42,.06); }
         .approval-card-top { display:flex; justify-content:space-between; gap:12px; flex-wrap:wrap; }
@@ -710,6 +749,9 @@ export default function OperationalApprovalLauncher() {
           .approval-modal { max-height:96dvh; border-radius:22px 22px 0 0; }
           .approval-header { padding:15px; }
           .approval-body { padding:11px; }
+          .approval-view-filters { grid-template-columns:repeat(2,minmax(0,1fr)); }
+          .approval-view-filter:last-child { grid-column:1 / -1; min-height:56px; flex-direction:row; align-items:center; flex-wrap:wrap; }
+          .approval-view-heading h3 { font-size:17px; }
           .approval-item { grid-template-columns:1fr; }
           .approval-actions { display:grid; grid-template-columns:1fr; }
           .approval-actions button { width:100%; }
@@ -771,28 +813,43 @@ export default function OperationalApprovalLauncher() {
               </button>}
             </nav>
 
-            <div className="approval-body">
+            <div className="approval-body" ref={requestBodyRef}>
               {message ? <div className="approval-alert approval-success">{message}</div> : null}
               {error ? <div className="approval-alert approval-error">{error}</div> : null}
 
               {tab === "requests" ? (
                 <>
-                  <div className="approval-summary-grid">
-                    <div className="approval-summary-card"><span>Visible Requests</span><strong>{summary.total || requests.length}</strong></div>
-                    <div className="approval-summary-card"><span>Waiting</span><strong>{summary.pending || 0}</strong></div>
-                    <div className="approval-summary-card"><span>Executed</span><strong>{summary.executed || 0}</strong></div>
-                    <div className="approval-summary-card"><span>Failed</span><strong>{summary.failed || 0}</strong></div>
+                  <div className="approval-view-filters" role="group" aria-label="Approval request sections">
+                    {Object.entries(APPROVAL_VIEW_LABELS).map(([key, label]) => (
+                      <button key={key} type="button" className="approval-view-filter" aria-pressed={requestView === key}
+                        onClick={() => selectApprovalView(key)}>
+                        <span>{label}</span>
+                        <strong>{viewCounts[key] ?? "—"}</strong>
+                        {key === "other" && Number(viewCounts.other_attention || 0) > 0 &&
+                          <small>{viewCounts.other_attention} need attention</small>}
+                      </button>
+                    ))}
                   </div>
-
-                  <div style={{ display: "flex", justifyContent: "flex-end", marginBottom: 11 }}>
-                    <button type="button" className="approval-secondary" onClick={() => loadRequests()} disabled={loading}>
-                      {loading ? "Refreshing…" : "Refresh Requests"}
+                  <div className="approval-view-heading">
+                    <div>
+                      <h3>{APPROVAL_VIEW_LABELS[requestView]}</h3>
+                      <p>{requestView === "today" ? `Business date: ${formatBusinessDate(viewPage?.business_date || new Date().toISOString().slice(0,10))} · Ghana` :
+                        requestView === "backlog" ? "Unfinished closings for business dates other than today." :
+                        requestView === "approved" ? "Successfully posted daily closings, newest business date first." :
+                        requestView === "issues" ? "Failed, rejected and expired closing requests." :
+                        "Returns, stock movements, expenses, purchases, sale corrections and price changes."}</p>
+                    </div>
+                    <button type="button" className="approval-secondary" onClick={() => loadRequests()} disabled={requestLoading}>
+                      {requestLoading ? "Refreshing…" : "Refresh Requests"}
                     </button>
                   </div>
-
-                  {requests.length === 0 ? (
+                  {requestLoadError && <div className="approval-alert approval-error" role="alert">{requestLoadError} {viewPage && "The displayed records may be out of date."}</div>}
+                  {requestLoading && !viewPage ? (
+                    <div className="approval-form-card" role="status">Loading approval requests…</div>
+                  ) : !viewPage && requestLoadError ? null : requests.length === 0 ? (
                     <div className="approval-form-card">
-                      No protected operational requests are available for this account.
+                      <strong>{requestView === "today" ? "No closing requests for today's business date." : "No requests in this section."}</strong>
+                      {requestView === "today" && <p>Directly posted manager closings are shown in <a href="/daily-closing">Daily Closing</a>. Earlier requests remain in their own sections.</p>}
                     </div>
                   ) : (
                     <div className="approval-list">
@@ -800,10 +857,14 @@ export default function OperationalApprovalLauncher() {
                         <article className="approval-card" key={request.id}>
                           <div className="approval-card-top">
                             <div>
-                              <h3>{kindLabel(request.approval_kind)} · {request.request_code}</h3>
+                              <h3>{request.approval_kind === "daily_closing" ?
+                                `Daily closing · ${closingBusinessDate(request) ? formatBusinessDate(closingBusinessDate(request)) : "Date not recorded"}` :
+                                `${kindLabel(request.approval_kind)} · ${request.request_code}`}</h3>
                               <div className="approval-meta">
-                                {request.branch_code || "STORE"} — {request.branch_name || "Selected Store"} · {formatDateTime(request.created_at)}
+                                {request.branch_code || "STORE"} — {request.branch_name || "Selected Store"}
+                                {request.approval_kind === "daily_closing" && ` · ${request.request_code}`}
                               </div>
+                              <div className="approval-meta">Submitted: {formatBusinessDateTime(request.created_at)}</div>
                             </div>
                             <span className={`approval-status ${statusClass(request)}`}>
                               {executionLabel(request)}
@@ -818,7 +879,7 @@ export default function OperationalApprovalLauncher() {
                               <p>Selling: {formatMoney(request.approval_payload.before?.selling_price)} → {formatMoney(request.approval_payload.after?.selling_price)}</p>
                               <small>Only this store's live master price will change upon approval. Old receipts are not rewritten.</small>
                             </div>
-                          ) : request.approval_kind === "return_refund" ? null : <p><strong>Amount / value:</strong> {formatMoney(request.approval_amount)}</p>}
+                          ) : request.approval_kind === "return_refund" ? null : <p><strong>{request.approval_kind === "daily_closing" ? "Total counted:" : "Amount / value:"}</strong> {formatMoney(request.approval_amount)}</p>}
                           <StoreRequestDetails request={request} />
                           <p><strong>Details:</strong> {request.reason || request.requested_action}</p>
                           {request.review_notes ? <p><strong>Review note:</strong> {request.review_notes}</p> : null}
@@ -836,6 +897,15 @@ export default function OperationalApprovalLauncher() {
                           ) : ["manager","auditor"].includes(role)&&Number(request.requested_by)===Number(user?.id)&&["pending","failed"].includes(request.execution_status)?<p className="approval-meta">Your request · awaiting administrator review.</p>:null}
                         </article>
                       ))}
+                    </div>
+                  )}
+                  {viewPage?.total > 0 && (
+                    <div className="approval-pagination" aria-label="Approval request pages">
+                      <button type="button" className="approval-secondary" disabled={requestLoading || viewPage.page === 1}
+                        onClick={() => selectApprovalView(requestView, viewPage.page - 1)}>Previous</button>
+                      <span className="approval-meta">Page {viewPage.page} of {viewPage.total_pages} · {viewPage.total} requests</span>
+                      <button type="button" className="approval-secondary" disabled={requestLoading || viewPage.page >= viewPage.total_pages}
+                        onClick={() => selectApprovalView(requestView, viewPage.page + 1)}>Next</button>
                     </div>
                   )}
                 </>
@@ -935,6 +1005,7 @@ export default function OperationalApprovalLauncher() {
             </h2>
             <StoreRequestDetails request={reviewTarget} />
             <p><strong>{reviewTarget.request_code}</strong> · {kindLabel(reviewTarget.approval_kind)} · {formatMoney(reviewTarget.approval_amount)}</p>
+            {reviewTarget.approval_kind === "daily_closing" && <StoreRequestDetails request={reviewTarget} />}
             <div className="approval-alert" style={{ background: "#f8fafc", border: "1px solid #e2e8f0", color: "#334155" }}>
               {reviewTarget.reason}
             </div>

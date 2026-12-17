@@ -3,6 +3,7 @@ const bcrypt = require("bcryptjs");
 
 const { pool } = require("../config/db");
 const { writeAuditEvent } = require("./auditTrailService");
+const { approvalViewDefinition, approvalViewMetadata } = require("./operationalApprovalViews");
 const {STORE_KINDS,MANAGER_KINDS,AUDIT_VISIBLE_KINDS,canReviewOperationalKind,managerCanReviewRequest}=require("./operationalReviewerPolicy");
 const {legacyStaffLoginRetired}=require("./staffRecoveryPolicy");
 
@@ -503,7 +504,7 @@ async function lockOperationalRequest(connection, id) {
   return rows[0] ? normalizeRequestRow(rows[0]) : null;
 }
 
-async function listOperationalRequests(req, { status = "", search = "" } = {}) {
+async function listOperationalRequests(req, { status = "", search = "", view = "", page = 1 } = {}) {
   await ensureOperationalColumns(pool);
   const role = getRole(req);
   const userId = getUserId(req);
@@ -543,6 +544,34 @@ async function listOperationalRequests(req, { status = "", search = "" } = {}) {
     params.push(like, like, like, like, like, like, like);
   }
 
+  const joins = `FROM audit_unlock_requests aur
+     LEFT JOIN users requester ON requester.id = aur.requested_by
+     LEFT JOIN users reviewer ON reviewer.id = aur.reviewed_by
+     LEFT JOIN branches b ON b.id = aur.branch_id`;
+  const defaultOrder = `CASE aur.execution_status
+         WHEN 'pending' THEN 1
+         WHEN 'failed' THEN 2
+         WHEN 'executing' THEN 3
+         WHEN 'executed' THEN 4
+         ELSE 5
+       END, aur.created_at DESC, aur.id DESC`;
+  let metadata = null;
+  let order = defaultOrder;
+  let limit = "LIMIT 300";
+  if (view) {
+    const definition = approvalViewDefinition(view);
+    const [counts] = await pool.query(
+      `SELECT ${definition.countSql} ${joins} ${where}`,
+      [...definition.countParams, ...params]
+    );
+    metadata = approvalViewMetadata(view, definition, counts[0], page);
+    where += " AND (" + definition.selection.sql + ")";
+    params.push(...definition.selection.params);
+    order = definition.orderBy || defaultOrder;
+    limit = "LIMIT ? OFFSET ?";
+    params.push(metadata.page.page_size, (metadata.page.page - 1) * metadata.page.page_size);
+  }
+
   const [rows] = await pool.query(
     `SELECT aur.*,
             requester.full_name AS requested_by_name,
@@ -553,25 +582,14 @@ async function listOperationalRequests(req, { status = "", search = "" } = {}) {
             b.code AS branch_code,
             b.name AS branch_name,
             b.location AS branch_location
-     FROM audit_unlock_requests aur
-     LEFT JOIN users requester ON requester.id = aur.requested_by
-     LEFT JOIN users reviewer ON reviewer.id = aur.reviewed_by
-     LEFT JOIN branches b ON b.id = aur.branch_id
+     ${joins}
      ${where}
-     ORDER BY
-       CASE aur.execution_status
-         WHEN 'pending' THEN 1
-         WHEN 'failed' THEN 2
-         WHEN 'executing' THEN 3
-         WHEN 'executed' THEN 4
-         ELSE 5
-       END,
-       aur.created_at DESC
-     LIMIT 300`,
+     ORDER BY ${order}
+     ${limit}`,
     params
   );
 
-  return rows.map(row => {
+  const requests = rows.map(row => {
     const request = normalizeRequestRow(row);
     if (["staff", "cashier"].includes(role) && request.approval_kind === "daily_closing") {
       // Only management sees the system totals used to check a count.
@@ -584,6 +602,7 @@ async function listOperationalRequests(req, { status = "", search = "" } = {}) {
     }
     return request;
   });
+  return metadata ? { requests, ...metadata } : requests;
 }
 
 async function claimOperationalRequest({ req, requestId, password, reviewNote, authenticatorVerified=false, directRefundId=null }) {

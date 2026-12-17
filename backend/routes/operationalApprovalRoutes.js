@@ -762,11 +762,15 @@ router.get(
   requireEmployee,
   async (req, res) => {
     try {
-      const requests = await listOperationalRequests(req, {
+      const view = cleanText(req.query.view, 30).toLowerCase();
+      const listing = await listOperationalRequests(req, {
         status: cleanText(req.query.status, 30).toLowerCase(),
         search: cleanText(req.query.search, 200),
+        view,
+        page: Number(req.query.page || 1),
       });
-      const summary = requests.reduce(
+      const requests = view ? listing.requests : listing;
+      const summary = view ? listing.summary : requests.reduce(
         (result, request) => {
           result.total += 1;
           const key = request.execution_status || "unknown";
@@ -780,6 +784,7 @@ router.get(
         count: requests.length,
         summary,
         requests,
+        ...(view ? { request_views: listing.views, request_view: listing.page } : {}),
         price_review_session:await priceReviewSessionVerified(pool,req,"product_price_change"),
         review_auth_method:process.env.STAFF_PASSWORDLESS_PILOT==="true"&&await legacyStaffLoginRetired(pool,getUserId(req))?"authenticator":"password",
       });
