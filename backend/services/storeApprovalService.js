@@ -1,6 +1,7 @@
 "use strict";
 
 const crypto = require("node:crypto");
+const { requireApprovalHandler } = require("./approvalExecutionErrors");
 const {
   createOperationalRequest, getBranchId, getRole, getUserId, hashPayload,
   lockOperationalRequest, normalizeRequestRow, userCanAccessBranch,
@@ -154,7 +155,7 @@ async function executeStoreRequest(claim) {
   if (!handlers[request.approval_kind] || !body || hashPayload(body) !== request.approval_payload_hash) {
     throw conflict("The submitted details could not be verified.");
   }
-  const action = handlers[request.approval_kind]();
+  const action = requireApprovalHandler(handlers[request.approval_kind]());
   const result = await action({
     user: {
       id: request.requested_by, role: request.requested_by_role,
@@ -163,7 +164,13 @@ async function executeStoreRequest(claim) {
     },
     storeClaim: claim, body, validated: { body, params: { id: request.entity_id } },
   });
-  if (result.statusCode !== 201) throw conflict(result.body.message || "Could not post this action.");
+  if (result.statusCode !== 201) {
+    const statusCode = Number(result.statusCode);
+    const message = statusCode >= 400 && statusCode < 500
+      ? result.body?.message || "Could not post this action."
+      : "Could not record the approved transaction.";
+    throw Object.assign(new Error(message), { statusCode, code: result.body?.code });
+  }
   return result.body;
 }
 

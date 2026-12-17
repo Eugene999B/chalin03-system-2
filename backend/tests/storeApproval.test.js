@@ -2,6 +2,9 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const { pool } = require("../config/db");
+// Match the production preload sequence rather than testing only the raw routes.
+require("../services/operationalApprovalBootstrap");
+require("../services/stockLedgerSummaryBootstrap");
 const { roleDefaultPermissions } = require("../services/permissionOverrideService");
 const { MANAGER_KINDS, managerCanReviewRequest } = require("../services/operationalReviewerPolicy");
 const {
