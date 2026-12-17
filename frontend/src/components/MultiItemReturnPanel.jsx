@@ -457,10 +457,10 @@ export default function MultiItemReturnPanel({
       </p>
 
       {error ? <div className="error-box">{error}</div> : null}
-      {outcome === "refund" && quoteLoading && (
+      {quoteLoading && (
         <p>Checking historical receipt amounts and previous refunds…</p>
       )}
-      {outcome === "refund" && quoteError && (
+      {quoteError && (
         <div className="error-box" role="alert">{quoteError}</div>
       )}
 

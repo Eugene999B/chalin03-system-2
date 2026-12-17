@@ -3,7 +3,7 @@
 const money=n=>Math.round((Number(n)||0)*100)/100;
 const activeSale=s=>Number(s.is_voided||0)!==1&&!["cancelled","voided","canceled"].includes(String(s.sale_status||"").toLowerCase());
 function summarizeReturnRows(rows,productFilter=null){
- const result={returned_quantity:0,returned_item_gross:0,estimated_return_value:0,recorded_refunds:0,stock_only_quantity:0,unvalued_return_count:0,matched_returned_quantity:0,matched_returned_gross:0};
+ const result={returned_quantity:0,returned_item_gross:0,estimated_return_value:0,estimated_return_value_before_tax:0,unvalued_pretax_return_count:0,recorded_refunds:0,stock_only_quantity:0,unvalued_return_count:0,matched_returned_quantity:0,matched_returned_gross:0};
  for(const r of rows){
   const q=Number(r.returned_quantity),sold=Number(r.sold_quantity),gross=Number(r.item_gross),subtotal=Number(r.subtotal),total=Number(r.total);
   if(!Number.isSafeInteger(q)||q<=0)throw Error("Invalid recorded return quantity");
@@ -11,9 +11,12 @@ function summarizeReturnRows(rows,productFilter=null){
   const valid=Number.isSafeInteger(sold)&&sold>=q&&r.item_gross!=null&&Number.isFinite(gross)&&gross>=0&&subtotal>0&&Number.isFinite(total)&&total>=0;
   const returnedGross=valid?gross*q/sold:0;
   if(valid){result.returned_item_gross+=returnedGross;result.estimated_return_value+=returnedGross*total/subtotal;}else result.unvalued_return_count++;
+  const tax=Number(r.tax_amount);
+  if(valid&&r.tax_amount!=null&&Number.isFinite(tax)&&tax>=0&&tax<=total){result.estimated_return_value_before_tax+=returnedGross*(total-tax)/subtotal;}else result.unvalued_pretax_return_count++;
   if(productFilter?.active&&((Number(r.product_id)===Number(productFilter.productId))||(productFilter.text&&String(r.product_name||"").toLowerCase().includes(String(productFilter.text).toLowerCase())))){result.matched_returned_quantity+=q;result.matched_returned_gross+=returnedGross;}
  }
- for(const k of ["returned_item_gross","estimated_return_value","recorded_refunds","matched_returned_gross"])result[k]=money(result[k]);
+ for(const k of ["returned_item_gross","estimated_return_value","estimated_return_value_before_tax","recorded_refunds","matched_returned_gross"])result[k]=money(result[k]);
+ if(result.unvalued_pretax_return_count)result.estimated_return_value_before_tax=null;
  return result;
 }
 function receiptWithReturns(sale,rows,productFilter){
@@ -29,7 +32,7 @@ async function loadReturnRows(db,branchId,{from="",to="",saleIds=null}={}){
  const [rows]=await db.query(`SELECT r.sale_id,r.product_id,SUM(r.quantity) AS returned_quantity,
  SUM(CASE WHEN r.return_type='refund' THEN r.refund_amount ELSE 0 END) AS recorded_refunds,
  SUM(CASE WHEN r.return_type='stock_only' THEN r.quantity ELSE 0 END) AS stock_only_quantity,
- MAX(s.subtotal) AS subtotal,MAX(s.total) AS total,MAX(si.sold_quantity) AS sold_quantity,
+ MAX(s.subtotal) AS subtotal,MAX(s.total) AS total,MAX(s.tax_amount) AS tax_amount,MAX(si.sold_quantity) AS sold_quantity,
  MAX(si.item_gross) AS item_gross,MAX(si.product_name) AS product_name
  FROM returns r JOIN sales s ON s.id=r.sale_id AND s.branch_id=r.branch_id
  LEFT JOIN (SELECT sale_id,product_id,SUM(quantity) AS sold_quantity,SUM(line_total) AS item_gross,MAX(product_name) AS product_name FROM sale_items GROUP BY sale_id,product_id) si ON si.sale_id=r.sale_id AND si.product_id=r.product_id

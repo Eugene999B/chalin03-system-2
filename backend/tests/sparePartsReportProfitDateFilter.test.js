@@ -59,7 +59,8 @@ test("refund totals are not multiplied by multiple matching sale item rows", () 
 });
 
 test("Profit Pipeline displays its refund and stock recovery components", () => {
-  assert.match(page, /label: "Refunds"/);
+  assert.match(page, /label: "Money Paid Back"/);
+  assert.match(page, /label: "Returned Merchandise \(Before Tax\)"/);
   assert.match(page, /value: summary\?\.total_refunds/);
   assert.match(page, /label: "Returned Stock Cost"/);
   assert.match(page, /value: summary\?\.recovered_return_cost/);

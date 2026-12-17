@@ -167,7 +167,7 @@ router.get(
               CASE WHEN r.return_type = 'refund' THEN r.refund_amount ELSE 0 END
             ), 0) AS total_refunds,
             COALESCE(SUM(
-              CASE WHEN r.return_type = 'refund' AND r.refund_amount > 0
+              CASE WHEN r.return_type IN ('refund','stock_only')
                 THEN COALESCE(
                   (SELECT SUM(si.cost_price_at_sale * si.quantity) / NULLIF(SUM(si.quantity), 0)
                      FROM sale_items si
@@ -449,6 +449,7 @@ router.get(
         profit: profitSummary,
         expenses: expenseSummary,
         refunds: refundRows[0],
+        returnedMerchandiseBeforeTax: returnNet.estimated_return_value_before_tax,
       });
 
       return res.json({
@@ -488,7 +489,7 @@ router.get(
           net_profit: netProfit,
           total_refunds: totalRefunds,
           recovered_return_cost: recoveredReturnCost,
-          profit_basis: "Gross profit after financial refunds: completed non-voided pretax sales less historical sold-item cost and dated financial refunds, plus quantity-weighted historical returned cost. Net profit deducts active expenses once. Indicative profit: stock-only debt credits, refunded tax and other costs require separate accounting reconciliation.",
+          profit_basis: "Merchandise profit: completed non-voided pre-tax sales less historical sold-item cost and original pre-tax merchandise value returned, plus historical cost of returned stock. Net profit deducts active expenses once. Actual money paid back is tracked separately; retained payments and legacy tax/accounting adjustments require separate reconciliation.",
 
           outstanding_debts: Number(debtSummary.outstanding_debts || 0),
           active_debt_count: Number(debtSummary.active_debt_count || 0),
