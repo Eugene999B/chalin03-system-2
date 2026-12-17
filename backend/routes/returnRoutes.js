@@ -13,6 +13,7 @@ const { validateRequest } = require("../middleware/requestValidationMiddleware")
 const { validateReturnCreateRequest } = require("../validation/financialRequestValidators");
 const { managerCanReviewRequest } = require("../services/operationalReviewerPolicy");
 const { calculateReturnLimit } = require("../services/sparePartsReturnLimitService");
+const { applyReturnToDebts } = require("../middleware/creditReturnDebtReconciliationMiddleware");
 const {recordManagerRefundAlerts,notifyRefundChange}=require("../services/priceChangeStakeholderSms");
 
 const router = express.Router();
@@ -429,6 +430,7 @@ router.get(
         quantity,
         remaining_quantity: remaining,
         unit_value_estimate: limit.unit_value_estimate,
+        estimated_return_amount: limit.estimated_return_amount,
         estimated_refund_amount: limit.estimated_return_amount,
         maximum_refund: Math.min(limit.maximum_refund, collectedRemaining),
         amount_collected_available: collectedRemaining,
@@ -945,6 +947,12 @@ async function recordReturn(req, res) {
       );
 
       const returnAmount = estimatedReturnAmount;
+      // Post returned receipt value to outstanding debt in the SAME transaction as stock and approval.
+      const debtAdjustment = await applyReturnToDebts(connection, {
+        id: returnResult.insertId, branch_id: branchId, sale_id: cleanSaleId,
+        quantity: cleanQuantity, return_type: cleanReturnType, refund_amount: finalRefundAmount,
+        returned_by: req.user.id, receipt_number: sales[0].receipt_number,
+      }, refundLimit ? estimatedReturnAmount : null);
 
       await writeAuditEvent({
         connection,
@@ -965,6 +973,8 @@ async function recordReturn(req, res) {
           sale_id: cleanSaleId,
           product_id: cleanProductId,
           quantity: cleanQuantity,
+          estimated_return_amount: refundLimit ? estimatedReturnAmount : null,
+          debt_reduction: debtAdjustment.debtReduction,
           refund_amount: finalRefundAmount,
           refund_method: finalRefundMethod,
           refund_reference: cleanRefundReference || null,
@@ -1038,7 +1048,8 @@ async function recordReturn(req, res) {
           quantity: cleanQuantity,
           reason: cleanReason,
           return_type: cleanReturnType,
-          estimated_return_amount: returnAmount,
+          estimated_return_amount: refundLimit ? returnAmount : null,
+          debt_reduction: debtAdjustment.debtReduction,
           refund_amount: finalRefundAmount,
           refund_method: finalRefundMethod,
           refund_reference: cleanRefundReference || null,
