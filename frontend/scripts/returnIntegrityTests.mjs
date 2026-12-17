@@ -31,4 +31,26 @@ assert.match(panel, /amount_collected_available/);
 assert.match(panel, /not automatically rolled back/);
 assert.doesNotMatch(panel, /const maximum =\s*line\.unit_price \* quantity/);
 
+// Regression: return is the workflow; a money-back outcome is a separate explicit choice.
+const layout = read("src/components/Layout.jsx");
+const approvals = read("src/components/OperationalApprovalLauncher.jsx");
+assert.match(layout, /title: "Returns", description: "Record returned goods and submit the outcome for approval", path: "\/returns"/);
+assert.doesNotMatch(layout, /title: "Refund Requests"/);
+assert.match(approvals, /return_refund: "Customer Return"/);
+assert.match(approvals, /Approve Return/);
+assert.doesNotMatch(approvals, /Confirm Refund/);
+assert.match(page, /return_type: "",/);
+assert.match(panel, /const \[outcome, setOutcome\] =\s*useState\(""\)/);
+for (const form of [page, panel]) {
+  assert.match(form, /Choose return outcome/);
+  assert.match(form, /Goods returned — customer took no money/);
+  assert.match(form, /Goods returned — customer took money back/);
+  assert.match(form, /Cash \(customer took cash\)/);
+  assert.match(form, /Submit Return for Approval/);
+  assert.match(form, /Use maximum/);
+  assert.doesNotMatch(form, /Send Refund for Approval|Record Refund Now|Refund Request\$/);
+}
+assert.match(panel, /refund_amount: "",/);
+assert.doesNotMatch(panel, /refund_amount: Number\(quote.maximum_refund\).toFixed/);
+assert.match(panel, /refundTotal - collectedAvailable > 0.009/);
 console.log("Returns integrity frontend contract passed.");

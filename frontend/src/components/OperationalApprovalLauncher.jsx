@@ -41,7 +41,7 @@ function kindLabel(value) {
     expense_create: "Expense",
     purchase_create: "Stock purchase",
     daily_closing: "Daily closing",
-    return_refund: "Customer Return / Refund",
+    return_refund: "Customer Return",
     sale_edit: "Completed Sale Edit",
     sale_void: "Void Completed Sale",
     product_price_change: "Product Price Change",
@@ -69,8 +69,8 @@ function StoreRequestDetails({ request }) {
   }
   if (request.approval_kind === "return_refund") {
     return <div className="approval-store-details">
-      <strong>{data.return_type === "stock_only" ? "Stock only — no money returned" : "Financial refund"}</strong>
-      <p>Quantity: {data.quantity} · Refund: {formatMoney(data.refund_amount)} {data.return_type === "refund" && `· ${data.refund_method?.toUpperCase()}`}</p>
+      <strong>{data.return_type === "stock_only" ? "Goods returned — no money taken" : "Goods returned — customer took money back"}</strong>
+      <p>Quantity: {data.quantity} · Money returned: {formatMoney(data.refund_amount)} {data.return_type === "refund" && `· ${data.refund_method?.toUpperCase()}`}</p>
       {data.refund_reference && <p>Reference: {data.refund_reference}</p>}
     </div>;
   }
@@ -740,7 +740,7 @@ export default function OperationalApprovalLauncher() {
                 </small>
                 <h2>Approval Centre</h2>
                 <p>
-                  Managers and administrators can review staff expenses, purchases, refunds, daily closings and price changes. Auditors can monitor decisions.
+                  Managers and administrators can review staff expenses, purchases, customer returns, daily closings and price changes. Auditors can monitor decisions.
                 </p>
               </div>
               <button type="button" className="approval-close" onClick={closeCentre}>
@@ -827,7 +827,7 @@ export default function OperationalApprovalLauncher() {
                           {canReviewRequest(request) && ["pending", "failed"].includes(request.execution_status) ? (
                             <div className="approval-actions">
                               <button type="button" className="approval-primary" onClick={() => openReview(request, "approve")}>
-                                {request.execution_status === "failed" ? "Review and Retry" : role === "manager" && Number(request.requested_by)===Number(user?.id) ? "Confirm Refund" : "Approve and Execute"}
+                                {request.execution_status === "failed" ? "Review and Retry" : role === "manager" && Number(request.requested_by)===Number(user?.id) ? "Confirm Return" : request.approval_kind === "return_refund" ? "Approve Return" : "Approve and Execute"}
                               </button>
                               <button type="button" className="approval-danger" onClick={() => openReview(request, "reject")}>
                                 Reject
@@ -931,7 +931,7 @@ export default function OperationalApprovalLauncher() {
         <div className="approval-review-overlay">
           <form className="approval-review-modal" onSubmit={submitReview}>
             <h2 style={{ marginTop: 0 }}>
-              {reviewDecision === "approve" ? role === "manager" && Number(reviewTarget.requested_by)===Number(user?.id) ? "Confirm Refund" : "Approve and Execute" : "Reject Request"}
+              {reviewDecision === "approve" ? role === "manager" && Number(reviewTarget.requested_by)===Number(user?.id) ? "Confirm Return" : reviewTarget.approval_kind === "return_refund" ? "Approve Return" : "Approve and Execute" : "Reject Request"}
             </h2>
             <StoreRequestDetails request={reviewTarget} />
             <p><strong>{reviewTarget.request_code}</strong> · {kindLabel(reviewTarget.approval_kind)} · {formatMoney(reviewTarget.approval_amount)}</p>
@@ -953,7 +953,7 @@ export default function OperationalApprovalLauncher() {
             {error&&<div role="alert" className="approval-alert" style={{color:"#991b1b",background:"#fef2f2"}}>{error}</div>}
             <div className="approval-actions">
               <button type="submit" className={reviewDecision === "approve" ? "approval-primary" : "approval-danger"} disabled={saving}>
-                {saving ? "Processing…" : reviewDecision === "approve" ? role === "manager" && Number(reviewTarget.requested_by)===Number(user?.id) ? "Confirm Refund Now" : "Approve and Execute Now" : "Reject Without Changes"}
+                {saving ? "Processing…" : reviewDecision === "approve" ? role === "manager" && Number(reviewTarget.requested_by)===Number(user?.id) ? "Confirm Return Now" : reviewTarget.approval_kind === "return_refund" ? "Approve Return Now" : "Approve and Execute Now" : "Reject Without Changes"}
               </button>
               <button type="button" className="approval-secondary" onClick={() => setReviewTarget(null)} disabled={saving}>Cancel</button>
             </div>

@@ -321,7 +321,7 @@ async function createReturnRefundRequest(req, res) {
     const detail = [
       `Receipt ${sale.receipt_number}`,
       `${item.product_name}: ${quantity} unit(s)`,
-      isRefund ? `Refund GHS ${refundAmount.toFixed(2)} by ${refundMethod.toUpperCase()}` : "Stock only — no money returned",
+      isRefund ? `Goods returned; money back GHS ${refundAmount.toFixed(2)} by ${refundMethod.toUpperCase()}` : "Goods returned — no money taken",
       refundReference ? `Reference ${refundReference}` : "",
       `Requested by ${req.user?.full_name || req.user?.username || `user ${getUserId(req)}`}`,
       `Reason: ${reason}`,
@@ -340,12 +340,12 @@ async function createReturnRefundRequest(req, res) {
       entityType: "sale",
       entityId: saleId,
       requestArea: "return",
-      periodLabel: `${isRefund ? "Refund" : "Stock return"} approval — ${sale.receipt_number}`,
-      requestedAction: (isRefund ? `Refund GHS ${refundAmount.toFixed(2)} for ${item.product_name}` : `Stock-only return: ${quantity} x ${item.product_name}`).slice(0, 105),
+      periodLabel: `Customer return — ${sale.receipt_number}`,
+      requestedAction: `Return ${quantity} x ${item.product_name} — ${isRefund ? "money back GHS " + refundAmount.toFixed(2) + " by " + refundMethod.toUpperCase() : "no money back"}`.slice(0, 105),
       reason: detail,
       amount: refundAmount,
       payload,
-      notificationMessage: `${req.user?.full_name || req.user?.username || "A manager"} requested ${isRefund ? "a GHS " + refundAmount.toFixed(2) + " refund" : "a stock-only return (no payout)"} for receipt ${sale.receipt_number}. Open the Approval Centre to review it.`,
+      notificationMessage: `${req.user?.full_name || req.user?.username || "A manager"} submitted a return (${isRefund ? "GHS " + refundAmount.toFixed(2) + " back by " + refundMethod.toUpperCase() : "no money back"}) for receipt ${sale.receipt_number}. Open the Approval Centre to review it.`,
     });
 
     await connection.commit();
@@ -362,7 +362,7 @@ async function createReturnRefundRequest(req, res) {
       duplicate: created.duplicate,
       message: created.duplicate
         ? "This return request is already waiting for independent approval."
-        : created.request.request_code + " sent for authorized manager or administrator review. No stock or refund record has changed yet.",
+        : created.request.request_code + " sent for authorized manager or administrator review. No stock or money record has changed yet.",
       request: {
         id: created.request.id,
         request_code: created.request.request_code,
@@ -371,7 +371,7 @@ async function createReturnRefundRequest(req, res) {
     });
   } catch (error) {
     await connection.rollback().catch(() => {});
-    return sendError(res, error, "Failed to send the refund approval request.");
+    return sendError(res, error, "Failed to submit the return for approval.");
   } finally {
     if (!released) connection.release();
   }
