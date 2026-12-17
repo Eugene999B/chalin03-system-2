@@ -1,5 +1,6 @@
 const express = require("express");
 const bcrypt = require("bcryptjs");
+const crypto = require("node:crypto");
 
 const { pool } = require("../config/db");
 const { requireAuth } = require("../middleware/authMiddleware");
@@ -7,9 +8,10 @@ const { requireRole } = require("../middleware/roleMiddleware");
 const {restoreOperationalExecutionActor}=require("../middleware/operationalApprovalExecutionMiddleware");
 const { writeAuditEvent } = require("../services/auditTrailService");
 const { markClosingStale } = require("../services/dailyClosingSecurityService");
-const { listActiveReturnReservations } = require("../services/operationalApprovalService");
+const { listActiveReturnReservations, lockOperationalRequest, hashPayload, userCanAccessBranch } = require("../services/operationalApprovalService");
 const { validateRequest } = require("../middleware/requestValidationMiddleware");
 const { validateReturnCreateRequest } = require("../validation/financialRequestValidators");
+const { managerCanReviewRequest } = require("../services/operationalReviewerPolicy");
 const { calculateReturnLimit } = require("../services/sparePartsReturnLimitService");
 const {recordManagerRefundAlerts,notifyRefundChange}=require("../services/priceChangeStakeholderSms");
 
@@ -46,7 +48,7 @@ async function verifyIndependentReturnApprover(
   }
 
   const [rows] = await connection.query(
-    `SELECT id, full_name, username, role, password_hash, is_active,
+    `SELECT id, full_name, username, role, password_hash, is_active, is_login_locked,
             default_branch_id, can_access_all_branches
      FROM users
      WHERE username = ?
@@ -56,7 +58,7 @@ async function verifyIndependentReturnApprover(
   );
   const approver = rows[0];
 
-  if (!approver || Number(approver.is_active) !== 1) {
+  if (!approver || Number(approver.is_active) !== 1 || Number(approver.is_login_locked)) {
     return { error: "Independent refund approver was not found or is inactive." };
   }
   const approverRole = String(approver.role || "").toLowerCase();
@@ -383,7 +385,7 @@ router.get(
           status: "error",
           code: "RETURN_QUANTITY_UNAVAILABLE",
           message: activeForProduct.length
-            ? "This product already has an active financial return request."
+            ? "This product already has an active return request."
             : "Only " + Math.max(0, remaining) + " unit(s) remain available for return.",
         });
       }
@@ -536,7 +538,7 @@ router.get(
         `SELECT
           COUNT(*) AS return_count,
           COALESCE(SUM(r.quantity), 0) AS total_quantity_returned,
-          COALESCE(SUM(r.refund_amount), 0) AS total_refunded
+          COALESCE(SUM(CASE WHEN r.return_type = 'refund' THEN r.refund_amount ELSE 0 END), 0) AS total_refunded
          FROM returns r
          LEFT JOIN sales s
           ON r.sale_id = s.id
@@ -583,7 +585,10 @@ router.post(
   requireRole("admin", "manager"),
   (req,res,next)=>["admin","manager"].includes(String(req.user?.role||"").toLowerCase())?next():res.status(403).json({status:"error",message:"This account can submit a refund request but cannot execute returns."}),
   validateRequest(validateReturnCreateRequest),
-  async (req, res) => {
+  recordReturn
+);
+
+async function recordReturn(req, res) {
     const connection = await pool.getConnection();
 
     try {
@@ -678,6 +683,34 @@ router.post(
         [cleanSaleId, branchId]
       );
 
+      if (req.returnClaim) {
+        const claimed = req.returnClaim;
+        const locked = await lockOperationalRequest(connection, claimed.request.id);
+        const tokenHash = crypto.createHash("sha256").update(claimed.executionToken).digest("hex");
+        if (!locked || locked.approval_kind !== "return_refund" || locked.execution_status !== "executing" ||
+            locked.status !== "approved" || Number(locked.branch_id) !== branchId ||
+            Number(locked.entity_id) !== cleanSaleId || Number(locked.requested_by) !== Number(req.user.id) ||
+            Number(locked.reviewed_by) !== Number(claimed.reviewer.id) ||
+            locked.execution_token_hash !== tokenHash ||
+            hashPayload(locked.approval_payload) !== locked.approval_payload_hash ||
+            hashPayload(claimed.request.approval_payload) !== locked.approval_payload_hash) {
+          throw Object.assign(new Error("Return approval is invalid or no longer active."), { statusCode: 409 });
+        }
+        const [requesters] = await connection.query(
+          "SELECT id, role, is_active, is_login_locked, default_branch_id, can_access_all_branches FROM users WHERE id = ? FOR UPDATE",
+          [locked.requested_by]
+        );
+        const requester = requesters[0];
+        if (!requester || Number(requester.is_active) !== 1 || Number(requester.is_login_locked) ||
+            !["admin", "manager", "staff", "cashier", "auditor"].includes(requester.role) ||
+            !managerCanReviewRequest(claimed.reviewer.role, claimed.reviewer.id, { ...locked, requested_by_role: requester.role }) ||
+            !await userCanAccessBranch(connection, requester, branchId)) {
+          throw Object.assign(new Error("The requester no longer has access to this store."), { statusCode: 403 });
+        }
+        req.approvalExecution.requester_role = requester.role;
+        req.user.role = requester.role;
+      }
+
       if (sales.length === 0) {
         await connection.rollback();
 
@@ -746,10 +779,10 @@ router.post(
 
       const saleItem = saleItems[0];
 
-      if (!req.approvalExecution?.request_id) {
-        const activeReservations = await listActiveReturnReservations(connection, {
+      const activeReservations = await listActiveReturnReservations(connection, {
           branchId,
           saleId: cleanSaleId,
+          excludeRequestId: req.approvalExecution?.request_id,
           forUpdate: true,
         });
         const activeForProduct = activeReservations.filter(
@@ -765,7 +798,6 @@ router.post(
               .join(", ")}). Resolve that request before recording another return for this item.`,
           });
         }
-      }
 
       const [previousReturns] = await connection.query(
         `SELECT COALESCE(SUM(quantity), 0) AS returned_quantity,
@@ -843,7 +875,7 @@ router.post(
         );
         const collectedAvailable = Math.max(
           0,
-          Number(sales[0].amount_paid || 0) - Number(priorRefundRows[0]?.refunded_total || 0)
+          Number(sales[0].amount_paid || 0) - Number(priorRefundRows[0]?.refunded_total || 0) - activeReservations.reduce((sum, r) => sum + Number(r.refund_amount || 0), 0)
         );
         if (finalRefundAmount - collectedAvailable > 0.009) {
           await connection.rollback();
@@ -856,11 +888,11 @@ router.post(
       }
 
       let approver = null;
-      if (cleanReturnType === "refund") {
+      if (cleanReturnType === "refund" || req.approvalExecution) {
         const approvalResult = await verifyIndependentReturnApprover(connection, {
           currentUserId: req.user.id,
           branchId,
-          approverUsername: approver_username,
+          approverUsername: req.approvalExecution?.reviewer_username || approver_username,
           approverPassword: approver_password,
           approvalExecution: req.approvalExecution,
         });
@@ -1028,7 +1060,36 @@ router.post(
     } finally {
       connection.release();
     }
+}
+
+async function executeApprovedReturn(claim) {
+  const { request, reviewer } = claim;
+  const execution = {
+    request_id: request.id, request_code: request.request_code,
+    approval_kind: request.approval_kind, requested_by: request.requested_by,
+    approved_by: reviewer.id, reviewer_username: reviewer.username,
+    requester_role: request.requested_by_role,
+  };
+  const body = { ...request.approval_payload };
+  if (body.return_type === "refund") body.approver_username = reviewer.username;
+  const validation = validateReturnCreateRequest({ body, approvalExecution: execution });
+  if (!validation.ok) throw Object.assign(new Error(validation.errors[0]?.message || "Invalid approved return."), { statusCode: 400 });
+  const req = {
+    user: { id: request.requested_by, role: request.requested_by_role,
+      username: request.requested_by_username, full_name: request.requested_by_name,
+      branch_id: request.branch_id, branch_name: request.branch_name },
+    validated: validation.value, approvalExecution: execution, returnClaim: claim,
+  };
+  let status = 200, result;
+  await recordReturn(req, {
+    status(code) { status = code; return this; },
+    json(value) { result = value; return value; },
+  });
+  if (status >= 400 || !result) {
+    throw Object.assign(new Error(result?.message || "Approved return could not be saved."), { statusCode: status >= 400 ? status : 500 });
   }
-);
+  return result;
+}
 
 module.exports = router;
+module.exports.executeApprovedReturn = executeApprovedReturn;

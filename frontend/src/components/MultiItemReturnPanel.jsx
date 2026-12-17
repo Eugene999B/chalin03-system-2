@@ -49,7 +49,7 @@ export default function MultiItemReturnPanel({
   const [lines, setLines] = useState([]);
   const [reason, setReason] = useState("");
   const [outcome, setOutcome] =
-    useState(requestOnly ? "refund" : "stock_only");
+    useState("stock_only");
 
   const [refundDetails, setRefundDetails] =
     useState(initialRefundDetails);
@@ -66,7 +66,7 @@ export default function MultiItemReturnPanel({
   useEffect(() => {
     setLines((saleItems || []).map(makeLine));
     setReason("");
-    setOutcome(requestOnly ? "refund" : "stock_only");
+    setOutcome("stock_only");
     setRefundDetails(initialRefundDetails());
     setError("");
   }, [saleId, saleItems, requestOnly]);
@@ -248,7 +248,6 @@ export default function MultiItemReturnPanel({
   }
 
   function validate() {
-    if (requestOnly && outcome !== "refund") return "Submit a refund request for manager or administrator review.";
     if (!saleId) {
       return "Select the customer's receipt first.";
     }
@@ -363,6 +362,7 @@ export default function MultiItemReturnPanel({
     setSaving(true);
 
     let completed = 0;
+    let pending = 0;
 
     try {
       for (const line of selectedLines) {
@@ -386,30 +386,21 @@ export default function MultiItemReturnPanel({
               : "",
         };
 
-        if (outcome === "refund") {
-          await axiosClient.post(
-            "/audit-unlock-requests/operational/return-refund",
-            payload
-          );
-        } else {
-          await axiosClient.post(
-            "/returns",
-            payload
-          );
-        }
+        const response = await axiosClient.post(
+          requestOnly || outcome === "refund" ? "/audit-unlock-requests/operational/return-refund" : "/returns",
+          payload
+        );
+        if (response.data.pending_approval) pending += 1;
 
         completed += 1;
       }
 
       await onResult({
-        message:
-          outcome === "refund"
-            ? requestOnly
-              ? `${completed} refund request${completed === 1 ? "" : "s"} sent for approval. Stock and money remain unchanged until approval.`
-              : `${completed} refund${completed === 1 ? "" : "s"} approved and recorded. Stock has been updated.`
-            : `${completed} returned product${completed === 1 ? "" : "s"} recorded successfully.`,
+        message: pending
+          ? `${pending} return request(s) waiting for approval; ${completed - pending} recorded. Pending requests have not changed stock or money.`
+          : `${completed} return(s) recorded successfully.`,
         error: "",
-        pendingApproval: outcome === "refund" && requestOnly,
+        pendingApproval: pending > 0,
       });
     } catch (requestError) {
       const detail =
@@ -420,6 +411,7 @@ export default function MultiItemReturnPanel({
 
       await onResult({
         message: "",
+        pendingApproval: pending > 0,
         error:
           completed > 0
             ? `${completed} item${
@@ -551,7 +543,8 @@ export default function MultiItemReturnPanel({
                     />
                   </label>
 
-                  {outcome === "refund" ? (
+                  {requestOnly && outcome === "stock_only" && <p>Stock-only returns require manager or administrator approval. No stock changes or refund payouts occur before approval.</p>}
+      {outcome === "refund" ? (
                     <label>
                       Refund amount
                       <input
@@ -606,9 +599,9 @@ export default function MultiItemReturnPanel({
               )
             }
           >
-            {!requestOnly && <option value="stock_only">
+            <option value="stock_only">
               Stock only — no money returned
-            </option>}
+            </option>
 
             <option value="refund">
               {requestOnly ? "Financial refund — send for review" : "Financial refund — record now"}
@@ -718,7 +711,7 @@ export default function MultiItemReturnPanel({
           : outcome === "refund"
           ? requestOnly ? `Send ${selectedLines.length || ""} Refund Request${selectedLines.length === 1 ? "" : "s"} for Approval`
             : `Record ${selectedLines.length || ""} Refund${selectedLines.length === 1 ? "" : "s"} Now`
-          : `Save ${selectedLines.length || ""} Selected Return${selectedLines.length === 1 ? "" : "s"}`}
+          : requestOnly ? `Submit ${selectedLines.length || ""} Stock Return(s) for Approval` : `Save ${selectedLines.length || ""} Selected Return${selectedLines.length === 1 ? "" : "s"}`}
       </button>
     </form>
   );

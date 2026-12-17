@@ -158,6 +158,8 @@ async function createReturnRefundRequest(req, res) {
     const productId = positiveInteger(req.body?.product_id);
     const quantity = positiveInteger(req.body?.quantity);
     const reason = cleanText(req.body?.reason, 500);
+    const returnType = cleanText(req.body?.return_type || "refund", 30).toLowerCase();
+    const isRefund = returnType === "refund";
     const refundAmount = money(req.body?.refund_amount, -1);
     const refundMethod = cleanText(req.body?.refund_method, 30).toLowerCase();
     const refundReference = cleanText(req.body?.refund_reference, 180);
@@ -168,7 +170,11 @@ async function createReturnRefundRequest(req, res) {
         message: "Sale, product, quantity and return reason are required.",
       });
     }
-    if (refundAmount <= 0 || !ALLOWED_REFUND_METHODS.has(refundMethod)) {
+    if (!["refund", "stock_only"].includes(returnType) ||
+        (!isRefund && (refundAmount !== 0 || refundMethod !== "none" || refundReference))) {
+      return res.status(400).json({ status: "error", message: "Stock-only returns must have zero refund and no payment channel or reference." });
+    }
+    if (isRefund && (refundAmount <= 0 || !ALLOWED_REFUND_METHODS.has(refundMethod))) {
       return res.status(400).json({
         status: "error",
         message: "A positive refund amount and exact refund channel are required.",
@@ -224,7 +230,7 @@ async function createReturnRefundRequest(req, res) {
     if (activeForProduct.length > 0) {
       const codes = activeForProduct.map((reservation) => reservation.request_code).join(", ");
       const error = new Error(
-        `This item already has an active refund request (${codes}). Approve/retry it or reject it before creating another return request.`
+        `This item already has an active return request (${codes}). Approve/retry it or reject it before creating another return request.`
       );
       error.statusCode = 409;
       error.code = "ACTIVE_RETURN_REQUEST_EXISTS";
@@ -238,6 +244,7 @@ async function createReturnRefundRequest(req, res) {
       );
     }
 
+    if (isRefund) {
     const [priorItemRefundRows] = await connection.query(
       `SELECT COALESCE(SUM(CASE WHEN return_type = 'refund'
           THEN refund_amount ELSE 0 END), 0) AS previously_refunded
@@ -298,12 +305,14 @@ async function createReturnRefundRequest(req, res) {
       throw error;
     }
 
+    }
+
     const payload = {
       sale_id: saleId,
       product_id: productId,
       quantity,
       reason,
-      return_type: "refund",
+      return_type: returnType,
       refund_amount: refundAmount,
       refund_method: refundMethod,
       refund_reference: refundReference,
@@ -312,7 +321,7 @@ async function createReturnRefundRequest(req, res) {
     const detail = [
       `Receipt ${sale.receipt_number}`,
       `${item.product_name}: ${quantity} unit(s)`,
-      `Refund GHS ${refundAmount.toFixed(2)} by ${refundMethod.toUpperCase()}`,
+      isRefund ? `Refund GHS ${refundAmount.toFixed(2)} by ${refundMethod.toUpperCase()}` : "Stock only — no money returned",
       refundReference ? `Reference ${refundReference}` : "",
       `Requested by ${req.user?.full_name || req.user?.username || `user ${getUserId(req)}`}`,
       `Reason: ${reason}`,
@@ -331,12 +340,12 @@ async function createReturnRefundRequest(req, res) {
       entityType: "sale",
       entityId: saleId,
       requestArea: "return",
-      periodLabel: `Refund approval — ${sale.receipt_number}`,
-      requestedAction: `Refund GHS ${refundAmount.toFixed(2)} for ${item.product_name}`.slice(0, 105),
+      periodLabel: `${isRefund ? "Refund" : "Stock return"} approval — ${sale.receipt_number}`,
+      requestedAction: (isRefund ? `Refund GHS ${refundAmount.toFixed(2)} for ${item.product_name}` : `Stock-only return: ${quantity} x ${item.product_name}`).slice(0, 105),
       reason: detail,
       amount: refundAmount,
       payload,
-      notificationMessage: `${req.user?.full_name || req.user?.username || "A manager"} requested a GHS ${refundAmount.toFixed(2)} refund for receipt ${sale.receipt_number}. Open the Approval Centre to review it.`,
+      notificationMessage: `${req.user?.full_name || req.user?.username || "A manager"} requested ${isRefund ? "a GHS " + refundAmount.toFixed(2) + " refund" : "a stock-only return (no payout)"} for receipt ${sale.receipt_number}. Open the Approval Centre to review it.`,
     });
 
     await connection.commit();
@@ -352,7 +361,7 @@ async function createReturnRefundRequest(req, res) {
       pending_approval: true,
       duplicate: created.duplicate,
       message: created.duplicate
-        ? "This refund request is already waiting for independent approval."
+        ? "This return request is already waiting for independent approval."
         : created.request.request_code + " sent for authorized manager or administrator review. No stock or refund record has changed yet.",
       request: {
         id: created.request.id,
@@ -624,10 +633,12 @@ async function executeApprovedRequest(req, res, { directRefundId = null } = {}) 
     return sendError(res, error, "The request could not be approved.");
   }
 
-  if (STORE_KINDS.has(claimed.request.approval_kind)) {
+  if (STORE_KINDS.has(claimed.request.approval_kind) || claimed.request.approval_kind === "return_refund") {
     const { executeStoreRequest } = require("../services/storeApprovalService");
     try {
-      const result = await executeStoreRequest(claimed);
+      const result = claimed.request.approval_kind === "return_refund"
+        ? await require("./returnRoutes").executeApprovedReturn(claimed)
+        : await executeStoreRequest(claimed);
       await finishOperationalExecution({ requestId, success: true, result });
       return res.json({ status: "success", message: result.message, request_id: requestId, action_result: result });
     } catch (error) {
