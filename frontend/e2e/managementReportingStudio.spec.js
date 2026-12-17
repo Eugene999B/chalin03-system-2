@@ -2,9 +2,9 @@ import {test,expect} from "@playwright/test";
 const workspace={id:1,code:"spare_parts",name:"Spare Parts"};
 const user={id:12,username:"presentation-qa-manager",full_name:"Synthetic Presentation Manager",
   role:"admin",access_role:"admin",workspace_role:"admin",workspace_code:"spare_parts",
-  active_workspace:workspace,branch_id:1,default_branch_id:1,branch_code:"SP01",
+  active_workspace:workspace,primary_workspace_code:"spare_parts",category_assignment_status:"assigned",branch_id:1,default_branch_id:1,branch_code:"SP01",
   branch_name:"Synthetic Test Spare Parts",selected_branch:{id:1,code:"SP01",name:"Synthetic Test Spare Parts"},
-  effective_permissions:["reports.view","audit.view","exports.view"]};
+  effective_permissions:["workspace.view","page.spare_parts.reports.view","page.spare_parts.exports.view","reports.view","audit.view","exports.view"]};
 function json(route,data,status=200){return route.fulfill({status,contentType:"application/json",body:JSON.stringify(data)});}
 const preview={
   status:"success",
