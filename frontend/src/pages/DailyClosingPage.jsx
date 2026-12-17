@@ -108,9 +108,9 @@ function downloadBlob(blob, filename) {
   window.setTimeout(() => window.URL.revokeObjectURL(url), 1500);
 }
 
-function StatusPill({ closing, difference }) {
+function StatusPill({ closing, difference, channelVariance = false }) {
   const alreadyClosed = Boolean(closing);
-  const balanced = Math.abs(safeNumber(difference)) < 0.01;
+  const balanced = !channelVariance && Math.abs(safeNumber(difference)) < 0.01;
   const stale = Number(closing?.stale_after_close || 0) === 1;
   const verified = closing?.verification_status === "verified";
   const legacyUnconfirmed = alreadyClosed && Number(closing?.counted_confirmed || 0) !== 1;
@@ -955,7 +955,7 @@ function ManagementClosingPage() {
               disabled={loading || saving}
             />
           </div>
-          {pendingClosing ? <strong>Awaiting approval</strong> : <StatusPill closing={existingClosing} difference={differenceTotal} />}
+          {pendingClosing ? <strong>Awaiting approval</strong> : <StatusPill closing={existingClosing} difference={differenceTotal} channelVariance={hasChannelVariance} />}
           <div className="dc-hero-actions">
             <button
               className="dc-secondary-button"

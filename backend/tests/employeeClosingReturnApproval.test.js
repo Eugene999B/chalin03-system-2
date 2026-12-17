@@ -97,6 +97,7 @@ test("employees use the full daily closing form while only posted financial refu
   assert.match(ui, /<ManagementClosingPage key=/);
   assert.match(ui, /closingLocked = alreadyClosed \|\| pendingClosing/);
   assert.match(backend, /"\/summary",\s+requireAuth,\s+storeOperator\("daily_closing"\)/);
+  assert.match(backend, /getCountedSnapshot\(summary, existingClosing, existingClosing \|\| countedSource\)/);
   assert.match(backend, /financialRefunds = returns.filter\(\(item\) => item.return_type === "refund"\)/);
   for (const form of [single, multi]) {
     assert.match(form, /<option value="stock_only">/);

@@ -77,13 +77,14 @@ function StoreRequestDetails({ request }) {
   if (request.approval_kind !== "daily_closing") return null;
   const expected = data.expected;
   const variance = Number((Number(request.approval_amount) - Number(expected?.total)).toFixed(2));
+  const channelVariance = expected && ["cash", "momo", "bank", "other"].some(key => Math.abs(Number(data[key + "_counted"]) - Number(expected[key])) >= 0.01);
   return <div className="approval-store-details">
     <strong>Business date · {data.closing_date}</strong>
     {[["cash","Cash"],["momo","MoMo"],["bank","Bank"],["other","Other"]].map(([key,label]) =>
       <p key={key}>{label} · {formatMoney(data[key + "_counted"])}
         {expected && <span> counted / {formatMoney(expected[key])} expected</span>}
       </p>)}
-    {expected && <strong>{variance === 0 ? "Balanced" : (variance < 0 ? "Short by " : "Over by ") + formatMoney(Math.abs(variance))}</strong>}
+    {expected && <strong>{variance === 0 ? (channelVariance ? "Net zero, but payment channels differ" : "Balanced") : (variance < 0 ? "Short by " : "Over by ") + formatMoney(Math.abs(variance))}</strong>}
   </div>;
 }
 

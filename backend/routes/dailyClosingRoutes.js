@@ -1165,8 +1165,8 @@ function buildReconciliation(summary, counted) {
   };
 }
 
-function getClosingStatus(existingClosing, differenceTotal) {
-  const balanced = Math.abs(Number(differenceTotal || 0)) < 0.01;
+function getClosingStatus(existingClosing, differenceTotal, channelVariance = false) {
+  const balanced = !channelVariance && Math.abs(Number(differenceTotal || 0)) < 0.01;
 
   if (existingClosing) {
     if (Number(existingClosing.stale_after_close || 0) === 1) {
@@ -1188,7 +1188,8 @@ async function buildClosingReportData(branchId, closingDate, countedSource = {})
   const existingClosing = await getExistingClosing(branchId, closingDate);
   const summary = await calculateClosingSummary(branchId, closingDate, existingClosing || {});
   const revisions = await getClosingRevisions(existingClosing, branchId);
-  const counted = getCountedSnapshot(summary, existingClosing, countedSource);
+  // A finalized report always uses the persisted, approved counts. Query parameters are draft preview only.
+  const counted = getCountedSnapshot(summary, existingClosing, existingClosing || countedSource);
 
   if (!counted) {
     const error = new Error("Counted amounts must be valid non-negative numbers.");
@@ -1209,7 +1210,8 @@ async function buildClosingReportData(branchId, closingDate, countedSource = {})
   const reconciliation = buildReconciliation(reconciliationSummary, counted);
   const status = getClosingStatus(
     existingClosing,
-    reconciliation.difference_total
+    reconciliation.difference_total,
+    reconciliation.rows.some(row => Math.abs(row.difference) >= 0.01)
   );
   const snapshotDifference = existingClosing
     ? toMoney(summary.expected_total - Number(existingClosing.expected_total || 0))
@@ -1222,12 +1224,12 @@ async function buildClosingReportData(branchId, closingDate, countedSource = {})
     reconciliation,
     status,
     notes: cleanText(
-      existingClosing?.notes || countedSource.notes || "",
+      (existingClosing ? existingClosing.notes : countedSource.notes) || "",
       5000
     ),
-    cash_controls: getCashControls(existingClosing || countedSource),
-    denominations: parseDenominations(existingClosing?.denomination_json || countedSource.denominations),
-    denomination_total: toMoney(existingClosing?.denomination_total ?? calculateDenominationTotal(parseDenominations(countedSource.denominations)) ?? 0),
+    cash_controls: getCashControls(existingClosing || {}),
+    denominations: parseDenominations(existingClosing ? existingClosing.denomination_json : countedSource.denominations),
+    denomination_total: toMoney(existingClosing ? existingClosing.denomination_total : calculateDenominationTotal(parseDenominations(countedSource.denominations))),
     snapshot_difference: snapshotDifference,
     revisions,
   };
@@ -3125,7 +3127,7 @@ router.get(
           COUNT(*) AS closing_count,
           SUM(CASE WHEN difference_total < -0.009 THEN 1 ELSE 0 END) AS shortage_count,
           COALESCE(SUM(CASE WHEN difference_total < -0.009 THEN ABS(difference_total) ELSE 0 END), 0) AS shortage_total,
-          SUM(CASE WHEN ABS(difference_total) >= 0.01 THEN 1 ELSE 0 END) AS variance_count,
+          SUM(CASE WHEN ABS(difference_total) >= 0.01 OR ABS(cash_counted - expected_cash) >= 0.01 OR ABS(momo_counted - expected_momo) >= 0.01 OR ABS(bank_counted - expected_bank) >= 0.01 OR ABS(other_counted - expected_other) >= 0.01 THEN 1 ELSE 0 END) AS variance_count,
           SUM(CASE WHEN stale_after_close = 1 THEN 1 ELSE 0 END) AS changed_after_close_count,
           SUM(CASE WHEN counted_confirmed = 0 THEN 1 ELSE 0 END) AS legacy_unconfirmed_count,
           SUM(CASE WHEN counted_confirmed = 1 AND verification_status <> 'verified' THEN 1 ELSE 0 END) AS awaiting_verification_count
@@ -3536,7 +3538,8 @@ router.post(
         });
       }
 
-      if (Math.abs(Number(closing.difference_total || 0)) >= 0.01 && !verificationNotes) {
+      if ((Math.abs(Number(closing.difference_total || 0)) >= 0.01 ||
+          ["cash", "momo", "bank", "other"].some(key => Math.abs(toMoney(Number(closing[key + "_counted"]) - Number(closing["expected_" + key]))) >= 0.01)) && !verificationNotes) {
         await connection.rollback();
         return res.status(400).json({
           status: "error",
@@ -3909,9 +3912,10 @@ async function recordClosing(req) {
       });
     }
 
-    if ([countedCash - summary.expected_cash, countedMomo - summary.expected_momo,
+    const channelVariance = [countedCash - summary.expected_cash, countedMomo - summary.expected_momo,
       countedBank - summary.expected_bank, countedOther - summary.expected_other]
-      .some(value => Math.abs(toMoney(value)) >= 0.01) && !cleanedNotes) {
+      .some(value => Math.abs(toMoney(value)) >= 0.01);
+    if (channelVariance && !cleanedNotes) {
       await connection.rollback();
       return storeResult(400, {
         status: "error",
@@ -4074,7 +4078,7 @@ async function recordClosing(req) {
 
     const createdClosing = createdRows[0] || {};
     const baseMessage =
-      Math.abs(differenceTotal) < 0.01
+      !channelVariance
         ? "Daily closing saved and balanced successfully."
         : "Daily closing saved with a recorded variance.";
 
