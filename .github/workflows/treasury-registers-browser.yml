@@ -35,8 +35,8 @@ jobs:
       - name: Install Chromium
         run: npx playwright install --with-deps chromium
 
-      - name: Verify recording access and responsive statements
-        run: npx playwright test e2e/treasuryRegisters.spec.js
+      - name: Verify recording access, responsive statements and closing approval views
+        run: npx playwright test e2e/treasuryRegisters.spec.js e2e/approvalClosingViews.spec.js
 
       - name: Upload browser evidence
         if: always()

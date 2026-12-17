@@ -467,7 +467,7 @@ export default function ExpensesPage() {
             <h2>After you submit</h2>
             <p>Keep your request number. Open the Approval Centre to check the decision or read the reason for a rejection.</p>
             <p>Only approved expenses appear in the store accounts. Check the funding source before submitting your closing count.</p>
-            <button type="button" onClick={() => window.dispatchEvent(new Event("open-approval-centre"))}>
+            <button type="button" onClick={() => window.dispatchEvent(new CustomEvent("open-approval-centre", { detail: { view: "other" } }))}>
               View my requests
             </button>
           </section>
