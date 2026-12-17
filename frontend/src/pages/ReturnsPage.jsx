@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import axiosClient from "../api/axiosClient";
 import { useAuth } from "../context/AuthContext";
 import MultiItemReturnPanel from "../components/MultiItemReturnPanel";
@@ -8,8 +8,8 @@ const EMPTY_FORM = {
   product_id: "",
   quantity: "",
   reason: "",
-  return_type: "stock_only",
-  refund_amount: "0",
+  return_type: "",
+  refund_amount: "",
   refund_method: "none",
   refund_reference: "",
 };
@@ -19,7 +19,7 @@ export default function ReturnsPage() {
   const role = String(user?.role || "").toLowerCase();
   const requestOnly = !["admin","manager"].includes(role);
   const canReadHistory = ["admin","manager","auditor"].includes(role);
-  const defaultForm = () => ({...EMPTY_FORM, return_type: "stock_only"});
+  const defaultForm = () => ({...EMPTY_FORM});
 
   const currentStoreCode =
     branchCode || user?.branch_code || user?.selected_branch?.branch_code ||
@@ -33,6 +33,7 @@ export default function ReturnsPage() {
 
   const [sales, setSales] = useState([]);
   const [selectedSaleId, setSelectedSaleId] = useState("");
+  const saleItemsRequest = useRef(0);
   const [selectedSale, setSelectedSale] = useState(null);
   const [saleItems, setSaleItems] = useState([]);
   const [returnsList, setReturnsList] = useState([]);
@@ -101,7 +102,7 @@ export default function ReturnsPage() {
     return () => { cancelled = true; };
   }, [
     selectedSaleId, form.product_id, form.quantity, form.return_type,
-    selectedReturnItem?.remaining_quantity, branchId,
+    selectedReturnItem, branchId,
   ]);
 
   function formatMoney(value) {
@@ -151,6 +152,7 @@ export default function ReturnsPage() {
   }
 
   async function loadSaleItems(saleId) {
+    const requestId = ++saleItemsRequest.current;
     setError("");
     if (!saleId) {
       setSelectedSale(null);
@@ -160,6 +162,7 @@ export default function ReturnsPage() {
 
     try {
       const response = await axiosClient.get(`/returns/sales/${saleId}/items`);
+      if (requestId !== saleItemsRequest.current) return;
       setSelectedSale({
         ...(response.data.sale || {}),
         branch_code:
@@ -172,12 +175,13 @@ export default function ReturnsPage() {
       setSaleItems(response.data.items || []);
       setForm(defaultForm());
     } catch (requestError) {
-      setError(apiMessage(requestError, "Failed to load sale items."));
+      if (requestId === saleItemsRequest.current) setError(apiMessage(requestError, "Failed to load sale items."));
     }
   }
 
   useEffect(() => {
     // Never keep a receipt from the previously selected store on screen.
+    saleItemsRequest.current += 1;
     setSelectedSaleId("");
     setSelectedSale(null);
     setSaleItems([]);
@@ -189,11 +193,20 @@ export default function ReturnsPage() {
   function handleSaleSelect(event) {
     const saleId = event.target.value;
     setSelectedSaleId(saleId);
+    setSelectedSale(null);
+    setSaleItems([]);
+    setForm(defaultForm());
     loadSaleItems(saleId);
   }
 
   function handleFormChange(event) {
-    setForm((current) => ({ ...current, [event.target.name]: event.target.value }));
+    const { name, value } = event.target;
+    setForm((current) => ({
+      ...current, [name]: value,
+      ...(["product_id", "quantity", "return_type"].includes(name) ? { refund_amount: "" } : {}),
+      ...(name === "return_type" ? { refund_method: "none", refund_reference: "" } : {}),
+      ...(name === "refund_method" ? { refund_reference: "" } : {}),
+    }));
   }
 
   async function recordReturn(event) {
@@ -209,6 +222,15 @@ export default function ReturnsPage() {
       setError("Quantity must be a positive whole number.");
       return;
     }
+    if (!selectedReturnItem || Number(form.quantity) > Number(selectedReturnItem.remaining_quantity || 0) ||
+        Number(selectedReturnItem.active_refund_request_count || 0) > 0) {
+      setError("Choose an available product and quantity with no active return request.");
+      return;
+    }
+    if (!["stock_only", "refund"].includes(form.return_type)) {
+      setError("Choose what happened when the customer returned the goods.");
+      return;
+    }
     if (!form.reason.trim()) {
       setError("Enter the reason for the return.");
       return;
@@ -218,7 +240,7 @@ export default function ReturnsPage() {
     if (isRefund) {
       const refundAmount = Number(form.refund_amount || 0);
       if (!Number.isFinite(refundAmount) || refundAmount <= 0) {
-        setError("Enter the actual amount to refund to the customer.");
+        setError("Enter the actual amount of money being returned to the customer.");
         return;
       }
       if (!quoteMatches) {
@@ -310,7 +332,7 @@ export default function ReturnsPage() {
           </div>
         </div>
         <div className="error-box">
-          This account cannot submit refund requests.
+          This account cannot submit returns.
         </div>
       </div>
     );
@@ -322,7 +344,7 @@ export default function ReturnsPage() {
         <div>
           <h1>Returns</h1>
           <p>
-            {requestOnly ? "Request a customer return or refund for" : "Record stock returns and refunds for"} <strong>{currentStoreCode} — {currentStoreName}</strong>.
+            Record returned goods for <strong>{currentStoreCode} — {currentStoreName}</strong>.
           </p>
         </div>
         <button type="button" onClick={loadPageData}>Refresh</button>
@@ -342,8 +364,8 @@ export default function ReturnsPage() {
         <br />
         <small>
           {requestOnly ? "Stock and money change only after a manager or administrator approves your return." :
-            "Your refunds are approved automatically and recorded immediately."}
-          {role === "manager" && " The Boss, administrators and auditor are notified automatically."}
+            "Your returns are recorded immediately."}
+          {role === "manager" && " Returns involving money back notify the Boss, administrators and auditor."}
         </small>
       </div>
 
@@ -360,7 +382,7 @@ export default function ReturnsPage() {
           <strong>{summary.total_quantity_returned || 0}</strong>
         </div>
         <div className="stat-card">
-          <span>{currentStoreCode} Executed Refunds</span>
+          <span>{currentStoreCode} Money Returned to Customers</span>
           <strong>{formatMoney(summary.total_refunded || 0)}</strong>
         </div>
       </div>}
@@ -416,7 +438,7 @@ export default function ReturnsPage() {
           <form className="returns-single-form" onSubmit={recordReturn}>
             <h2>Record Return - {currentStoreCode}</h2>
             <div className="warning-box">
-              {requestOnly ? "Track the request in the Approval Centre after submitting." : "Saving a refund updates stock and records the refund immediately."}
+              {requestOnly ? "Track the request in the Approval Centre after submitting." : "Saving the return updates stock and records any chosen money-back outcome."}
             </div>
 
             <label>Returned Product</label>
@@ -426,7 +448,7 @@ export default function ReturnsPage() {
                 <option
                   key={item.product_id}
                   value={item.product_id}
-                  disabled={Number(item.remaining_quantity) <= 0}
+                  disabled={Number(item.remaining_quantity) <= 0 || Number(item.active_refund_request_count || 0) > 0}
                 >
                   {item.product_name} — Sold: {item.quantity_sold} — Returned: {item.returned_quantity} — Remaining: {item.remaining_quantity}
                 </option>
@@ -440,6 +462,8 @@ export default function ReturnsPage() {
               value={form.quantity}
               onChange={handleFormChange}
               min="1"
+              max={selectedReturnItem?.remaining_quantity}
+              step="1"
             />
 
             <label>Reason</label>
@@ -452,17 +476,18 @@ export default function ReturnsPage() {
 
             <div className="returns-control-grid">
               <label>
-                Return Outcome
-                <select name="return_type" value={form.return_type} onChange={handleFormChange}>
-                  <option value="stock_only">Stock only — no money returned</option>
-                  <option value="refund">{requestOnly ? "Financial refund — send for review" : "Financial refund — record now"}</option>
+                What happened when the goods were returned?
+                <select name="return_type" value={form.return_type} onChange={handleFormChange} required>
+                  <option value="" disabled>Choose return outcome</option>
+                  <option value="stock_only">Goods returned — customer took no money</option>
+                  <option value="refund">Goods returned — customer took money back</option>
                 </select>
               </label>
 
               {form.return_type === "refund" && (
                 <>
                   <label>
-                    Actual Refund Amount
+                    Amount of Money Returned
                     <input
                       type="number"
                       name="refund_amount"
@@ -471,20 +496,22 @@ export default function ReturnsPage() {
                       min="0.01"
                       max={quoteMatches ? estimatedReturnAmount : undefined}
                       step="0.01"
+                      required
                     />
+                    {quoteMatches && estimatedReturnAmount > 0 && <button type="button" className="secondary-button returns-use-maximum" onClick={() => setForm(current => ({ ...current, refund_amount: estimatedReturnAmount.toFixed(2) }))}>Use maximum: {formatMoney(estimatedReturnAmount)}</button>}
                   </label>
                   <label>
-                    Refund Channel
+                    How was the money returned?
                     <select name="refund_method" value={form.refund_method} onChange={handleFormChange}>
-                      <option value="none">Select refund channel</option>
-                      <option value="cash">Cash</option>
-                      <option value="momo">Mobile Money</option>
+                      <option value="none">Choose payment method</option>
+                      <option value="cash">Cash (customer took cash)</option>
+                      <option value="momo">Mobile Money (MoMo)</option>
                       <option value="bank">Bank</option>
                       <option value="other">Other</option>
                     </select>
                   </label>
                   <label>
-                    Refund Reference
+                    Payment Reference
                     <input
                       name="refund_reference"
                       value={form.refund_reference}
@@ -498,19 +525,16 @@ export default function ReturnsPage() {
 
             <div className="return-amount-box">
               <span>{form.return_type === "refund"
-                ? "Server-verified maximum refund for selected quantity"
-                : "Historical gross estimate (stock-only; no refund)"}</span>
-              <strong>{formatMoney(form.return_type === "refund" ? estimatedReturnAmount : historicalGrossEstimate)}</strong>
+                ? "Maximum money back for these goods (original receipt)"
+                : "Original gross value of returned goods (not money paid out)"}</span>
+              <strong>{form.return_type === "refund" && !quoteMatches ? "—" : formatMoney(form.return_type === "refund" ? estimatedReturnAmount : historicalGrossEstimate)}</strong>
               {form.return_type === "refund" && refundQuoteLoading && <small>Checking original receipt and previous refunds…</small>}
               {form.return_type === "refund" && refundQuoteError && <small role="alert">{refundQuoteError}</small>}
             </div>
 
-            <button type="submit" disabled={saving || (form.return_type === "refund" && refundQuoteLoading)}>
-              {saving
-                ? "Processing..."
-                : form.return_type === "refund"
-                ? requestOnly ? "Send Refund for Approval" : "Record Refund Now"
-                : requestOnly ? "Send Stock Return for Approval" : "Save Stock-Only Return"}
+            {form.return_type === "stock_only" && <p className="returns-outcome-note">Stock returns to inventory; no money is deducted.</p>}
+            <button type="submit" disabled={saving || !form.return_type || (form.return_type === "refund" && (refundQuoteLoading || !quoteMatches))}>
+              {saving ? "Processing Return…" : requestOnly ? "Submit Return for Approval" : "Record Return"}
             </button>
           </form>
         </details>
@@ -569,7 +593,7 @@ export default function ReturnsPage() {
               <thead>
                 <tr>
                   <th>Date</th><th>Store</th><th>Receipt</th><th>Customer</th>
-                  <th>Product</th><th>Quantity</th><th>Outcome</th><th>Refund</th>
+                  <th>Product</th><th>Quantity</th><th>Return Outcome</th><th>Money Returned</th>
                   <th>Recorded / Approved</th><th>Reason</th>
                 </tr>
               </thead>
@@ -582,8 +606,8 @@ export default function ReturnsPage() {
                     <td>{returnItem.customer_name || "Walk-in"}<br /><small>{returnItem.customer_phone || "-"}</small></td>
                     <td><strong>{returnItem.product_name || "-"}</strong></td>
                     <td>{returnItem.quantity}</td>
-                    <td>{String(returnItem.return_type || "stock_only").replaceAll("_", " ")}</td>
-                    <td><strong>{formatMoney(returnItem.refund_amount)}</strong><br /><small>{String(returnItem.refund_method || "none").toUpperCase()} {returnItem.refund_reference ? `· ${returnItem.refund_reference}` : ""}</small></td>
+                    <td>{returnItem.return_type === "refund" ? "Goods + money back" : "Goods only — no money back"}</td>
+                    <td><strong>{formatMoney(returnItem.refund_amount)}</strong><br /><small>{returnItem.return_type === "refund" ? String(returnItem.refund_method || "unknown").toUpperCase() : "No payout"} {returnItem.refund_reference ? `· ${returnItem.refund_reference}` : ""}</small></td>
                     <td>{returnItem.returned_by_name || "System"}<br /><small>Approved: {returnItem.approved_by_name || "Not required"}</small></td>
                     <td>{returnItem.reason}</td>
                   </tr>

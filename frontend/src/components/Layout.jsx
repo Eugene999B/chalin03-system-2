@@ -240,7 +240,7 @@ export default function Layout({reportingSections=null,children=null} = {}) {
         ];
 
     if (["cashier", "staff"].includes(role)) mainWorkItems.push(
-      { title: "Refund Requests", description: "Submit a customer refund for review", path: "/returns", icon: "↩️", keywords: "returns refund request approval" },
+      { title: "Returns", description: "Record returned goods and submit the outcome for approval", path: "/returns", icon: "↩️", keywords: "returns refund request approval" },
       { title: "Expenses", description: "Submit a store expense for approval", path: "/expenses", icon: "🧾", keywords: "expenses costs approval" },
       { title: "Daily Closing", description: "Submit your count and check approval", path: "/daily-closing", icon: "🌙", keywords: "close day cash count approval" }
     );
