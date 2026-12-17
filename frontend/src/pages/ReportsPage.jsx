@@ -427,19 +427,24 @@ export default function ReportsPage() {
       note: "Original invoices less recorded refunds on return date",
     },
     {
-      label: "Estimated Retained Merchandise Value",
+      label: "Net Merchandise Sales",
       value: summary?.net_merchandise_sales,
-      note: "All returned items deducted; stock-only returns do not automatically create a refund or debt credit",
+      note: "All returned item value deducted; money paid back is tracked separately",
     },
     {
       label: "Gross Profit Before Returns",
       value: summary?.gross_profit_before_returns,
-      note: "Original sales margin before refund adjustments",
+      note: "Original sales margin before returns",
     },
     {
-      label: "Refunds",
+      label: "Returned Merchandise (Before Tax)",
+      value: summary?.estimated_return_value_before_tax,
+      note: "Original merchandise value reversed on return date",
+    },
+    {
+      label: "Money Paid Back",
       value: summary?.total_refunds,
-      note: "Deducted from gross profit on the return date",
+      note: "Actual payout, tracked separately from merchandise profit",
     },
     {
       label: "Returned Stock Cost",
@@ -449,7 +454,7 @@ export default function ReportsPage() {
     {
       label: "Gross Profit",
       value: summary?.gross_profit,
-      note: "After financial refunds and recovered stock cost; before expenses",
+      note: "After returned merchandise value and recovered stock cost; before expenses",
     },
     {
       label: "Expenses",
@@ -543,7 +548,7 @@ export default function ReportsPage() {
             {moneyFlow.map((item) => (
               <div key={item.label} style={styles.pipelineStep}>
                 <span>{item.label}</span>
-                <strong>{formatMoney(item.value)}</strong>
+                <strong>{item.value == null ? "Unavailable" : formatMoney(item.value)}</strong>
                 <small>{item.note}</small>
               </div>
             ))}

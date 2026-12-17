@@ -39,10 +39,10 @@ assert.doesNotMatch(layout, /title: "Refund Requests"/);
 assert.match(approvals, /return_refund: "Customer Return"/);
 assert.match(approvals, /Approve Return/);
 assert.doesNotMatch(approvals, /Confirm Refund/);
-assert.match(page, /return_type: "",/);
-assert.match(panel, /const \[outcome, setOutcome\] =\s*useState\(""\)/);
+assert.match(page, /return_type: "stock_only",/);
+assert.match(panel, /const \[outcome, setOutcome\] =\s*useState\("stock_only"\)/);
 for (const form of [page, panel]) {
-  assert.match(form, /Choose return outcome/);
+  assert.match(form, /Was any money paid back to the customer\?/);
   assert.match(form, /Goods returned — customer took no money/);
   assert.match(form, /Goods returned — customer took money back/);
   assert.match(form, /Cash \(customer took cash\)/);

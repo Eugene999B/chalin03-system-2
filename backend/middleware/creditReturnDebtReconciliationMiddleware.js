@@ -1,4 +1,5 @@
 const { pool } = require("../config/db");
+const { calculateReturnLimit } = require("../services/sparePartsReturnLimitService");
 
 const RECONCILIATION_ACTION = "APPLY_CREDIT_RETURN_TO_DEBT";
 const MAX_RETURNS_PER_PASS = 1000;
@@ -56,12 +57,11 @@ async function loadUnprocessedReturns(connection, branchId) {
        r.returned_by,
        r.returned_at,
        s.receipt_number,
-       COALESCE((
-         SELECT MAX(si.unit_price)
-         FROM sale_items si
-         WHERE si.sale_id = r.sale_id
-           AND si.product_id = r.product_id
-       ), 0) AS unit_price
+       s.subtotal, s.discount_amount, s.tax_amount, s.total,
+       (SELECT SUM(si.line_total) FROM sale_items si
+        WHERE si.sale_id = r.sale_id AND si.product_id = r.product_id) AS historical_item_gross,
+       (SELECT SUM(si.quantity) FROM sale_items si
+        WHERE si.sale_id = r.sale_id AND si.product_id = r.product_id) AS sold_quantity
      FROM returns r
      INNER JOIN sales s
        ON s.id = r.sale_id
@@ -79,14 +79,25 @@ async function loadUnprocessedReturns(connection, branchId) {
   return rows;
 }
 
-async function applyReturnToDebts(connection, returnRow) {
-  const returnedValue = roundMoney(
-    Number(returnRow.quantity || 0) * Number(returnRow.unit_price || 0)
+async function applyReturnToDebts(connection, returnRow, exactValue) {
+  // Serialize immediate posting and legacy reconciliation for the same receipt.
+  await connection.query("SELECT id FROM sales WHERE id = ? AND branch_id = ? FOR UPDATE", [returnRow.sale_id, returnRow.branch_id]);
+  const [markers] = await connection.query(
+    "SELECT id FROM activity_log WHERE branch_id = ? AND action = ? AND details LIKE CONCAT('%[CreditReturn:', ?, ']%') LIMIT 1 FOR UPDATE",
+    [returnRow.branch_id, RECONCILIATION_ACTION, returnRow.id]
   );
-  const refundedValue = roundMoney(returnRow.refund_amount);
-  let unappliedCredit = roundMoney(
-    Math.max(returnedValue - refundedValue, 0)
-  );
+  if (markers.length) return { debtReduction: 0, alreadyApplied: true };
+  let receiptValue = exactValue;
+  if (exactValue === undefined) {
+    try {
+      if (returnRow.historical_item_gross == null) throw new Error("Original item missing");
+      receiptValue = calculateReturnLimit({ saleSubtotal: returnRow.subtotal,
+        saleDiscount: returnRow.discount_amount, saleTax: returnRow.tax_amount, saleTotal: returnRow.total,
+        historicalItemGross: returnRow.historical_item_gross, soldQuantity: returnRow.sold_quantity,
+        returnQuantity: returnRow.quantity }).estimated_return_amount;
+    } catch { receiptValue = null; }
+  }
+  const refundedValue = returnRow.return_type === "refund" ? roundMoney(returnRow.refund_amount) : 0;
   let debtReduction = 0;
 
   const [debts] = await connection.query(
@@ -99,6 +110,15 @@ async function applyReturnToDebts(connection, returnRow) {
     [returnRow.branch_id, returnRow.sale_id]
   );
 
+  // Do not guess a legacy receipt value or permanently mark unreconciled debt as settled.
+  if (receiptValue == null && debts.some(debt => roundMoney(debt.balance) > 0)) {
+    const error = new Error("Original receipt value needs reconciliation before this return can adjust an outstanding balance.");
+    error.statusCode = 409;
+    error.code = "ORIGINAL_RECEIPT_RECONCILIATION_REQUIRED";
+    throw error;
+  }
+  const returnedValue = roundMoney(receiptValue);
+  let unappliedCredit = roundMoney(Math.max(returnedValue - refundedValue, 0));
   for (const debt of debts) {
     if (unappliedCredit <= 0) break;
 
@@ -145,7 +165,7 @@ async function applyReturnToDebts(connection, returnRow) {
   const details = [
     marker,
     `Receipt ${returnRow.receipt_number || returnRow.sale_id}`,
-    `returned value GHS ${returnedValue.toFixed(2)}`,
+    receiptValue == null ? "receipt value unavailable; no outstanding debt" : `returned value GHS ${returnedValue.toFixed(2)}`,
     `financial refund GHS ${refundedValue.toFixed(2)}`,
     `debt reduced GHS ${debtReduction.toFixed(2)}`,
     unappliedCredit > 0
