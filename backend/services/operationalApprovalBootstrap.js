@@ -123,13 +123,23 @@ function installDatabaseStartupGate() {
   return true;
 }
 
-function replaceCachedRouter(modulePath, buildWrapper) {
+function replaceCachedRouter(modulePath, buildWrapper, businessExports = []) {
   const resolved = require.resolve(modulePath);
   const originalRouter = require(resolved);
   const wrapper = buildWrapper(originalRouter);
 
   if (!require.cache[resolved]) {
     throw new Error(`Could not prepare approval wrapper for ${modulePath}.`);
+  }
+
+  // Express wrappers protect HTTP requests, but approved operations also call
+  // these explicitly exported transaction handlers directly. Preserve only
+  // the named business exports, never copy Express internals or middleware.
+  for (const name of businessExports) {
+    if (typeof originalRouter[name] !== "function") {
+      throw new Error(`Missing approval transaction handler ${modulePath}.${name}`);
+    }
+    Object.defineProperty(wrapper, name, Object.getOwnPropertyDescriptor(originalRouter, name));
   }
 
   require.cache[resolved].exports = wrapper;
@@ -156,14 +166,14 @@ function installOperationalApprovalRoutes() {
     );
     wrapper.use(originalRouter);
     return wrapper;
-  });
+  }, ["executeApprovedReturn"]);
 
   replaceCachedRouter("../routes/productRoutes", (originalRouter) => {
     const wrapper = express.Router();
     wrapper.use(protectedRouteExecutionLimiter, productDeletionGuardMiddleware);
     wrapper.use(originalRouter);
     return wrapper;
-  });
+  }, ["recordStockMovement"]);
 
   replaceCachedRouter("../routes/auditUnlockRequestRoutes", (originalRouter) => {
     const wrapper = express.Router();

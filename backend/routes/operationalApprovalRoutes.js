@@ -1,4 +1,6 @@
 const express = require("express");
+const { approvalExecutionFailure, logApprovalExecutionFailure, requireApprovalHandler } =
+  require("../services/approvalExecutionErrors");
 
 const { pool } = require("../config/db");
 const { resolveStaffBearer } = require("../services/staffCookieSession");
@@ -606,6 +608,28 @@ async function reviewAuthenticatorProof(req){
  if(!result.ok)throw Object.assign(new Error(result.message),{statusCode:result.status,code:result.code});
  return true;
 }
+async function respondToApprovalFailure(res, claimed, error, stage) {
+  const requestId = claimed.request.id;
+  const failure = approvalExecutionFailure(error);
+  logApprovalExecutionFailure(claimed.request, stage, error);
+  let saved;
+  try {
+    saved = await finishOperationalExecution({ requestId, success: false, errorMessage: failure.message });
+  } catch (finalizeError) {
+    logApprovalExecutionFailure(claimed.request, "finalize_failure", finalizeError);
+  }
+  if (saved?.execution_status === "executed") {
+    return res.json({ status: "success", message: "Approved and recorded successfully. The internal response was interrupted after the business transaction completed.", request_id: requestId });
+  }
+  if (!saved || saved.execution_status !== "failed") {
+    return res.status(503).json({ status: "error", code: "APPROVAL_OUTCOME_UNVERIFIED",
+      message: "The transaction outcome could not be verified. Refresh the Approval Centre and do not submit a duplicate request.",
+      request_id: requestId });
+  }
+  return res.status(failure.status).json({ status: "error", code: failure.code,
+    message: failure.message, request_id: requestId });
+}
+
 async function executeApprovedRequest(req, res, { directRefundId = null } = {}) {
   const requestId = positiveInteger(directRefundId || req.params.id);
   const password = directRefundId ? "" : String(req.body?.password || "");
@@ -637,19 +661,12 @@ async function executeApprovedRequest(req, res, { directRefundId = null } = {}) 
     const { executeStoreRequest } = require("../services/storeApprovalService");
     try {
       const result = claimed.request.approval_kind === "return_refund"
-        ? await require("./returnRoutes").executeApprovedReturn(claimed)
+        ? await requireApprovalHandler(require("./returnRoutes").executeApprovedReturn)(claimed)
         : await executeStoreRequest(claimed);
       await finishOperationalExecution({ requestId, success: true, result });
       return res.json({ status: "success", message: result.message, request_id: requestId, action_result: result });
     } catch (error) {
-      const message = error.statusCode ? error.message : "Unable to record the transaction. Review it before retrying.";
-      const saved = await finishOperationalExecution({ requestId, success: false, errorMessage: message }).catch(() => null);
-      if (saved?.execution_status === "executed") {
-        return res.json({ status: "success", message: "Approved and recorded successfully.", request_id: requestId });
-      }
-      return res.status(error.statusCode || 500).json({
-        status: "error", code: "APPROVED_ACTION_FAILED", message, request_id: requestId,
-      });
+      return respondToApprovalFailure(res, claimed, error, "transaction");
     }
   }
 
@@ -662,10 +679,7 @@ async function executeApprovedRequest(req, res, { directRefundId = null } = {}) 
       await finishOperationalExecution({requestId,success:true,result});
       return res.json({status:"success",message:result.message,request_id:requestId,action_result:result});
     }catch(error){
-      const message=error.statusCode?error.message:"Could not apply the approved price safely.";
-      const finalized=await finishOperationalExecution({requestId,success:false,errorMessage:message}).catch(()=>null);
-      if(finalized?.execution_status==="executed")return res.json({status:"success",message:"Approved price change is now active.",request_id:requestId});
-      return res.status(error.statusCode||500).json({status:"error",code:"APPROVED_ACTION_FAILED",message:"Approval was recorded, but the action could not be executed: "+message,request_id:requestId});
+      return respondToApprovalFailure(res, claimed, error, "price_transaction");
     }
   }
   const route = actionRoute(claimed.request);
@@ -717,21 +731,11 @@ async function executeApprovedRequest(req, res, { directRefundId = null } = {}) 
     }
 
     if (!internalResponse.ok) {
-      const executionError =
-        responseBody?.message ||
-        `Protected action failed with HTTP ${internalResponse.status}.`;
-      await finishOperationalExecution({
-        requestId,
-        success: false,
-        errorMessage: executionError,
-      });
-      return res.status(409).json({
-        status: "error",
-        code: "APPROVED_ACTION_FAILED",
-        message: `Approval was recorded, but the action could not be executed: ${executionError}`,
-        request_id: requestId,
-        action_response: responseBody,
-      });
+      const error = Object.assign(new Error(
+        typeof responseBody?.message === "string" ? responseBody.message :
+          "The protected transaction did not complete."
+      ), { statusCode: internalResponse.status, code: responseBody?.code });
+      return respondToApprovalFailure(res, claimed, error, "protected_route");
     }
 
     await finishOperationalExecution({
@@ -749,26 +753,7 @@ async function executeApprovedRequest(req, res, { directRefundId = null } = {}) 
       action_result: responseBody,
     });
   } catch (error) {
-    const finalized = await finishOperationalExecution({
-      requestId,
-      success: false,
-      errorMessage: error.message,
-    }).catch(() => null);
-
-    if (finalized?.execution_status === "executed") {
-      return res.json({
-        status: "success",
-        message: "The approved return was committed successfully. The internal response was interrupted after the business transaction completed.",
-        request_id: requestId,
-      });
-    }
-
-    return res.status(500).json({
-      status: "error",
-      code: "APPROVED_ACTION_EXECUTION_ERROR",
-      message: `The approval was recorded, but protected execution failed: ${error.message}`,
-      request_id: requestId,
-    });
+    return respondToApprovalFailure(res, claimed, error, "protected_route_transport");
   }
 }
 

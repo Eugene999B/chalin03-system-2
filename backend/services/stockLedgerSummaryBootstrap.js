@@ -50,6 +50,13 @@ function installStockLedgerSummaryBootstrap() {
     throw new Error("Could not prepare Products stock-ledger summary wrapper.");
   }
 
+  // This second production wrapper must retain the already-protected router's
+  // transaction entry point used by stock-movement approvals.
+  if (typeof originalRouter.recordStockMovement !== "function") {
+    throw new Error("Missing stock movement approval transaction handler.");
+  }
+  Object.defineProperty(wrapper, "recordStockMovement",
+    Object.getOwnPropertyDescriptor(originalRouter, "recordStockMovement"));
   require.cache[resolved].exports = wrapper;
 
   Object.defineProperty(globalThis, INSTALL_FLAG, {

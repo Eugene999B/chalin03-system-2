@@ -5,6 +5,8 @@ const { pool } = require("../config/db");
 const { requireAuth } = require("../middleware/authMiddleware");
 const { requireRole } = require("../middleware/roleMiddleware");
 const {restoreOperationalExecutionActor}=require("../middleware/operationalApprovalExecutionMiddleware");
+const { lockSaleCorrectionApproval, completeSaleCorrectionApproval } =
+  require("../services/saleCorrectionApprovalTransaction");
 const {
   buildOwnerAlertContext,
   formatMoney,
@@ -2017,6 +2019,7 @@ router.put("/:id", requireAuth, restoreOperationalExecutionActor, requireRole("a
     }
 
     const sale = sales[0];
+    await lockSaleCorrectionApproval(connection, req, "sale_edit", id, branchId);
 
     // Prevent unapproved users from quietly removing or altering an existing
     // discount while editing a historic sale. Both increases and reversals
@@ -2493,6 +2496,7 @@ router.put("/:id", requireAuth, restoreOperationalExecutionActor, requireRole("a
       [id, branchId]
     );
 
+    await completeSaleCorrectionApproval(connection, req, id, "sale_edit");
     await connection.commit();
 
     return res.json({
@@ -2530,6 +2534,7 @@ router.put("/:id", requireAuth, restoreOperationalExecutionActor, requireRole("a
   } catch (error) {
     await connection.rollback();
 
+    if (error.statusCode) return res.status(error.statusCode).json({status:"error",code:error.code,message:error.message});
     console.error("Edit sale error:", error);
 
     return res.status(500).json({
@@ -2620,6 +2625,7 @@ router.patch(
       }
 
       const sale = sales[0];
+      await lockSaleCorrectionApproval(connection, req, "sale_void", id, branchId);
       const beforeSnapshot = await loadCompleteSaleSnapshot(connection, id, branchId);
 
       const lockedPeriod = await findApprovedAuditLockForDate(
@@ -2786,6 +2792,7 @@ router.patch(
         },
       });
 
+      await completeSaleCorrectionApproval(connection, req, id, "sale_void");
       await connection.commit();
 
       await sendSaleVoidedSecuritySmsAlert({
@@ -2803,6 +2810,7 @@ router.patch(
     } catch (error) {
       await connection.rollback();
 
+      if (error.statusCode) return res.status(error.statusCode).json({status:"error",code:error.code,message:error.message});
       console.error("Void sale error:", error);
 
       return res.status(500).json({

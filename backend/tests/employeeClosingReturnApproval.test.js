@@ -5,6 +5,9 @@ const crypto = require("node:crypto");
 const fs = require("node:fs");
 const path = require("node:path");
 const { pool } = require("../config/db");
+// Match the production preload sequence rather than testing only the raw routes.
+require("../services/operationalApprovalBootstrap");
+require("../services/stockLedgerSummaryBootstrap");
 const { hashPayload } = require("../services/operationalApprovalService");
 const { executeApprovedReturn } = require("../routes/returnRoutes");
 const approvalRouter = require("../routes/operationalApprovalRoutes");
