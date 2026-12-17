@@ -8,13 +8,18 @@ function amount(value) {
   return Number.isFinite(number) ? Math.round(number * 100) / 100 : 0;
 }
 
-function calculateSparePartsProfitSummary({ profit = {}, expenses = {}, refunds = {} } = {}) {
+function calculateSparePartsProfitSummary({ profit = {}, expenses = {}, refunds = {}, returnedMerchandiseBeforeTax } = {}) {
   const grossProfitBeforeReturns = amount(profit.gross_profit);
   const totalExpenses = amount(expenses.total_expenses);
   const totalRefunds = amount(refunds.total_refunds);
   const recoveredReturnCost = amount(refunds.recovered_return_cost);
-  const grossProfit = amount(grossProfitBeforeReturns - totalRefunds + recoveredReturnCost);
-  const netProfit = amount(grossProfit - totalExpenses);
+  // Merchandise profit reverses the original pre-tax returned value, not cash payouts.
+  // Keep the older refund basis for callers lacking return evidence, but never guess when evidence is explicitly unavailable.
+  const grossProfit = returnedMerchandiseBeforeTax === undefined
+    ? amount(grossProfitBeforeReturns - totalRefunds + recoveredReturnCost)
+    : returnedMerchandiseBeforeTax === null ? null
+      : amount(grossProfitBeforeReturns - amount(returnedMerchandiseBeforeTax) + recoveredReturnCost);
+  const netProfit = grossProfit === null ? null : amount(grossProfit - totalExpenses);
 
   return {
     gross_profit_before_returns: grossProfitBeforeReturns,

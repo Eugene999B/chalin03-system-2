@@ -48,7 +48,7 @@ export default function MultiItemReturnPanel({
   const [lines, setLines] = useState([]);
   const [reason, setReason] = useState("");
   const [outcome, setOutcome] =
-    useState("");
+    useState("stock_only");
 
   const [refundDetails, setRefundDetails] =
     useState(initialRefundDetails);
@@ -65,7 +65,7 @@ export default function MultiItemReturnPanel({
   useEffect(() => {
     setLines((saleItems || []).map(makeLine));
     setReason("");
-    setOutcome("");
+    setOutcome("stock_only");
     setRefundDetails(initialRefundDetails());
     setError("");
   }, [saleId, saleItems, requestOnly]);
@@ -87,7 +87,7 @@ export default function MultiItemReturnPanel({
     setRefundQuotes({});
     setQuoteError("");
     setQuoteLoading(false);
-    if (outcome !== "refund" || !saleId || !quoteKey) return undefined;
+    if (!saleId || !quoteKey) return undefined;
 
     if (selectedLines.some((line) =>
       !Number.isInteger(Number(line.quantity)) ||
@@ -112,7 +112,7 @@ export default function MultiItemReturnPanel({
     }).catch((requestError) => {
       if (!cancelled) setQuoteError(
         requestError?.response?.data?.message ||
-        "Unable to verify the refund limits for all selected items."
+        "Unable to verify the original receipt value for all selected items."
       );
     }).finally(() => {
       if (!cancelled) setQuoteLoading(false);
@@ -127,17 +127,10 @@ export default function MultiItemReturnPanel({
     return quote && Number(quote.quantity) === Number(line.quantity) ? quote : null;
   }
 
-  const estimatedTotal =
-    outcome === "refund"
-      ? selectedLines.reduce((total, line) =>
-          total + Number(verifiedQuote(line)?.estimated_refund_amount || 0), 0)
-      : selectedLines.reduce(
-      (total, line) =>
-        total +
-        line.unit_price *
-          Number(line.quantity || 0),
-      0
-    );
+  const estimatedTotal = selectedLines.reduce((total, line) => {
+    const quote = verifiedQuote(line);
+    return total + Number(quote?.estimated_return_amount ?? quote?.estimated_refund_amount ?? 0);
+  }, 0);
 
   const refundTotal =
     selectedLines.reduce(
@@ -464,10 +457,10 @@ export default function MultiItemReturnPanel({
       </p>
 
       {error ? <div className="error-box">{error}</div> : null}
-      {outcome === "refund" && quoteLoading && (
+      {quoteLoading && (
         <p>Checking historical receipt amounts and previous refunds…</p>
       )}
-      {outcome === "refund" && quoteError && (
+      {quoteError && (
         <div className="error-box" role="alert">{quoteError}</div>
       )}
 
@@ -558,7 +551,7 @@ export default function MultiItemReturnPanel({
         </label>
 
         <label>
-          What happened when the goods were returned?
+          Was any money paid back to the customer?
           <select
             required
             value={outcome}
@@ -568,15 +561,14 @@ export default function MultiItemReturnPanel({
               )
             }
           >
-            <option value="" disabled>Choose return outcome</option>
             <option value="stock_only">Goods returned — customer took no money</option>
             <option value="refund">Goods returned — customer took money back</option>
           </select>
         </label>
       </div>
 
-      {outcome === "stock_only" && <p className="returns-outcome-note">Returned goods go back into stock. No money is deducted.</p>}
-      {outcome === "refund" ? (
+      {outcome === "stock_only" && <p className="returns-outcome-note">Returned goods go back into stock and reduce any applicable outstanding receipt balance. No money is paid back.</p>}
+      {outcome === "refund" && allQuotesVerified && selectedLines.every(line => Number(verifiedQuote(line)?.maximum_refund || 0) > 0) ? (
         <section className="returns-batch-approval">
           <h3>Money returned to customer</h3>
           <p>Enter the actual money being paid back for each returned product. The maximum is based on the original receipt and money already collected.</p>
@@ -588,7 +580,7 @@ export default function MultiItemReturnPanel({
                 <label className="returns-payout-field">
                   Amount of money returned (GHS)
                   <input type="number" min="0.01" step="0.01" required
-                    max={quote ? Number(quote.maximum_refund) : undefined}
+                    max={Number(quote.maximum_refund)}
                     value={line.refund_amount}
                     onChange={event => changeRefund(line.product_id, event.target.value)} />
                 </label>
@@ -657,9 +649,9 @@ export default function MultiItemReturnPanel({
         </div>
 
         <div>
-          <span>{outcome === "refund" ? "Original receipt value of goods" : "Original gross value of goods"}</span>
+          <span>Returned goods value (original receipt)</span>
           <strong>
-            {outcome === "refund" && !allQuotesVerified ? "—" : formatMoney(estimatedTotal)}
+            {selectedLines.length && !allQuotesVerified ? "—" : formatMoney(estimatedTotal)}
           </strong>
         </div>
 
@@ -671,13 +663,14 @@ export default function MultiItemReturnPanel({
         </div>
       </div>
 
+      {outcome === "refund" && allQuotesVerified && selectedLines.some(line => Number(verifiedQuote(line)?.maximum_refund || 0) <= 0) && <p className="error-box">No money is available to pay back for one or more selected items. Select goods only, or record separately the goods for which money was actually paid back.</p>}
       {outcome === "refund" && availableMoney !== null && <p className={refundTotal > availableMoney + 0.009 ? "error-box" : "returns-outcome-note"}>Money available from this receipt: {formatMoney(availableMoney)}. {refundTotal > availableMoney + 0.009 ? "Reduce the total money back before submitting." : ""}</p>}
       <p className="returns-outcome-note">
         {requestOnly ? "Submit the return for manager or administrator approval. Stock and money will change only after approval." : "The return will be recorded when you submit."}
         {manager && outcome === "refund" && " The Boss, administrators and auditor are notified of money-back returns."}
       </p>
       <button type="submit" disabled={saving || !outcome || selectedLines.length === 0 ||
-        (outcome === "refund" && (quoteLoading || !allQuotesVerified || refundTotal > availableMoney + 0.009))}>
+        (outcome === "refund" && (quoteLoading || !allQuotesVerified || selectedLines.some(line => Number(verifiedQuote(line)?.maximum_refund || 0) <= 0) || refundTotal > availableMoney + 0.009))}>
         {saving ? "Processing Return…" : requestOnly ? "Submit Return for Approval" : "Record Return"}
       </button>
     </form>

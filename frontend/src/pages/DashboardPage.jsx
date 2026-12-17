@@ -637,7 +637,7 @@ export default function DashboardPage() {
 
   const kpiCards = [
     {
-      label: "Today’s Net Sales",
+      label: "Today’s Sales After Money Back",
       value: `GHS ${formatMoney(dashboardData.todaySalesAmount)}`,
       note: `${dashboardData.todaySales.length} transaction(s) today`,
       icon: "⚡",
@@ -645,7 +645,7 @@ export default function DashboardPage() {
       tone: "gold",
     },
     {
-      label: "Monthly Net Sales",
+      label: "Monthly Sales After Money Back",
       value: `GHS ${formatMoney(dashboardData.monthSalesAmount)}`,
       note: `${dashboardData.monthSales.length} completed sale(s) this month`,
       icon: "📈",
@@ -1356,7 +1356,11 @@ export default function DashboardPage() {
               <div style={{ ...styles.darkMiniGrid, ...(isMobile ? oneColumn : {}),
                 rowGap: 18, columnGap: 16 }}>
                 <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
-                  <span>Net Sales After Recorded Refunds</span>
+                  <span>Net Merchandise Sales</span>
+                  <strong>{financialSummary?.net_merchandise_sales != null ? `GHS ${formatMoney(financialSummary.net_merchandise_sales)}` : "Unavailable"}</strong>
+                </div>
+                <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+                  <span>Invoices Less Actual Money Back</span>
                   <strong>{financialSummary ? `GHS ${formatMoney(financialSummary.net_sales_after_refunds ?? financialSummary.total_sales_amount)}` : "Unavailable"}</strong>
                 </div>
                 <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
@@ -1369,7 +1373,7 @@ export default function DashboardPage() {
                 </div>
                 <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
                   <span>Estimated Net Profit (After Recorded Expenses)</span>
-                  <strong>{financialSummary ? `GHS ${formatMoney(financialSummary.net_profit)}` : "Unavailable"}</strong>
+                  <strong>{financialSummary?.net_profit != null ? `GHS ${formatMoney(financialSummary.net_profit)}` : "Unavailable"}</strong>
                 </div>
                 <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
                   <span>Report Date</span>

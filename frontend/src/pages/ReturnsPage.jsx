@@ -8,7 +8,7 @@ const EMPTY_FORM = {
   product_id: "",
   quantity: "",
   reason: "",
-  return_type: "",
+  return_type: "stock_only",
   refund_amount: "",
   refund_method: "none",
   refund_reference: "",
@@ -66,8 +66,6 @@ export default function ReturnsPage() {
   const estimatedReturnAmount = quoteMatches
     ? Number(refundQuote.maximum_refund || 0)
     : 0;
-  const historicalGrossEstimate =
-    Number(selectedReturnItem?.unit_price || 0) * Number(form.quantity || 0);
 
   useEffect(() => {
     let cancelled = false;
@@ -75,7 +73,7 @@ export default function ReturnsPage() {
     setRefundQuoteError("");
     setRefundQuoteLoading(false);
 
-    if (form.return_type !== "refund" || !selectedSaleId || !selectedReturnItem ||
+    if (!selectedSaleId || !selectedReturnItem ||
         !Number.isInteger(Number(form.quantity)) || Number(form.quantity) <= 0) {
       return undefined;
     }
@@ -476,15 +474,14 @@ export default function ReturnsPage() {
 
             <div className="returns-control-grid">
               <label>
-                What happened when the goods were returned?
+                Was any money paid back to the customer?
                 <select name="return_type" value={form.return_type} onChange={handleFormChange} required>
-                  <option value="" disabled>Choose return outcome</option>
                   <option value="stock_only">Goods returned — customer took no money</option>
                   <option value="refund">Goods returned — customer took money back</option>
                 </select>
               </label>
 
-              {form.return_type === "refund" && (
+              {form.return_type === "refund" && quoteMatches && estimatedReturnAmount > 0 && (
                 <>
                   <label>
                     Amount of Money Returned
@@ -524,16 +521,15 @@ export default function ReturnsPage() {
             </div>
 
             <div className="return-amount-box">
-              <span>{form.return_type === "refund"
-                ? "Maximum money back for these goods (original receipt)"
-                : "Original gross value of returned goods (not money paid out)"}</span>
-              <strong>{form.return_type === "refund" && !quoteMatches ? "—" : formatMoney(form.return_type === "refund" ? estimatedReturnAmount : historicalGrossEstimate)}</strong>
-              {form.return_type === "refund" && refundQuoteLoading && <small>Checking original receipt and previous refunds…</small>}
-              {form.return_type === "refund" && refundQuoteError && <small role="alert">{refundQuoteError}</small>}
+              <span>Returned goods value (original receipt)</span>
+              <strong>{quoteMatches ? formatMoney(refundQuote.estimated_return_amount ?? refundQuote.estimated_refund_amount) : "—"}</strong>
+              {refundQuoteLoading && <small>Checking original receipt…</small>}
+              {refundQuoteError && <small role="alert">Receipt value needs review. {refundQuoteError}</small>}
+              {form.return_type === "refund" && quoteMatches && estimatedReturnAmount <= 0 && <small role="alert">No customer money is available to pay back on this receipt. Select goods only.</small>}
             </div>
 
-            {form.return_type === "stock_only" && <p className="returns-outcome-note">Stock returns to inventory; no money is deducted.</p>}
-            <button type="submit" disabled={saving || !form.return_type || (form.return_type === "refund" && (refundQuoteLoading || !quoteMatches))}>
+            {form.return_type === "stock_only" && <p className="returns-outcome-note">Stock returns to inventory; outstanding receipt balance is reduced by the applicable returned value. Money paid back: GHS 0.00.</p>}
+            <button type="submit" disabled={saving || !form.return_type || (form.return_type === "refund" && (refundQuoteLoading || !quoteMatches || estimatedReturnAmount <= 0))}>
               {saving ? "Processing Return…" : requestOnly ? "Submit Return for Approval" : "Record Return"}
             </button>
           </form>

@@ -158,10 +158,10 @@ async function createReturnRefundRequest(req, res) {
     const productId = positiveInteger(req.body?.product_id);
     const quantity = positiveInteger(req.body?.quantity);
     const reason = cleanText(req.body?.reason, 500);
-    const returnType = cleanText(req.body?.return_type || "refund", 30).toLowerCase();
+    const returnType = cleanText(req.body?.return_type || "stock_only", 30).toLowerCase();
     const isRefund = returnType === "refund";
-    const refundAmount = money(req.body?.refund_amount, -1);
-    const refundMethod = cleanText(req.body?.refund_method, 30).toLowerCase();
+    const refundAmount = money(req.body?.refund_amount ?? (isRefund ? -1 : 0), -1);
+    const refundMethod = cleanText(req.body?.refund_method ?? (isRefund ? "" : "none"), 30).toLowerCase();
     const refundReference = cleanText(req.body?.refund_reference, 180);
 
     if (!branchId || !saleId || !productId || !quantity || !reason) {
@@ -191,7 +191,7 @@ async function createReturnRefundRequest(req, res) {
     const sale = await findSale(connection, saleId, branchId, { forUpdate: true });
     assertActiveSale(sale);
     if (sale.sale_status !== "completed") {
-      throw Object.assign(new Error("Only completed sales can be refunded."), { statusCode: 409 });
+      throw Object.assign(new Error("Only completed sales can be returned."), { statusCode: 409 });
     }
 
     const [itemRows] = await connection.query(
