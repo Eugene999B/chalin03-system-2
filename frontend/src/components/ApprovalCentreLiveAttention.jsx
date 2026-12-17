@@ -136,7 +136,8 @@ export default function ApprovalCentreLiveAttention() {
       requestInFlight = true;
       try {
         const response = await axiosClient.get(
-          "/audit-unlock-requests/operational"
+          "/audit-unlock-requests/operational",
+          { params: { view: "today", page: 1 } }
         );
         const nextCount = pendingRequestCount(response.data);
         const increased = nextCount > currentCount;
