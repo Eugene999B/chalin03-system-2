@@ -25,8 +25,7 @@ function makeLine(item) {
     unit_price: Number(item.unit_price || 0),
     selected: false,
     quantity: "",
-    refund_amount: "0",
-    refundManuallyEdited: false,
+    refund_amount: "",
   };
 }
 
@@ -49,7 +48,7 @@ export default function MultiItemReturnPanel({
   const [lines, setLines] = useState([]);
   const [reason, setReason] = useState("");
   const [outcome, setOutcome] =
-    useState("stock_only");
+    useState("");
 
   const [refundDetails, setRefundDetails] =
     useState(initialRefundDetails);
@@ -66,7 +65,7 @@ export default function MultiItemReturnPanel({
   useEffect(() => {
     setLines((saleItems || []).map(makeLine));
     setReason("");
-    setOutcome("stock_only");
+    setOutcome("");
     setRefundDetails(initialRefundDetails());
     setError("");
   }, [saleId, saleItems, requestOnly]);
@@ -110,12 +109,6 @@ export default function MultiItemReturnPanel({
       if (cancelled) return;
       const next = Object.fromEntries(quotes.map((quote) => [Number(quote.product_id), quote]));
       setRefundQuotes(next);
-      setLines((current) => current.map((line) => {
-        const quote = next[line.product_id];
-        if (!quote || !line.selected || line.refundManuallyEdited ||
-            Number(quote.quantity) !== Number(line.quantity)) return line;
-        return { ...line, refund_amount: Number(quote.maximum_refund).toFixed(2) };
-      }));
     }).catch((requestError) => {
       if (!cancelled) setQuoteError(
         requestError?.response?.data?.message ||
@@ -156,6 +149,11 @@ export default function MultiItemReturnPanel({
       0
     );
 
+  const allQuotesVerified = selectedLines.length > 0 && selectedLines.every(line => verifiedQuote(line));
+  const availableMoney = allQuotesVerified
+    ? Math.min(...selectedLines.map(line => Number(verifiedQuote(line).amount_collected_available || 0)))
+    : null;
+
   function selectLine(productId, selected) {
     setLines((current) =>
       current.map((line) => {
@@ -175,8 +173,7 @@ export default function MultiItemReturnPanel({
           ...line,
           selected,
           quantity,
-          refund_amount: "0",
-          refundManuallyEdited: false,
+          refund_amount: "",
         };
       })
     );
@@ -198,8 +195,7 @@ export default function MultiItemReturnPanel({
         return {
           ...line,
           quantity: value,
-          refund_amount: "0",
-          refundManuallyEdited: false,
+          refund_amount: "",
         };
       })
     );
@@ -216,7 +212,6 @@ export default function MultiItemReturnPanel({
           ? {
               ...line,
               refund_amount: value,
-              refundManuallyEdited: true,
             }
           : line
       )
@@ -229,21 +224,18 @@ export default function MultiItemReturnPanel({
     setLines((current) =>
       current.map((line) => ({
         ...line,
-        refund_amount: "0",
-        refundManuallyEdited: false,
+        refund_amount: "",
       }))
     );
 
-    if (value === "stock_only") {
-      setRefundDetails(initialRefundDetails());
-    }
+    setRefundDetails(initialRefundDetails());
   }
 
   function changeRefundDetails(event) {
     setRefundDetails((current) => ({
       ...current,
-      [event.target.name]:
-        event.target.value,
+      [event.target.name]: event.target.value,
+      ...(event.target.name === "refund_method" ? { refund_reference: "" } : {}),
     }));
   }
 
@@ -254,6 +246,10 @@ export default function MultiItemReturnPanel({
 
     if (!selectedLines.length) {
       return "Select at least one returned product.";
+    }
+
+    if (!["stock_only", "refund"].includes(outcome)) {
+      return "Choose what happened when the customer returned the goods.";
     }
 
     if (!reason.trim()) {
@@ -296,7 +292,7 @@ export default function MultiItemReturnPanel({
           ) ||
           refundAmount <= 0
         ) {
-          return `${line.product_name}: enter the amount refunded.`;
+          return `${line.product_name}: enter the actual amount of money returned.`;
         }
 
         if (
@@ -328,7 +324,7 @@ export default function MultiItemReturnPanel({
           refundDetails.refund_method
         )
       ) {
-        return "Choose the refund channel.";
+        return "Choose how the customer receives their money back.";
       }
 
       if (
@@ -430,11 +426,11 @@ export default function MultiItemReturnPanel({
     return (
       <section className="section-card returns-batch-panel">
         <span className="returns-batch-badge">
-          Multi-item return
+          Single or multiple products
         </span>
 
         <h2>
-          Return Several Products Together
+          Record customer return
         </h2>
 
         <p>
@@ -451,15 +447,15 @@ export default function MultiItemReturnPanel({
       onSubmit={submitReturns}
     >
       <span className="returns-batch-badge">
-        Multi-item return
+        Single or multiple products
       </span>
 
       <h2>
-        Return Several Products Together
+        Record customer return
       </h2>
 
       <p className="returns-batch-intro">
-        Select every returned product and quantity for{" "}
+        Select the returned products and quantities for{" "}
         <strong>
           {storeCode} — {storeName}
         </strong>.
@@ -479,8 +475,6 @@ export default function MultiItemReturnPanel({
         {lines.map((line) => {
           const unavailable =
             line.remaining_quantity <= 0 || line.active_refund_request_count > 0;
-          const quote = verifiedQuote(line);
-
           return (
             <article
               key={line.product_id}
@@ -542,32 +536,6 @@ export default function MultiItemReturnPanel({
                       }
                     />
                   </label>
-
-                  {requestOnly && outcome === "stock_only" && <p>Stock-only returns require manager or administrator approval. No stock changes or refund payouts occur before approval.</p>}
-      {outcome === "refund" ? (
-                    <label>
-                      Refund amount
-                      <input
-                        type="number"
-                        min="0.01"
-                        step="0.01"
-                        max={quote ? Number(quote.maximum_refund) : undefined}
-                        value={
-                          line.refund_amount
-                        }
-                        onChange={(event) =>
-                          changeRefund(
-                            line.product_id,
-                            event.target
-                              .value
-                          )
-                        }
-                      />
-                      {quote && (
-                        <small>Server-verified limit: {formatMoney(quote.maximum_refund)}</small>
-                      )}
-                    </label>
-                  ) : null}
                 </div>
               ) : null}
             </article>
@@ -590,8 +558,9 @@ export default function MultiItemReturnPanel({
         </label>
 
         <label>
-          Return outcome
+          What happened when the goods were returned?
           <select
+            required
             value={outcome}
             onChange={(event) =>
               changeOutcome(
@@ -599,30 +568,42 @@ export default function MultiItemReturnPanel({
               )
             }
           >
-            <option value="stock_only">
-              Stock only — no money returned
-            </option>
-
-            <option value="refund">
-              {requestOnly ? "Financial refund — send for review" : "Financial refund — record now"}
-            </option>
+            <option value="" disabled>Choose return outcome</option>
+            <option value="stock_only">Goods returned — customer took no money</option>
+            <option value="refund">Goods returned — customer took money back</option>
           </select>
         </label>
       </div>
 
+      {outcome === "stock_only" && <p className="returns-outcome-note">Returned goods go back into stock. No money is deducted.</p>}
       {outcome === "refund" ? (
         <section className="returns-batch-approval">
-          <h3>
-            {requestOnly ? "Manager or administrator approval" : "Automatic approval"}
-          </h3>
-          <p>
-            {requestOnly ? "Track this request in the Approval Centre. Stock and money change only after approval." : "Check each amount before submitting. Your refunds are recorded immediately."}
-            {manager && " The Boss, administrators and auditor are notified."}
-          </p>
+          <h3>Money returned to customer</h3>
+          <p>Enter the actual money being paid back for each returned product. The maximum is based on the original receipt and money already collected.</p>
+          <div className="returns-payout-lines">
+            {selectedLines.map(line => {
+              const quote = verifiedQuote(line);
+              return <article key={line.product_id} className="returns-batch-line">
+                <strong>{line.product_name} · {line.quantity} unit(s)</strong>
+                <label className="returns-payout-field">
+                  Amount of money returned (GHS)
+                  <input type="number" min="0.01" step="0.01" required
+                    max={quote ? Number(quote.maximum_refund) : undefined}
+                    value={line.refund_amount}
+                    onChange={event => changeRefund(line.product_id, event.target.value)} />
+                </label>
+                {quote && <div className="returns-quote-actions">
+                  <small>Maximum: {formatMoney(quote.maximum_refund)}</small>
+                  <button type="button" className="secondary-button returns-use-maximum" disabled={Number(quote.maximum_refund) <= 0}
+                    onClick={() => changeRefund(line.product_id, Number(quote.maximum_refund).toFixed(2))}>Use maximum</button>
+                </div>}
+              </article>;
+            })}
+          </div>
 
           <div className="returns-control-grid">
             <label>
-              Refund channel
+              How was the money returned?
               <select
                 name="refund_method"
                 value={
@@ -633,13 +614,13 @@ export default function MultiItemReturnPanel({
                 }
               >
                 <option value="none">
-                  Select channel
+                  Choose payment method
                 </option>
                 <option value="cash">
-                  Cash
+                  Cash (customer took cash)
                 </option>
                 <option value="momo">
-                  Mobile Money
+                  Mobile Money (MoMo)
                 </option>
                 <option value="bank">
                   Bank
@@ -651,7 +632,7 @@ export default function MultiItemReturnPanel({
             </label>
 
             <label>
-              Refund reference
+              Payment reference
               <input
                 name="refund_reference"
                 value={
@@ -676,42 +657,28 @@ export default function MultiItemReturnPanel({
         </div>
 
         <div>
-          <span>Estimated value</span>
+          <span>{outcome === "refund" ? "Original receipt value of goods" : "Original gross value of goods"}</span>
           <strong>
-            {formatMoney(
-              estimatedTotal
-            )}
+            {outcome === "refund" && !allQuotesVerified ? "—" : formatMoney(estimatedTotal)}
           </strong>
         </div>
 
         <div>
-          <span>Total refund</span>
+          <span>Money returned</span>
           <strong>
-            {formatMoney(
-              outcome === "refund"
-                ? refundTotal
-                : 0
-            )}
+            {!outcome ? "Choose outcome" : outcome === "refund" && selectedLines.some(line => line.refund_amount === "") ? "Enter amount" : formatMoney(outcome === "refund" ? refundTotal : 0)}
           </strong>
         </div>
       </div>
 
-      <button
-        type="submit"
-        disabled={
-          saving ||
-          selectedLines.length === 0 ||
-          (outcome === "refund" && (quoteLoading || selectedLines.some((line) => !verifiedQuote(line))))
-        }
-      >
-        {saving
-          ? outcome === "refund"
-            ? requestOnly ? "Sending Approval Requests…" : "Recording Refunds…"
-            : "Saving Selected Returns…"
-          : outcome === "refund"
-          ? requestOnly ? `Send ${selectedLines.length || ""} Refund Request${selectedLines.length === 1 ? "" : "s"} for Approval`
-            : `Record ${selectedLines.length || ""} Refund${selectedLines.length === 1 ? "" : "s"} Now`
-          : requestOnly ? `Submit ${selectedLines.length || ""} Stock Return(s) for Approval` : `Save ${selectedLines.length || ""} Selected Return${selectedLines.length === 1 ? "" : "s"}`}
+      {outcome === "refund" && availableMoney !== null && <p className={refundTotal > availableMoney + 0.009 ? "error-box" : "returns-outcome-note"}>Money available from this receipt: {formatMoney(availableMoney)}. {refundTotal > availableMoney + 0.009 ? "Reduce the total money back before submitting." : ""}</p>}
+      <p className="returns-outcome-note">
+        {requestOnly ? "Submit the return for manager or administrator approval. Stock and money will change only after approval." : "The return will be recorded when you submit."}
+        {manager && outcome === "refund" && " The Boss, administrators and auditor are notified of money-back returns."}
+      </p>
+      <button type="submit" disabled={saving || !outcome || selectedLines.length === 0 ||
+        (outcome === "refund" && (quoteLoading || !allQuotesVerified || refundTotal > availableMoney + 0.009))}>
+        {saving ? "Processing Return…" : requestOnly ? "Submit Return for Approval" : "Record Return"}
       </button>
     </form>
   );
