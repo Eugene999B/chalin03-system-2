@@ -846,13 +846,14 @@ async function calculateClosingSummary(branchId, closingDate, cashControlSource 
 
   const returnCount = returns.length;
   const returnQuantity = returns.reduce((sum, item) => sum + Number(item.quantity || 0), 0);
+  const financialRefunds = returns.filter((item) => item.return_type === "refund");
   const refundTotal = toMoney(
-    returns.reduce((sum, item) => sum + Number(item.refund_amount || 0), 0)
+    financialRefunds.reduce((sum, item) => sum + Number(item.refund_amount || 0), 0)
   );
-  const refundCash = toMoney(returns.filter((item) => item.refund_method === "cash").reduce((sum, item) => sum + Number(item.refund_amount || 0), 0));
-  const refundMomo = toMoney(returns.filter((item) => item.refund_method === "momo").reduce((sum, item) => sum + Number(item.refund_amount || 0), 0));
-  const refundBank = toMoney(returns.filter((item) => item.refund_method === "bank").reduce((sum, item) => sum + Number(item.refund_amount || 0), 0));
-  const refundOther = toMoney(returns.filter((item) => item.refund_method === "other").reduce((sum, item) => sum + Number(item.refund_amount || 0), 0));
+  const refundCash = toMoney(financialRefunds.filter((item) => item.refund_method === "cash").reduce((sum, item) => sum + Number(item.refund_amount || 0), 0));
+  const refundMomo = toMoney(financialRefunds.filter((item) => item.refund_method === "momo").reduce((sum, item) => sum + Number(item.refund_amount || 0), 0));
+  const refundBank = toMoney(financialRefunds.filter((item) => item.refund_method === "bank").reduce((sum, item) => sum + Number(item.refund_amount || 0), 0));
+  const refundOther = toMoney(financialRefunds.filter((item) => item.refund_method === "other").reduce((sum, item) => sum + Number(item.refund_amount || 0), 0));
 
   const saleCashReceived = toMoney(
     salesTransactions.reduce((sum, sale) => sum + Number(sale.cash_received || 0), 0)
@@ -1164,8 +1165,8 @@ function buildReconciliation(summary, counted) {
   };
 }
 
-function getClosingStatus(existingClosing, differenceTotal) {
-  const balanced = Math.abs(Number(differenceTotal || 0)) < 0.01;
+function getClosingStatus(existingClosing, differenceTotal, channelVariance = false) {
+  const balanced = !channelVariance && Math.abs(Number(differenceTotal || 0)) < 0.01;
 
   if (existingClosing) {
     if (Number(existingClosing.stale_after_close || 0) === 1) {
@@ -1184,10 +1185,11 @@ function getClosingStatus(existingClosing, differenceTotal) {
 }
 
 async function buildClosingReportData(branchId, closingDate, countedSource = {}) {
-  const summary = await calculateClosingSummary(branchId, closingDate, countedSource);
   const existingClosing = await getExistingClosing(branchId, closingDate);
+  const summary = await calculateClosingSummary(branchId, closingDate, existingClosing || {});
   const revisions = await getClosingRevisions(existingClosing, branchId);
-  const counted = getCountedSnapshot(summary, existingClosing, countedSource);
+  // A finalized report always uses the persisted, approved counts. Query parameters are draft preview only.
+  const counted = getCountedSnapshot(summary, existingClosing, existingClosing || countedSource);
 
   if (!counted) {
     const error = new Error("Counted amounts must be valid non-negative numbers.");
@@ -1208,7 +1210,8 @@ async function buildClosingReportData(branchId, closingDate, countedSource = {})
   const reconciliation = buildReconciliation(reconciliationSummary, counted);
   const status = getClosingStatus(
     existingClosing,
-    reconciliation.difference_total
+    reconciliation.difference_total,
+    reconciliation.rows.some(row => Math.abs(row.difference) >= 0.01)
   );
   const snapshotDifference = existingClosing
     ? toMoney(summary.expected_total - Number(existingClosing.expected_total || 0))
@@ -1221,12 +1224,12 @@ async function buildClosingReportData(branchId, closingDate, countedSource = {})
     reconciliation,
     status,
     notes: cleanText(
-      existingClosing?.notes || countedSource.notes || "",
+      (existingClosing ? existingClosing.notes : countedSource.notes) || "",
       5000
     ),
-    cash_controls: getCashControls(existingClosing || countedSource),
-    denominations: parseDenominations(existingClosing?.denomination_json || countedSource.denominations),
-    denomination_total: toMoney(existingClosing?.denomination_total ?? calculateDenominationTotal(parseDenominations(countedSource.denominations)) ?? 0),
+    cash_controls: getCashControls(existingClosing || {}),
+    denominations: parseDenominations(existingClosing ? existingClosing.denomination_json : countedSource.denominations),
+    denomination_total: toMoney(existingClosing ? existingClosing.denomination_total : calculateDenominationTotal(parseDenominations(countedSource.denominations))),
     snapshot_difference: snapshotDifference,
     revisions,
   };
@@ -2889,7 +2892,7 @@ function createDailyClosingWordHtml(reportData) {
 router.get(
   "/summary",
   requireAuth,
-  requireRole("admin", "manager"),
+  storeOperator("daily_closing"),
   async (req, res) => {
     try {
       const branchId = getBranchId(req);
@@ -2903,7 +2906,7 @@ router.get(
       }
 
       const existingClosing = await getExistingClosing(branchId, closingDate);
-      const controlSource = existingClosing || req.query;
+      const controlSource = existingClosing || {};
       const summary = await calculateClosingSummary(branchId, closingDate, controlSource);
       const currentVsSavedDifference = existingClosing
         ? toMoney(summary.expected_total - Number(existingClosing.expected_total || 0))
@@ -2915,6 +2918,7 @@ router.get(
         already_closed: Boolean(existingClosing),
         existing_closing: existingClosing,
         current_vs_saved_difference: currentVsSavedDifference,
+        submission: await closingSubmission(req, branchId, closingDate, existingClosing),
         summary,
       });
     } catch (error) {
@@ -2934,7 +2938,7 @@ router.get(
 router.get(
   "/export.xlsx",
   requireAuth,
-  requireRole("admin", "manager", "auditor"),
+  storeOperator("daily_closing"),
   async (req, res) => {
     try {
       const branchId = getBranchId(req);
@@ -2947,6 +2951,9 @@ router.get(
         });
       }
 
+      if (!canPostDirectly(req) && req.user.role !== "auditor" && !await getExistingClosing(branchId, closingDate)) {
+        return res.status(409).json({ status: "error", message: "The closing must be approved before downloading the official report." });
+      }
       const reportData = await buildClosingReportData(
         branchId,
         closingDate,
@@ -2984,7 +2991,7 @@ router.get(
 router.get(
   "/report.pdf",
   requireAuth,
-  requireRole("admin", "manager", "auditor"),
+  storeOperator("daily_closing"),
   async (req, res) => {
     try {
       const branchId = getBranchId(req);
@@ -2997,6 +3004,9 @@ router.get(
         });
       }
 
+      if (!canPostDirectly(req) && req.user.role !== "auditor" && !await getExistingClosing(branchId, closingDate)) {
+        return res.status(409).json({ status: "error", message: "The closing must be approved before downloading the official report." });
+      }
       const reportData = await buildClosingReportData(
         branchId,
         closingDate,
@@ -3036,7 +3046,7 @@ router.get(
 router.get(
   "/report.doc",
   requireAuth,
-  requireRole("admin", "manager", "auditor"),
+  storeOperator("daily_closing"),
   async (req, res) => {
     try {
       const branchId = getBranchId(req);
@@ -3049,6 +3059,9 @@ router.get(
         });
       }
 
+      if (!canPostDirectly(req) && req.user.role !== "auditor" && !await getExistingClosing(branchId, closingDate)) {
+        return res.status(409).json({ status: "error", message: "The closing must be approved before downloading the official report." });
+      }
       const reportData = await buildClosingReportData(
         branchId,
         closingDate,
@@ -3083,7 +3096,7 @@ router.get(
 router.get(
   "/",
   requireAuth,
-  requireRole("admin", "manager"),
+  storeOperator("daily_closing"),
   async (req, res) => {
     try {
       const branchId = getBranchId(req);
@@ -3106,12 +3119,15 @@ router.get(
         [branchId]
       );
 
+      if (!canPostDirectly(req)) {
+        return res.json({ status: "success", branch_id: branchId, closings, control_summary: null });
+      }
       const [controlRows] = await pool.query(
         `SELECT
           COUNT(*) AS closing_count,
           SUM(CASE WHEN difference_total < -0.009 THEN 1 ELSE 0 END) AS shortage_count,
           COALESCE(SUM(CASE WHEN difference_total < -0.009 THEN ABS(difference_total) ELSE 0 END), 0) AS shortage_total,
-          SUM(CASE WHEN ABS(difference_total) >= 0.01 THEN 1 ELSE 0 END) AS variance_count,
+          SUM(CASE WHEN ABS(difference_total) >= 0.01 OR ABS(cash_counted - expected_cash) >= 0.01 OR ABS(momo_counted - expected_momo) >= 0.01 OR ABS(bank_counted - expected_bank) >= 0.01 OR ABS(other_counted - expected_other) >= 0.01 THEN 1 ELSE 0 END) AS variance_count,
           SUM(CASE WHEN stale_after_close = 1 THEN 1 ELSE 0 END) AS changed_after_close_count,
           SUM(CASE WHEN counted_confirmed = 0 THEN 1 ELSE 0 END) AS legacy_unconfirmed_count,
           SUM(CASE WHEN counted_confirmed = 1 AND verification_status <> 'verified' THEN 1 ELSE 0 END) AS awaiting_verification_count
@@ -3522,7 +3538,8 @@ router.post(
         });
       }
 
-      if (Math.abs(Number(closing.difference_total || 0)) >= 0.01 && !verificationNotes) {
+      if ((Math.abs(Number(closing.difference_total || 0)) >= 0.01 ||
+          ["cash", "momo", "bank", "other"].some(key => Math.abs(toMoney(Number(closing[key + "_counted"]) - Number(closing["expected_" + key]))) >= 0.01)) && !verificationNotes) {
         await connection.rollback();
         return res.status(400).json({
           status: "error",
@@ -3637,36 +3654,48 @@ router.post(
   }
 );
 
-// Sales Personnel can check the state of a day without access to accounting
-// history, exports, management verification or expected channel balances.
+// Only the submitting employee or a reviewer may see unposted count details.
+async function closingSubmission(req, branchId, date, existingClosing) {
+  if (existingClosing) return { state: "closed" };
+  const [rows] = await pool.query(
+    "SELECT requested_by, requested_action, execution_status, review_notes, approval_amount, approval_payload_json, " +
+    "expires_at <= NOW() AS expired FROM audit_unlock_requests " +
+    "WHERE branch_id = ? AND approval_kind = 'daily_closing' AND entity_id = ? ORDER BY id DESC LIMIT 1",
+    [branchId, Number(date.replaceAll("-", ""))]
+  );
+  const latest = rows[0];
+  if (!latest) return { state: "open" };
+  // An executed request without a persisted closing must not present as closed.
+  const state = latest.expired && ["pending","failed"].includes(latest.execution_status)
+    ? "expired" : latest.execution_status === "executed" ? "open" : latest.execution_status;
+  const canSee = Number(latest.requested_by) === Number(req.user.id) || canPostDirectly(req);
+  let count = null;
+  if (canSee && ["pending","executing","failed"].includes(state)) {
+    const payload = typeof latest.approval_payload_json === "string"
+      ? JSON.parse(latest.approval_payload_json) : latest.approval_payload_json;
+    if (payload) count = {
+      cash_counted: payload.cash_counted, momo_counted: payload.momo_counted,
+      bank_counted: payload.bank_counted, other_counted: payload.other_counted,
+      denomination_json: JSON.stringify(payload.denominations || {}),
+      counted_confirmed: payload.counted_confirmed, notes: payload.notes,
+    };
+  }
+  return {
+    state,
+    request_code: canSee ? /^\[([^\]]+)\]/.exec(latest.requested_action)?.[1] : undefined,
+    counted: canSee ? Number(latest.approval_amount) : undefined,
+    reason: canSee && state === "rejected" ? latest.review_notes : undefined,
+    count,
+  };
+}
+
 router.get("/submission", requireAuth, storeOperator("daily_closing"), async (req, res, next) => {
   const date = req.query.date || todayDateString();
   if (!isClosingDate(date)) return res.status(400).json({ status: "error", message: "Choose a valid business date." });
   const branchId = getBranchId(req);
   try {
-    const [closed] = await pool.query(
-      "SELECT id FROM daily_closings WHERE branch_id = ? AND closing_date = ? LIMIT 1",
-      [branchId, date]
-    );
-    if (closed.length) return res.json({ status: "success", state: "closed" });
-    const [rows] = await pool.query(
-      "SELECT requested_by, requested_action, execution_status, review_notes, approval_amount, " +
-      "expires_at <= NOW() AS expired FROM audit_unlock_requests " +
-      "WHERE branch_id = ? AND approval_kind = 'daily_closing' AND entity_id = ? ORDER BY id DESC LIMIT 1",
-      [branchId, Number(date.replaceAll("-", ""))]
-    );
-    const latest = rows[0];
-    if (!latest) return res.json({ status: "success", state: "open" });
-    if (latest.execution_status === "executed") return res.json({ status: "success", state: "closed" });
-    const state = latest.expired && ["pending","failed"].includes(latest.execution_status)
-      ? "expired" : latest.execution_status;
-    const own = Number(latest.requested_by) === Number(req.user.id);
-    return res.json({
-      status: "success", state,
-      request_code: own ? /^\[([^\]]+)\]/.exec(latest.requested_action)?.[1] : undefined,
-      counted: own ? Number(latest.approval_amount) : undefined,
-      reason: own && state === "rejected" ? latest.review_notes : undefined,
-    });
+    const existing = await getExistingClosing(branchId, date);
+    return res.json({ status: "success", ...await closingSubmission(req, branchId, date, existing) });
   } catch (error) {
     next(error);
   }
@@ -3883,12 +3912,15 @@ async function recordClosing(req) {
       });
     }
 
-    if (Math.abs(differenceTotal) >= 0.01 && !cleanedNotes) {
+    const channelVariance = [countedCash - summary.expected_cash, countedMomo - summary.expected_momo,
+      countedBank - summary.expected_bank, countedOther - summary.expected_other]
+      .some(value => Math.abs(toMoney(value)) >= 0.01);
+    if (channelVariance && !cleanedNotes) {
       await connection.rollback();
       return storeResult(400, {
         status: "error",
         message:
-          "A closing note is required when counted money does not match the expected total.",
+          "A closing note is required when any counted payment channel differs from its expected amount.",
       });
     }
 
@@ -4046,7 +4078,7 @@ async function recordClosing(req) {
 
     const createdClosing = createdRows[0] || {};
     const baseMessage =
-      Math.abs(differenceTotal) < 0.01
+      !channelVariance
         ? "Daily closing saved and balanced successfully."
         : "Daily closing saved with a recorded variance.";
 

@@ -41,7 +41,7 @@ function kindLabel(value) {
     expense_create: "Expense",
     purchase_create: "Stock purchase",
     daily_closing: "Daily closing",
-    return_refund: "Customer Refund",
+    return_refund: "Customer Return / Refund",
     sale_edit: "Completed Sale Edit",
     sale_void: "Void Completed Sale",
     product_price_change: "Product Price Change",
@@ -67,16 +67,24 @@ function StoreRequestDetails({ request }) {
       ))}
     </div>;
   }
+  if (request.approval_kind === "return_refund") {
+    return <div className="approval-store-details">
+      <strong>{data.return_type === "stock_only" ? "Stock only — no money returned" : "Financial refund"}</strong>
+      <p>Quantity: {data.quantity} · Refund: {formatMoney(data.refund_amount)} {data.return_type === "refund" && `· ${data.refund_method?.toUpperCase()}`}</p>
+      {data.refund_reference && <p>Reference: {data.refund_reference}</p>}
+    </div>;
+  }
   if (request.approval_kind !== "daily_closing") return null;
   const expected = data.expected;
   const variance = Number((Number(request.approval_amount) - Number(expected?.total)).toFixed(2));
+  const channelVariance = expected && ["cash", "momo", "bank", "other"].some(key => Math.abs(Number(data[key + "_counted"]) - Number(expected[key])) >= 0.01);
   return <div className="approval-store-details">
     <strong>Business date · {data.closing_date}</strong>
     {[["cash","Cash"],["momo","MoMo"],["bank","Bank"],["other","Other"]].map(([key,label]) =>
       <p key={key}>{label} · {formatMoney(data[key + "_counted"])}
         {expected && <span> counted / {formatMoney(expected[key])} expected</span>}
       </p>)}
-    {expected && <strong>{variance === 0 ? "Balanced" : (variance < 0 ? "Short by " : "Over by ") + formatMoney(Math.abs(variance))}</strong>}
+    {expected && <strong>{variance === 0 ? (channelVariance ? "Net zero, but payment channels differ" : "Balanced") : (variance < 0 ? "Short by " : "Over by ") + formatMoney(Math.abs(variance))}</strong>}
   </div>;
 }
 
