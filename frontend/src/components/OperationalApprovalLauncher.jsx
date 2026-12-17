@@ -70,7 +70,7 @@ function StoreRequestDetails({ request }) {
   if (request.approval_kind === "return_refund") {
     return <div className="approval-store-details">
       <strong>{data.return_type === "stock_only" ? "Goods returned — no money taken" : "Goods returned — customer took money back"}</strong>
-      <p>Quantity: {data.quantity} · Money returned: {formatMoney(data.refund_amount)} {data.return_type === "refund" && `· ${data.refund_method?.toUpperCase()}`}</p>
+      <p>Quantity: {data.quantity} · Money paid back: {formatMoney(data.refund_amount)} {data.return_type === "refund" && `· ${data.refund_method?.toUpperCase()}`}</p>
       {data.refund_reference && <p>Reference: {data.refund_reference}</p>}
     </div>;
   }
@@ -818,7 +818,7 @@ export default function OperationalApprovalLauncher() {
                               <p>Selling: {formatMoney(request.approval_payload.before?.selling_price)} → {formatMoney(request.approval_payload.after?.selling_price)}</p>
                               <small>Only this store's live master price will change upon approval. Old receipts are not rewritten.</small>
                             </div>
-                          ) : <p><strong>Amount / value:</strong> {formatMoney(request.approval_amount)}</p>}
+                          ) : request.approval_kind === "return_refund" ? null : <p><strong>Amount / value:</strong> {formatMoney(request.approval_amount)}</p>}
                           <StoreRequestDetails request={request} />
                           <p><strong>Details:</strong> {request.reason || request.requested_action}</p>
                           {request.review_notes ? <p><strong>Review note:</strong> {request.review_notes}</p> : null}

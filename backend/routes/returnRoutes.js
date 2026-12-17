@@ -1097,7 +1097,7 @@ async function executeApprovedReturn(claim) {
     json(value) { result = value; return value; },
   });
   if (status >= 400 || !result) {
-    throw Object.assign(new Error(result?.message || "Approved return could not be saved."), { statusCode: status >= 400 ? status : 500 });
+    throw Object.assign(new Error(result?.message || "Approved return could not be saved."), { statusCode: status >= 400 ? status : 500, code: result?.code });
   }
   return result;
 }

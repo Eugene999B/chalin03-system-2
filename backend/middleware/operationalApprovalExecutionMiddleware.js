@@ -153,6 +153,8 @@ async function operationalApprovalExecutionMiddleware(req, res, next) {
     };
 
     req.approvalExecution = {
+      execution_token_hash: tokenHash,
+      approval_payload_hash: request.approval_payload_hash,
       request_id: request.id,
       request_code: request.request_code,
       approval_kind: request.approval_kind,
