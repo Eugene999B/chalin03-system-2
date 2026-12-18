@@ -586,7 +586,7 @@ async function createSaleEditRequest(req, res) {
       pending_approval: true,
       duplicate: created.duplicate,
       message: created.duplicate
-        ? "This sale-edit request is already waiting for independent approval."
+        ? "This sale-edit request is already waiting for manager or administrator approval."
         : "Sale-edit request sent for authorized review. The original sale remains unchanged until approval.",
       request: {
         id: created.request.id,

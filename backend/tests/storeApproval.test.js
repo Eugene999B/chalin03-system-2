@@ -40,7 +40,7 @@ test("staff entry permissions never imply review authority or direct posting", (
     assert.equal(managerCanReviewRequest("manager", 93, request), false);
     assert.equal(managerCanReviewRequest("manager", 17, { ...request, requested_by_role: "manager" }), false);
   }
-  for (const restricted of ["sale_void", "sale_edit", "product_delete"]) {
+  for (const restricted of ["sale_void", "product_delete"]) {
     assert.equal(MANAGER_KINDS.has(restricted), false);
   }
 });
