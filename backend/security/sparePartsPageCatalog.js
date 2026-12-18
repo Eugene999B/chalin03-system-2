@@ -337,21 +337,6 @@ const SPARE_PARTS_PAGES = Object.freeze([
     "permission": "page.spare_parts.notifications.view"
   },
   {
-    "id": "change_password",
-    "label": "Change Password",
-    "path": "/change-password",
-    "group": "Everyday tools",
-    "roles": [
-      "admin",
-      "manager",
-      "cashier",
-      "auditor",
-      "staff"
-    ],
-    "gate": null,
-    "permission": "page.spare_parts.change_password.view"
-  },
-  {
     "id": "help",
     "label": "Help / User Guide",
     "path": "/help",

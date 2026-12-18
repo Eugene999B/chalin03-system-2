@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { useAuth } from "../context/AuthContext";
+import SidebarAccountIcon from "./SidebarAccountIcon";
 
 const INSTALL_STORAGE_KEY = "chalin03_app_installed";
 
@@ -34,22 +34,6 @@ function saveInstalledStatus() {
 }
 
 export default function InstallAppButton() {
-  const { user, branchCode, branchName } = useAuth();
-
-  const currentStoreCode =
-    branchCode ||
-    user?.branch_code ||
-    user?.selected_branch?.branch_code ||
-    user?.selected_branch?.code ||
-    "STORE";
-
-  const currentStoreName =
-    branchName ||
-    user?.branch_name ||
-    user?.selected_branch?.branch_name ||
-    user?.selected_branch?.name ||
-    "Selected Store";
-
   const [installPrompt, setInstallPrompt] = useState(null);
   const [isInstalled, setIsInstalled] = useState(false);
   const [message, setMessage] = useState("");
@@ -134,47 +118,21 @@ export default function InstallAppButton() {
   }
 
   return (
-    <div style={{ marginBottom: "10px" }}>
+    <div className="compact-account-install">
       <button
         type="button"
+        className="compact-account-action install-app-button"
         onClick={handleInstallClick}
         disabled={isInstalled}
-        title={`Install Chalin 03 app. Current store: ${currentStoreCode} — ${currentStoreName}`}
-        style={{
-          width: "100%",
-          border: "none",
-          borderRadius: "9px",
-          padding: "11px 12px",
-          background: isInstalled ? "#16a34a" : "#e0ba28",
-          color: isInstalled ? "#ffffff" : "#07182c",
-          fontWeight: "900",
-          cursor: isInstalled ? "default" : "pointer",
-        }}
       >
-        {isInstalled ? "App Installed ✓" : "Install App"}
+        <span className="compact-account-icon"><SidebarAccountIcon name={isInstalled?"installed":"install"}/></span>
+        <span className="compact-account-action-copy">
+          <strong>{isInstalled ? "App installed" : "Install app"}</strong>
+          <small>{isInstalled?"Available on this device":"Add Chalin 03 to your home screen"}</small>
+        </span>
+        {!isInstalled&&<span className="compact-account-action-arrow"><SidebarAccountIcon name="right"/></span>}
       </button>
-
-      {message && (
-        <div
-          style={{
-            marginTop: "8px",
-            padding: "10px",
-            borderRadius: "9px",
-            background: isInstalled
-              ? "rgba(22, 163, 74, 0.18)"
-              : "rgba(255,255,255,0.08)",
-            color: "rgba(255,255,255,0.9)",
-            fontSize: "12px",
-            lineHeight: "1.5",
-          }}
-        >
-          {message}
-          <br />
-          <strong>
-            Current store: {currentStoreCode} — {currentStoreName}
-          </strong>
-        </div>
-      )}
+      {message&&<p className="compact-account-install-note" role="status">{message}</p>}
     </div>
   );
 }

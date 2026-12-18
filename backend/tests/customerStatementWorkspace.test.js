@@ -65,6 +65,8 @@ test("desktop sidebar removes duplicate command card and uses compact sections",
   assert.match(sidebarNavigation, /aria-expanded/);
   assert.match(sidebarNavigation, /active-section/);
   assert.match(sidebarAccount, /InstallAppButton/);
-  assert.match(sidebarAccount, /Change Password/);
+  assert.doesNotMatch(sidebarAccount, /Change Password/);
+  assert.match(sidebarAccount, /Account security/);
+  assert.match(sidebarAccount, /Passkeys &amp; devices/);
   assert.match(sidebarAccount, /Logout/);
 });

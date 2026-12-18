@@ -179,6 +179,7 @@ export default function BusinessWorkspaceLayout({
                     <NavLink
                       key={`${item.title}:${item.path}`}
                       to={item.path}
+                      state={item.path==="/account-security"?{returnTo:location.pathname+location.search}:undefined}
                       end={Boolean(item.end)}
                       aria-current={active ? "page" : undefined}
                       className={() => `bwl-nav-item ${active ? "is-active" : ""}`}

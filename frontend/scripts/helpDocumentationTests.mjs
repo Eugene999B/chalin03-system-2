@@ -15,7 +15,7 @@ assert.match(spareHelp, /New Spare Parts installment sales are retired/);
 assert.doesNotMatch(spareHelp, /Choose Installment Sale/);
 assert.match(spareHelp, /Request → Approve → Dispatch → Receive/);
 assert.match(spareHelp, /signed Full System Backups/);
-assert.match(spareHelp, /password-only sign-in/);
+assert.match(spareHelp, /passwordless sign-in/);
 
 assert.match(workspaceHelp, /Mining Operations User Guide/);
 assert.match(workspaceHelp, /Equipment Sales & Hire User Guide/);

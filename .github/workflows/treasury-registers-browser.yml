@@ -41,6 +41,9 @@ jobs:
       - name: Verify private stock count ownership, sharing and revocation
         run: npx playwright test e2e/blindCountPrivacy.spec.js
 
+      - name: Verify passwordless account menu and responsive layout
+        run: npx playwright test e2e/passwordlessAccountMenu.spec.js
+
       - name: Upload browser evidence
         if: always()
         uses: actions/upload-artifact@v4

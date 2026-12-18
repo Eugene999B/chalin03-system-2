@@ -160,9 +160,9 @@ const navigationSections = [
         icon: "\u{2753}",
       },
       {
-        title: "Change Password",
-        description: "Update your secure account password",
-        path: "/mining/change-password",
+        title: "Account Security",
+        description: "Manage Authenticator, recovery codes and passkeys",
+        path: "/account-security",
         icon: "\u{1F510}",
       },
     ],
