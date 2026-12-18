@@ -626,6 +626,7 @@ async function claimOperationalRequest({ req, requestId, password, reviewNote, a
       request.approval_kind === "return_refund";
 
     const managerReturnSelfApproval = selfApproval && getRole(req)==="manager" && request.approval_kind==="return_refund";
+    const managerSaleEditSelfApproval = selfApproval && getRole(req)==="manager" && request.approval_kind==="sale_edit";
     // This ID is passed in memory only, immediately after the operator's own
     // validated refund is created. It is never read from the request body.
     const directRefund = directRefundId != null && Number(directRefundId) === Number(request.id)
@@ -634,7 +635,7 @@ async function claimOperationalRequest({ req, requestId, password, reviewNote, a
     if (directRefundId != null && !directRefund) {
       throw Object.assign(new Error("This refund requires a separate review."), { statusCode: 403 });
     }
-    if (selfApproval && !adminReturnSelfApproval && !managerReturnSelfApproval) {
+    if (selfApproval && !adminReturnSelfApproval && !managerReturnSelfApproval && !managerSaleEditSelfApproval) {
       const error = new Error("The requester cannot approve their own action.");
       error.statusCode = 403;
       error.code = "SELF_APPROVAL_FORBIDDEN";
@@ -699,7 +700,7 @@ async function claimOperationalRequest({ req, requestId, password, reviewNote, a
       action: "APPROVE_OPERATIONAL_REQUEST",
       request: { ...request, execution_status: "executing" },
       details: `${request.request_code} approved by ${reviewer.username}${
-        adminReturnSelfApproval ? " (administrator self-approved return/refund)" : managerReturnSelfApproval ? " (manager confirmed own refund; stakeholder notification required)" : ""
+        adminReturnSelfApproval ? " (administrator self-approved return/refund)" : managerReturnSelfApproval ? " (manager confirmed own refund; stakeholder notification required)" : managerSaleEditSelfApproval ? " (manager approved own sale correction)" : ""
       }; protected action execution started (verification: ${reviewer.review_verification}).`,
       userId: reviewer.id,
     });
@@ -734,7 +735,8 @@ async function rejectOperationalRequest({ req, requestId, password, reviewNote, 
       request.approval_kind === "return_refund";
 
     const managerReturnSelfRejection = selfReview && getRole(req)==="manager" && request.approval_kind==="return_refund";
-    if (selfReview && !adminReturnSelfRejection && !managerReturnSelfRejection) {
+    const managerSaleEditSelfRejection = selfReview && getRole(req)==="manager" && request.approval_kind==="sale_edit";
+    if (selfReview && !adminReturnSelfRejection && !managerReturnSelfRejection && !managerSaleEditSelfRejection) {
       const error = new Error("The requester cannot review their own action.");
       error.statusCode = 403;
       throw error;

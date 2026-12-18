@@ -60,7 +60,7 @@ test("administrator or manager may confirm their own refund; protected verificat
   assert.match(service, /activeRole === "admin"/);
   assert.match(service, /const selfApproval =[\s\S]*request\.requested_by[\s\S]*getUserId\(req\)/);
   assert.match(service, /const adminReturnSelfApproval =[\s\S]*getRole\(req\) === "admin"[\s\S]*request\.approval_kind === "return_refund"/);
-  assert.match(service, /if \(selfApproval && !adminReturnSelfApproval && !managerReturnSelfApproval\)/);
+  assert.match(service, /if \(selfApproval && !adminReturnSelfApproval && !managerReturnSelfApproval && !managerSaleEditSelfApproval\)/);
   assert.match(service, /SELF_APPROVAL_FORBIDDEN/);
   assert.match(service, /bcrypt\.compare/);
   assert.match(service, /userCanAccessBranch/);
