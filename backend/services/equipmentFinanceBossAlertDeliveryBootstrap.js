@@ -209,7 +209,7 @@ async function deliverFinanceActivityBossAlert(row) {
   const enriched = await enrichActivityRow(row);
   const kind = eventKind(enriched, parseMetadata(enriched.metadata_json));
   if (!(await notificationCategoryEnabled(notificationCategoryForEventKind(kind)))) return;
-  if (kind === "noise" || kind === "payment") return;
+  if (kind === "noise" || kind === "payment" || (kind === "deposit" && findValue(parseMetadata(enriched.metadata_json),["payment_id"]))) return;
   const message = buildActivityMessage(enriched);
   const result = await sendSmsAlertToPhone({ branchId: Number(row.branch_id || 1), phone: settings.phone, message, logMessage: message, smsType: "equipment_finance_boss_alert", sentBy: row.user_id || null, sourceReference });
   if (!result?.ok && !result?.delivery_confirmed) console.warn(`Finance boss alert ${row.id} did not confirm acceptance: ${result?.status || "unknown"}.`);

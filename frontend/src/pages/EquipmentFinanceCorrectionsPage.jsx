@@ -151,9 +151,9 @@ export default function EquipmentFinanceCorrectionsPage() {
   const administrator = isEquipmentAdministrator(user);
   const canPrepare =
     administrator ||
-    ["finance_manager", "finance_accountant", "collections_officer", "credit_officer"].includes(role);
-  const canDecide = administrator || role === "finance_manager";
-  const canEditPolicy = administrator || role === "finance_manager";
+    ["finance_manager", "finance_admin", "finance_accountant", "collections_officer", "credit_officer"].includes(role);
+  const canDecide = administrator || ["finance_manager", "finance_admin"].includes(role);
+  const canEditPolicy = administrator || ["finance_manager", "finance_admin"].includes(role);
 
   const [accounts, setAccounts] = useState([]);
   const [search, setSearch] = useState("");

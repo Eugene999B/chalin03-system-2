@@ -467,11 +467,11 @@ export default function EquipmentBusinessWorkforcePage() {
     : "/equipment-hire-operations";
   const requestedTab = new URLSearchParams(location.search).get("tab") || "overview";
   const tab = TABS.has(requestedTab) ? requestedTab : "overview";
-  const isSystemAdministrator = Boolean(user?.is_original_system_administrator);
+  const isSystemAdministrator = Boolean(user?.is_original_system_administrator) && !financeMode;
   const canViewProfiles = effectivePermissions.includes("workers.view");
   const canViewStaff = isSystemAdministrator || canViewProfiles;
   const canViewDocuments = effectivePermissions.includes("workers.documents.view");
-  const canOverridePermissions = effectivePermissions.includes("users.permissions.manage");
+  const canOverridePermissions = !financeMode && effectivePermissions.includes("users.permissions.manage");
 
   const [data, setData] = useState({
     staff: [],
@@ -535,12 +535,12 @@ export default function EquipmentBusinessWorkforcePage() {
 
   useEffect(() => {
     if (!visibleTabs.some((item) => item.code === tab)) {
-      navigate(`${basePath}/workforce?tab=overview`, { replace: true });
+      navigate(`${basePath}/${financeMode?"workforce-records":"workforce"}?tab=overview`, { replace: true });
     }
   }, [basePath, navigate, tab, visibleTabs]);
 
   function openTab(code) {
-    navigate(`${basePath}/workforce?tab=${code}`);
+    navigate(`${basePath}/${financeMode?"workforce-records":"workforce"}?tab=${code}`);
   }
 
   async function createStaff(event) {

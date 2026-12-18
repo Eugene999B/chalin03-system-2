@@ -799,7 +799,7 @@ export default function EquipmentFinanceArrearsPage() {
     .toLowerCase();
   const canManage =
     effectivePermissions.includes("fleet.assets.manage") ||
-    ["finance_manager", "credit_officer", "collections_officer", "finance_accountant"].includes(
+    ["finance_manager", "finance_admin", "credit_officer", "collections_officer", "finance_accountant"].includes(
       role
     ) ||
     Boolean(user?.is_original_system_administrator);

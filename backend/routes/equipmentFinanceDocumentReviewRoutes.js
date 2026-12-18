@@ -53,11 +53,11 @@ const approvalDecisionLimiter = rateLimit({
 const DOCUMENT_REVIEW_ROLES = new Set([
   "finance_auditor",
   "equipment_business_auditor",
-  "finance_manager",
+  "finance_manager", "finance_admin",
   "equipment_business_manager",
 ]);
 const DOCUMENT_APPROVAL_ROLES = new Set([
-  "finance_manager",
+  "finance_manager", "finance_admin",
   "equipment_business_manager",
 ]);
 const REVIEW_VIEW_ROLES = new Set([

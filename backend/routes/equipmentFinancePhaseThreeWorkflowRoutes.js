@@ -32,7 +32,7 @@ const REVIEWER_ROLES = new Set([
   "system_admin",
   "system_administrator",
   "super_admin",
-  "finance_manager",
+  "finance_manager", "finance_admin",
   "equipment_business_manager",
 ]);
 const REVIEW_TRANSITIONS = Object.freeze({

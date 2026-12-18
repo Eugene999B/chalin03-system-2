@@ -16,6 +16,9 @@ const auth=require("./authRoutes").commandGateAuth;
 const s=require("../services/staffPasswordlessCrypto");
 const {payloadOf,verifyStaffInvitation}=require("../services/staffAccountInvitation");
 const privilegedInvite=require("../services/privilegedStaffInvitationService");
+const financeInvite=require("../services/financeStaffInvitationService");
+async function pendingStaffInvitation(id,db,lock){return await privilegedInvite.state(id,db,lock)||await financeInvite.state(id,db,lock);}
+async function completePendingStaffInvitation(db,id){if(await financeInvite.state(id,db,true))return financeInvite.completeIfPending(db,id);return privilegedInvite.completeIfPending(db,id);}
 const router=express.Router();
 const {issueStaffSession}=require("../services/staffCookieSession");
 const {verifyStaffProtectedAction}=require("../services/staffProtectedActionService");
@@ -77,7 +80,7 @@ async function audit(req,id,verb){
 async function sessionFor(req,userId,workspaceCode,branchId,verifiedVersion,passkey=null){
  const user=await getUser(userId);
  if(!user||!Number(user.is_active)||Number(user.is_login_locked))throw new Error("Account inactive");
- const pending=await privilegedInvite.state(userId);
+ const pending=await pendingStaffInvitation(userId);
  if(pending&&pending.value_text!=="enrolled")throw new Error("Account setup incomplete");
  if(verifiedVersion!==undefined&&Number(user.token_version||0)!==Number(verifiedVersion))throw new Error("Account security state changed");
  const a=await accessFor(user,workspaceCode,branchId);if(!a)throw new Error("Workspace revoked");
@@ -138,7 +141,7 @@ router.post("/start",action(async(req,res)=>{
  }
  if(!user||Number(user.is_login_locked))return deny(res);
  const alreadyEnrolled=await enrolled(user.id);
- const pending=await privilegedInvite.state(user.id);
+ const pending=await pendingStaffInvitation(user.id);
  const invitedPending=Boolean(verifiedInvitation&&pending?.value_text==="invited"&&!alreadyEnrolled);
  if(!Number(user.is_active)&&!invitedPending)return deny(res,403);
  if(pending&&pending.value_text!=="enrolled"&&!invitedPending)return deny(res,403);
@@ -179,7 +182,7 @@ router.post("/start",action(async(req,res)=>{
   try{
    await conn.beginTransaction();
    const [rows]=await conn.query("SELECT id,token_version,login_phone_normalized,phone,is_active,is_login_locked FROM users WHERE id=? FOR UPDATE",[user.id]);
-   const fresh=rows[0],marker=await privilegedInvite.state(user.id,conn,true);
+   const fresh=rows[0],marker=await pendingStaffInvitation(user.id,conn,true);
    if(!fresh||Number(fresh.is_active)||Number(fresh.is_login_locked)||marker?.value_text!=="invited"||
      !verifyStaffInvitation(invitation,{id:fresh.id,phone:normalizeGhanaPhone(fresh.login_phone_normalized||fresh.phone),version:fresh.token_version})){
      await conn.rollback();return deny(res,403);
@@ -296,14 +299,14 @@ router.post("/setup/confirm",action(async(req,res)=>{
   const counter=s.matchedCounter(secret,String(req.body?.code||""));
   if(counter===null){await markFailure(conn,row);await conn.commit();return incorrectCode(res,row);}
   const [current]=await conn.query("SELECT token_version,is_active,is_login_locked FROM users WHERE id=? FOR UPDATE",[row.user_id]);
-  const pending=await privilegedInvite.state(row.user_id,conn,true);
+  const pending=await pendingStaffInvitation(row.user_id,conn,true);
   const invitedPending=pending?.value_text==="invited"&&Boolean(row.sms_sent_at)&&Boolean(row.sms_pin_digest);
   if(!current[0]||Number(current[0].is_login_locked)||(!Number(current[0].is_active)&&!invitedPending)||(pending&&pending.value_text!=="enrolled"&&!invitedPending)){await conn.rollback();return deny(res,403);}
   verifiedVersion=Number(current[0].token_version||0);
   const [exists]=await conn.query("SELECT user_id FROM staff_passwordless_identities WHERE user_id=? FOR UPDATE",[row.user_id]);
   if(exists.length){await conn.rollback();return deny(res,409);}
   await conn.query("INSERT INTO staff_passwordless_identities(user_id,secret_ciphertext,secret_iv,secret_tag,verified_at,last_totp_counter) VALUES(?,?,?,?,UTC_TIMESTAMP(),?)",[row.user_id,row.pending_ciphertext,row.pending_iv,row.pending_tag,counter]);
-  await privilegedInvite.completeIfPending(conn,row.user_id);
+  await completePendingStaffInvitation(conn,row.user_id);
   codes=s.newBackupCodes(row.user_id);
   for(const item of codes)await conn.query("INSERT INTO staff_passwordless_backup_codes(user_id,code_digest) VALUES(?,?)",[row.user_id,item.digest]);
   await conn.query("UPDATE staff_passwordless_challenges SET consumed_at=UTC_TIMESTAMP(),pending_ciphertext=NULL,pending_iv=NULL,pending_tag=NULL WHERE user_id=? AND consumed_at IS NULL",[row.user_id]);

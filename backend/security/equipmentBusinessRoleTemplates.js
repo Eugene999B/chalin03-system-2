@@ -253,6 +253,13 @@ const ROLE_TEMPLATES = Object.freeze({
     description: "Reads Hire evidence, workforce records, reports and audit history without operational editing.",
     permissions: HIRE_AUDITOR_PERMISSIONS,
   },
+  finance_admin: {
+    label: "Installment Administrator",
+    division: EQUIPMENT_DIVISIONS.FINANCE,
+    global_role: "manager",
+    description: "Full installment operations and scoped staff administration, without Spare Parts, Hire or global administration.",
+    permissions: unique([...FINANCE_MANAGER_PERMISSIONS]),
+  },
   finance_manager: {
     label: "Finance Manager",
     division: EQUIPMENT_DIVISIONS.FINANCE,

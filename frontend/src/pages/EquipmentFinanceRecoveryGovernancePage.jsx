@@ -284,11 +284,11 @@ export default function EquipmentFinanceRecoveryGovernancePage() {
   const administrator = isEquipmentAdministrator(user);
   const canPrepare =
     administrator ||
-    ["finance_manager", "finance_accountant", "collections_officer", "credit_officer"].includes(role);
-  const canDecide = administrator || role === "finance_manager";
+    ["finance_manager", "finance_admin", "finance_accountant", "collections_officer", "credit_officer"].includes(role);
+  const canDecide = administrator || ["finance_manager", "finance_admin"].includes(role);
   const canRecover =
     administrator ||
-    ["finance_manager", "finance_accountant", "collections_officer"].includes(role);
+    ["finance_manager", "finance_admin", "finance_accountant", "collections_officer"].includes(role);
 
   const [queue, setQueue] = useState("all");
   const [search, setSearch] = useState("");
