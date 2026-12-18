@@ -22,7 +22,7 @@ assert.match(app, /path="workforce"/);
 assert.match(app, /<EquipmentBusinessWorkforcePage \/>/);
 assert.match(hireLayout, /title: "Staff & Workforce"/);
 assert.match(hireLayout, /\/equipment-hire-operations\/workforce/);
-assert.match(financeLayout, /title: "Staff & Workforce"/);
+assert.match(financeLayout, /title: "Staff Accounts & Access"/);
 assert.match(financeLayout, /\/equipment-installment-finance\/workforce/);
 
 for (const phrase of [

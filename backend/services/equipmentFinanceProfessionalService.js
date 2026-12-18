@@ -1531,6 +1531,7 @@ function replaceTemplate(template, values) {
 }
 
 async function sendBossPaymentAlert({ paymentId, agreementId, userId = null }) {
+  let lockConnection, lockName;
   try {
     await assertProfessionalSchema();
     const payment = positiveId(paymentId);
@@ -1538,17 +1539,21 @@ async function sendBossPaymentAlert({ paymentId, agreementId, userId = null }) {
     if (!payment || !agreement) {
       return { ok: false, skipped: true, reason: "Invalid payment alert identity." };
     }
+    lockConnection = await pool.getConnection();
+    lockName = "finance-boss-payment:" + payment;
+    const [[locked]] = await lockConnection.query("SELECT GET_LOCK(?, 0) AS acquired", [lockName]);
+    if (!Number(locked.acquired)) return {ok:false, status:"pending", reason:"Payment alert already being processed."};
     const [existingRows] = await pool.query(
-      `SELECT * FROM equipment_finance_payment_alerts
-       WHERE payment_id = ? LIMIT 1`,
+      `SELECT alert.*, COALESCE(sms.status, alert.alert_status) AS actual_status FROM equipment_finance_payment_alerts alert
+       LEFT JOIN sms_log sms ON sms.id=alert.sms_log_id WHERE alert.payment_id = ? LIMIT 1`,
       [payment]
     );
     const existing = existingRows[0];
-    if (existing && ["accepted", "delivered", "delivery_unknown", "skipped"].includes(existing.alert_status)) {
+    if (existing && ["accepted", "delivered", "delivery_unknown", "pending"].includes(existing.actual_status)) {
       return {
-        ok: ["accepted", "delivered", "delivery_unknown"].includes(existing.alert_status),
+        ok: ["accepted", "delivered", "delivery_unknown"].includes(existing.actual_status),
         replayed: true,
-        status: existing.alert_status,
+        status: existing.actual_status,
         alert_id: existing.id,
       };
     }
@@ -1568,8 +1573,8 @@ async function sendBossPaymentAlert({ paymentId, agreementId, userId = null }) {
        INNER JOIN fleet_assets asset ON asset.id = agreement.asset_id
        LEFT JOIN users staff ON staff.id = payment.received_by
        WHERE payment.id = ? AND agreement.id = ? AND payment.is_voided = FALSE
-         AND agreement.sale_type = 'installment'
-         AND agreement.activation_source = 'approved_credit_application'
+         AND ((agreement.sale_type = 'installment' AND agreement.activation_source = 'approved_credit_application')
+              OR (agreement.sale_type = 'cash' AND agreement.hire_location_id IS NULL AND agreement.agreement_notes LIKE 'READY_CASH:%'))
        LIMIT 1`,
       [payment, agreement]
     );
@@ -1586,11 +1591,17 @@ async function sendBossPaymentAlert({ paymentId, agreementId, userId = null }) {
       payment_method: row.payment_method,
       payment_date: dateTimeLabel(row.payment_date),
     };
-    const message = replaceTemplate(settings.payment_alert_template, values).slice(0, 480);
-    const enabled = Boolean(Number(settings.boss_payment_alert_enabled));
-    const paymentCategoryEnabled = await isNotificationEnabled("payment");
-    const phone = cleanText(settings.boss_payment_alert_phone, 40);
-    if (!enabled || !paymentCategoryEnabled || !phone) {
+    const message = replaceTemplate(settings.payment_alert_template || "CHALIN03: Payment GHS {amount} from {customer_name} for {equipment_name}. Agreement {agreement_number}. Receipt {receipt_number}. Balance GHS {outstanding_balance}. Received by {staff_name}.", values).slice(0, 480);
+    const {normalizeGhanaPhone}=require("./smsService");
+    const {BOSS_NAME,hasVerifiedBossIdentity}=require("./saleDiscountAuthorizationService");
+    let phone = normalizeGhanaPhone(settings.boss_payment_alert_phone);
+    if (!phone) {
+      const [owners]=await pool.query("SELECT id,full_name,role,is_active,phone FROM users WHERE LOWER(TRIM(full_name))=? AND is_active=1 LIMIT 2",[BOSS_NAME]);
+      if(owners.length===1&&hasVerifiedBossIdentity(owners[0],owners)) phone=normalizeGhanaPhone(owners[0].phone);
+    }
+    // Committed payments are mandatory alerts. Provider availability and the
+    // verified recipient still gate submission; other notification settings are unchanged.
+    if (!phone) {
       await pool.query(
         `INSERT INTO equipment_finance_payment_alerts (
            payment_id, agreement_id, boss_phone, alert_message, alert_status,
@@ -1598,7 +1609,7 @@ async function sendBossPaymentAlert({ paymentId, agreementId, userId = null }) {
          ) VALUES (?, ?, ?, ?, 'skipped', 0, ?)
          ON DUPLICATE KEY UPDATE
            alert_status = 'skipped', last_error = VALUES(last_error), updated_at = NOW()`,
-        [payment, agreement, phone || null, message, enabled ? "Boss alert phone is missing." : "Boss payment alerts are disabled."]
+        [payment, agreement, phone || null, message, "No configured or verified boss phone is available."]
       );
       return { ok: false, skipped: true, status: "skipped" };
     }
@@ -1611,6 +1622,7 @@ async function sendBossPaymentAlert({ paymentId, agreementId, userId = null }) {
        ON DUPLICATE KEY UPDATE
          boss_phone = VALUES(boss_phone),
          alert_message = VALUES(alert_message),
+         alert_status = 'pending',
          updated_at = NOW()`,
       [payment, agreement, phone, message]
     );
@@ -1653,7 +1665,25 @@ async function sendBossPaymentAlert({ paymentId, agreementId, userId = null }) {
   } catch (error) {
     console.error("Finance boss payment alert failed after committed payment:", error);
     return { ok: false, skipped: true, status: "failed", reason: error.message };
+  } finally {
+    if(lockConnection){try{if(lockName)await lockConnection.query("SELECT RELEASE_LOCK(?)",[lockName]);}catch{}finally{lockConnection.release();}}
   }
+}
+
+const BOSS_PAYMENT_CUTOVER="finance_boss_payment_alert_cutover_v1";
+async function initialiseBossPaymentAlertCutover(){
+  await pool.query("INSERT IGNORE INTO group_configuration(setting_key,setting_group,setting_label,setting_description,value_type,value_text,is_sensitive,is_editable) VALUES (?,'finance_internal','Boss payment SMS cutover','Only committed payments after this time are automatically recovered','text',DATE_FORMAT(NOW(),'%Y-%m-%d %H:%i:%s'),1,0)",[BOSS_PAYMENT_CUTOVER]);
+}
+async function recoverMissingBossPaymentAlerts(){
+  const [rows]=await pool.query(`SELECT p.id,p.agreement_id,p.received_by FROM equipment_sale_payments p
+    JOIN equipment_sale_agreements a ON a.id=p.agreement_id
+    JOIN group_configuration g ON g.setting_key=? AND p.created_at>=CAST(g.value_text AS DATETIME)
+    LEFT JOIN equipment_finance_payment_alerts alert ON alert.payment_id=p.id
+    WHERE alert.id IS NULL AND p.is_voided=0 AND p.amount>0 AND p.payment_category IN ('deposit','installment','settlement')
+      AND ((a.sale_type='installment' AND a.activation_source='approved_credit_application') OR
+       (a.sale_type='cash' AND a.hire_location_id IS NULL AND a.agreement_notes LIKE 'READY_CASH:%'))
+    ORDER BY p.id LIMIT 30`,[BOSS_PAYMENT_CUTOVER]);
+  for(const p of rows)await sendBossPaymentAlert({paymentId:p.id,agreementId:p.agreement_id,userId:p.received_by});
 }
 
 module.exports = {
@@ -1672,5 +1702,7 @@ module.exports = {
   renderAgreementWord,
   saveSignature,
   sendBossPaymentAlert,
+  initialiseBossPaymentAlertCutover,
+  recoverMissingBossPaymentAlerts,
   updateProfessionalSettings,
 };

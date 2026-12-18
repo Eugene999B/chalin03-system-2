@@ -200,6 +200,20 @@ router.post(
   }
 );
 
+router.post("/phase6/payments/:paymentId/retry-boss-alert", requirePermission("fleet.assets.manage"), async (req,res)=>{
+  try{
+    const paymentId=Number(req.params.paymentId);
+    if(!Number.isSafeInteger(paymentId)||paymentId<=0)return res.status(400).json({message:"Invalid payment."});
+    const {pool}=require("../config/db");
+    const [rows]=await pool.query(`SELECT p.agreement_id FROM equipment_sale_payments p JOIN equipment_sale_agreements a ON a.id=p.agreement_id
+      WHERE p.id=? AND p.is_voided=0 AND p.amount>0 AND p.payment_category IN ('deposit','installment','settlement')
+      AND ((a.sale_type='installment' AND a.activation_source='approved_credit_application') OR (a.sale_type='cash' AND a.hire_location_id IS NULL AND a.agreement_notes LIKE 'READY_CASH:%'))`,[paymentId]);
+    if(!rows.length)return res.status(404).json({message:"Committed Finance payment not found."});
+    const result=await require("../services/equipmentFinanceProfessionalService").sendBossPaymentAlert({paymentId,agreementId:rows[0].agreement_id,userId:userId(req)});
+    return res.json({message:result.ok?"Boss alert submitted or previously accepted.":result.reason||"Alert not confirmed; review history before retrying.",boss_payment_alert:result});
+  }catch(error){return sendError(res,error,"Could not retry boss payment alert.");}
+});
+
 router.post(
   "/phase6/reminders/run",
   requirePermission("fleet.assets.manage"),

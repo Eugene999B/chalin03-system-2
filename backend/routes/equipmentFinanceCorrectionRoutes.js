@@ -19,13 +19,13 @@ const {
 const router = express.Router();
 
 const REQUEST_ROLES = new Set([
-  "finance_manager",
+  "finance_manager", "finance_admin",
   "finance_accountant",
   "collections_officer",
   "credit_officer",
 ]);
-const APPROVAL_ROLES = new Set(["finance_manager"]);
-const POLICY_ROLES = new Set(["finance_manager"]);
+const APPROVAL_ROLES = new Set(["finance_manager", "finance_admin"]);
+const POLICY_ROLES = new Set(["finance_manager", "finance_admin"]);
 
 function actorId(req) {
   const number = Number(req.user?.id || 0);

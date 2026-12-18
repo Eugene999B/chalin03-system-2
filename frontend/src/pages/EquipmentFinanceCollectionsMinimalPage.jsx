@@ -8,7 +8,7 @@ import "../styles/equipmentFinanceSimplifiedWorkspace.css";
 
 const API = "/equipment-catalogue/sales/finance-lifecycle";
 const COLLECTION_ROLES = new Set([
-  "finance_manager",
+  "finance_manager", "finance_admin",
   "finance_accountant",
   "collections_officer",
   "equipment_business_manager",

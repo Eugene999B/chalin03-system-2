@@ -21,7 +21,7 @@ const ACTIVATION_ROLES = new Set([
   "system_admin",
   "system_administrator",
   "super_admin",
-  "finance_manager",
+  "finance_manager", "finance_admin",
   "finance_accountant",
   "equipment_business_manager",
   "equipment_business_accountant",

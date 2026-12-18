@@ -46,7 +46,7 @@ assert.match(app, /DocumentSignatureSettingsPage/);
 assert.match(spareLayout, /Employment & HR Documents/);
 assert.match(miningLayout, /Employment & HR Documents/);
 assert.match(hireLayout, /title: "Staff & Workforce"/);
-assert.match(financeLayout, /title: "Staff & Workforce"/);
+assert.match(financeLayout, /title: "Staff Accounts & Access"/);
 assert.match(workforcePage, /EmploymentDocumentsPage/);
 assert.match(workforcePage, /tab === "documents"/);
 

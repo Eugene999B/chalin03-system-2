@@ -16,17 +16,17 @@ const {
 const router = express.Router();
 
 const REQUEST_ROLES = new Set([
-  "finance_manager",
+  "finance_manager", "finance_admin",
   "finance_accountant",
   "collections_officer",
   "credit_officer",
 ]);
 const RECOVERY_ROLES = new Set([
-  "finance_manager",
+  "finance_manager", "finance_admin",
   "finance_accountant",
   "collections_officer",
 ]);
-const APPROVAL_ROLES = new Set(["finance_manager"]);
+const APPROVAL_ROLES = new Set(["finance_manager", "finance_admin"]);
 
 function userId(req) {
   const number = Number(req.user?.id || 0);

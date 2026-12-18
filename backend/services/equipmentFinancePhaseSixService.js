@@ -954,13 +954,14 @@ async function listPhaseSixMessageHistory(limit = 100) {
     pool.query(
       `SELECT message.id, message.message_type, message.payment_id, message.agreement_id,
               message.recipient_type, message.recipient_phone, message.message_preview,
-              message.delivery_status, message.attempt_count, message.last_error,
+              COALESCE(sms.status,message.delivery_status) AS delivery_status, message.attempt_count, message.last_error,
               message.sent_at, message.created_at, agreement.agreement_number,
               agreement.customer_name_snapshot AS customer_name,
               payment.receipt_number
          FROM equipment_finance_phase6_message_log message
          INNER JOIN equipment_sale_agreements agreement ON agreement.id = message.agreement_id
          LEFT JOIN equipment_sale_payments payment ON payment.id = message.payment_id
+         LEFT JOIN sms_log sms ON sms.id=message.sms_log_id
         ORDER BY message.created_at DESC, message.id DESC LIMIT ?`,
       [safeLimit]
     ),
@@ -977,7 +978,7 @@ async function listPhaseSixMessageHistory(limit = 100) {
                   alert.payment_id, alert.agreement_id, 'boss' AS recipient_type,
                   alert.boss_phone AS recipient_phone,
                   alert.alert_message AS message_preview,
-                  alert.alert_status AS delivery_status,
+                  COALESCE(payment_sms.status,alert.alert_status) AS delivery_status,
                   alert.attempt_count, alert.last_error,
                   alert.submitted_at AS sent_at, alert.created_at,
                   agreement.agreement_number,
@@ -986,11 +987,12 @@ async function listPhaseSixMessageHistory(limit = 100) {
              FROM equipment_finance_payment_alerts alert
              INNER JOIN equipment_sale_agreements agreement
                ON agreement.id = alert.agreement_id
-              AND agreement.sale_type = 'installment'
-              AND agreement.activation_source = 'approved_credit_application'
+              AND ((agreement.sale_type = 'installment' AND agreement.activation_source = 'approved_credit_application')
+                   OR (agreement.sale_type='cash' AND agreement.hire_location_id IS NULL AND agreement.agreement_notes LIKE 'READY_CASH:%'))
              INNER JOIN equipment_sale_payments payment
                ON payment.id = alert.payment_id
               AND payment.is_voided = FALSE
+             LEFT JOIN sms_log payment_sms ON payment_sms.id=alert.sms_log_id
 
            UNION ALL
 
@@ -1052,6 +1054,7 @@ function startEquipmentFinancePhaseSixSchedulers() {
     paymentMessageSyncRunning = true;
     try {
       if (!(await waitForFinanceSchedulerDatabase())) return;
+      await require("./equipmentFinanceProfessionalService").recoverMissingBossPaymentAlerts();
       await syncCustomerPaymentReceipts({ limit: 100 });
     } catch (error) {
       console.error("Equipment Finance customer payment SMS scheduler failed:", error);

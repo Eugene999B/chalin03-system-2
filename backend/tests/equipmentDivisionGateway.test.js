@@ -85,7 +85,7 @@ test("Hire and Installment Finance keep separate navigation and staff identities
   assert.doesNotMatch(financeLayout, /Independent Finance staff division/);
   assert.doesNotMatch(financeLayout, /A complete excavator installment lifecycle/);
   assert.match(financeLayout, /No access to Hire jobs or contracts/);
-  assert.match(financeLayout, /Staff & Workforce/);
+  assert.match(financeLayout, /Staff Accounts & Access/);
   assert.match(financeLayout, /Back to Equipment Divisions/);
   assert.match(financeLayout, /useLocation/);
   assert.match(

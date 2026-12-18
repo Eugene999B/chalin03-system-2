@@ -23,7 +23,7 @@ const HIRE_WORKSPACE_ROLES = new Set([
 ]);
 
 const FINANCE_WORKSPACE_ROLES = new Set([
-  "finance_manager",
+  "finance_manager", "finance_admin",
   "credit_officer",
   "collections_officer",
   "finance_accountant",
@@ -32,7 +32,7 @@ const FINANCE_WORKSPACE_ROLES = new Set([
 ]);
 
 const FINANCE_WRITE_ROLES = new Set([
-  "finance_manager",
+  "finance_manager", "finance_admin",
   "credit_officer",
   "collections_officer",
   "finance_accountant",
@@ -41,7 +41,7 @@ const FINANCE_WRITE_ROLES = new Set([
 ]);
 
 const SHARED_REGISTER_WRITE_ROLES = new Set([
-  "finance_manager",
+  "finance_manager", "finance_admin",
   "equipment_business_manager",
   "equipment_business_accountant",
 ]);
