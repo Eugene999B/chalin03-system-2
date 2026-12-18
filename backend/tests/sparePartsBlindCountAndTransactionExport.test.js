@@ -86,7 +86,7 @@ test("Draft responses strip expected system quantities",()=>{
  assert.match(source,/status!=="draft"/);
  assert.match(source,/WHERE c.id=\? AND c.branch_id=\?/);
  assert.match(source,/No product stock was changed|Inventory quantities remain unchanged|No inventory was changed/);
- assert.match(source,/s.created_by\)===actor\(req\)/);
+ assert.match(source,/canReviewBlindCount\(s,req.user\?\.role,actor\(req\)\)/);
 });
 test("Historical transaction export uses recorded source-line prices and branch scoped dates",()=>{
  const source=file("routes/sparePartsTransactionExportRoutes.js");

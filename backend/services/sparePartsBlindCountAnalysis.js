@@ -1,4 +1,5 @@
 "use strict";
+const {reviewStatus}=require("./sparePartsBlindCountReviewPolicy");
 const {sendAuditExport}=require("./sparePartsAuditExportService");
 const n=v=>Number(v||0);
 const money=v=>Math.round((Number(v)||0)*100)/100;
@@ -126,7 +127,7 @@ function analyzeLines(raw){
     {topic:"Inventory overage and net position",explanation:number(summary.excess_units)+" extra units across "+number(summary.excess_items)+" items represent "+ghs(summary.excess_cost)+" at opening cost. Net signed difference is "+signed(summary.net_variance_cost)+"; gross absolute exposure is "+ghs(summary.absolute_variance_cost)+".",action:"Investigate both shortages and overages separately; do not net away exceptions."},
     {topic:"Movement and cut-off",explanation:number(summary.changed_during_count)+" counted items changed in the system during counting; "+number(summary.missing_submit_snapshot)+" have no submit snapshot. Their opening variances require cut-off review. "+number(summary.stable_discrepancies)+" discrepancies have no observed net system movement between snapshots.",action:"Reconcile stock movement records and recount if timing cannot be established."},
     {topic:"Cost reliability and prioritisation",explanation:number(summary.high_priority)+" items have at least GHS 1,000 of shortage exposure. "+number(summary.discrepancies_without_cost)+" discrepant items have zero or unavailable opening cost; their quantity differences remain visible but valuation may be understated.",action:"Validate unit costs and investigate high-value exceptions first."},
-    {topic:"Business and accounting impact",explanation:"A verified shortage may reduce available stock and inventory value, while an overage can signal recording or supplier discrepancies. Selling-value variance ("+signed(summary.net_variance_retail)+") is potential exposure, not revenue, profit or cash.",action:"Obtain independent review; post any stock adjustment separately through authorised controls."},
+    {topic:"Business and accounting impact",explanation:"A verified shortage may reduce available stock and inventory value, while an overage can signal recording or supplier discrepancies. Selling-value variance ("+signed(summary.net_variance_retail)+") is potential exposure, not revenue, profit or cash.",action:"Investigate discrepancies and obtain management approval; independent verification is recommended for material variances. Post adjustments separately through authorised controls."},
   ];
   return {lines,summary,categories,charts,findings,top_discrepancies:ranked.slice(0,12)};
 }
@@ -169,10 +170,10 @@ function buildCountReport(session,raw,format,who){
   const narrativeColumns=[{...c("topic","Finding",2),width:36},{...c("explanation","Business analysis",4),width:72},{...c("action","Recommended action",3),width:55}];
   const metrics=Object.entries(labels).map(([key,label])=>[label,summary[key]??"N/A"]);
   const sessionMeta=[
-    ["Count ID",session.id],["Count title",session.title],["Confirmation status",session.status==="reviewed"?"Independently reviewed":"Submitted - awaiting independent review"],
+    ["Count ID",session.id],["Count title",session.title],["Confirmation status",reviewStatus(session)],
     ["Created",date(session.created_at)],["Submitted",date(session.submitted_at)],["Reviewed",session.reviewed_at?date(session.reviewed_at):"Pending"],
     ["Created by",session.created_by_name||session.created_by||"Not recorded"],["Submitted by",session.submitted_by_name||session.submitted_by||"Not recorded"],
-    ["Reviewed by",session.reviewed_by_name||session.reviewed_by||"Pending"],["Review notes",session.review_notes||"No independent review notes recorded"],
+    ["Reviewed by",session.reviewed_by_name||session.reviewed_by||"Pending"],["Review notes",session.review_notes||"No review notes recorded"],
     ["Accounting basis",BASIS]
   ];
   const card=(label,value,note,isMoney=false,tone)=>({label,value:value??"N/A",note,isMoney,tone});
@@ -201,7 +202,7 @@ function buildCountReport(session,raw,format,who){
   ];
   return {
     format,title:"Blind Stock Count | "+session.title,
-    description:"Inventory reconciliation and business-impact assessment. "+(session.status==="reviewed"?"Independently reviewed.":"Submitted; independent review pending.")+" No stock adjustment posted.",
+    description:"Inventory reconciliation and business-impact assessment. "+reviewStatus(session)+". No stock adjustment posted.",
     branch:session.branch_code+" - "+session.branch_name,
     period:"Opening "+date(session.created_at)+" / Submitted "+date(session.submitted_at),
     generatedBy:who,filename:"chalin03-blind-count-"+session.branch_id+"-"+session.id,

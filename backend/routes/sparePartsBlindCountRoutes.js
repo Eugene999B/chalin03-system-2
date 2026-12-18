@@ -3,6 +3,7 @@ const express=require("express");
 const {pool}=require("../config/db");
 const {requireRole}=require("../middleware/roleMiddleware");
 const {analyzeLines,exportCount,validInt}=require("../services/sparePartsBlindCountAnalysis");
+const {isSelfReview,canReviewBlindCount,storedReviewMode}=require("../services/sparePartsBlindCountReviewPolicy");
 const router=express.Router();
 router.use(requireRole("admin","manager","auditor"));
 
@@ -118,10 +119,11 @@ router.get("/:id",async(req,res)=>{
   const reveal=s.status!=="draft";
   const result={status:"success",session:{id:s.id,title:s.title,status:s.status,created_at:s.created_at,submitted_at:s.submitted_at,reviewed_at:s.reviewed_at,review_notes:s.review_notes},items:all.map(x=>view(x,reveal)),progress:{total:all.length,counted:all.filter(x=>x.counted_qty!==null).length}};
   if(reveal){
+    const canReview=canReviewBlindCount(s,req.user?.role,actor(req));
     Object.assign(result.session,{
       created_by_name:s.created_by_name,submitted_by_name:s.submitted_by_name,reviewed_by_name:s.reviewed_by_name,
-      can_review:s.status==="submitted"&&["admin","manager"].includes(String(req.user?.role||"").toLowerCase())&&
-        Number(s.created_by)!==actor(req)&&Number(s.submitted_by)!==actor(req)
+      can_review:canReview,
+      review_mode:s.status==="reviewed"?storedReviewMode(s):canReview?(isSelfReview(s,actor(req))?"self":"independent"):null
     });
     result.analysis=analyzeLines(all);
   }
@@ -179,7 +181,7 @@ router.post("/:id/submit",async(req,res)=>{
 });
 router.post("/:id/review",async(req,res)=>{
  if(!["admin","manager"].includes(String(req.user?.role||"").toLowerCase()))
-   return res.status(403).json({status:"error",message:"A manager must independently review discrepancies."});
+   return res.status(403).json({status:"error",message:"Only a manager or administrator may approve a stock count."});
  const id=idNum(req.params.id),notes=text(req.body?.notes,2000);
  if(!id||notes.length<8)return res.status(400).json({status:"error",message:"Enter meaningful review notes (at least eight characters)."});
  let db;try{
@@ -187,12 +189,14 @@ router.post("/:id/review",async(req,res)=>{
   const s=await session(db,id,storeId(req),true);
   if(!s){await db.rollback();return res.status(404).json({status:"error",message:"Count not found."})}
   if(s.status!=="submitted"){await db.rollback();return res.status(409).json({status:"error",message:"Only submitted counts can be reviewed."})}
-  if(Number(s.created_by)===actor(req)||Number(s.submitted_by)===actor(req)){
-    await db.rollback();return res.status(403).json({status:"error",message:"Independent approval is required. The count creator or submitter cannot review their own count."})
+  if(!canReviewBlindCount(s,req.user?.role,actor(req))){
+    await db.rollback();return res.status(403).json({status:"error",message:"An administrator cannot approve their own count. A manager may confirm their own count."})
   }
-  await db.query("UPDATE spare_parts_blind_counts SET status='reviewed',reviewed_by=?,reviewed_at=NOW(),review_notes=? WHERE id=? AND branch_id=? AND status='submitted'",[actor(req),notes,id,storeId(req)]);
-  await db.commit();return res.json({status:"success",message:"Independent review saved. Inventory quantities remain unchanged."});
- }catch(e){try{await db?.rollback()}catch{}console.error("Stock count review",e);return res.status(503).json({status:"error",message:"Could not record independent review."})}
+  const [saved]=await db.query("UPDATE spare_parts_blind_counts SET status='reviewed',reviewed_by=?,reviewed_at=NOW(),review_notes=? WHERE id=? AND branch_id=? AND status='submitted'",[actor(req),notes,id,storeId(req)]);
+  if(saved.affectedRows!==1)throw new Error("Concurrent review detected.");
+  const self=isSelfReview(s,actor(req));
+  await db.commit();return res.json({status:"success",review_mode:self?"self":"independent",message:(self?"Manager self-approval saved.":"Independent approval saved.")+" Inventory quantities remain unchanged."});
+ }catch(e){try{await db?.rollback()}catch{}console.error("Stock count review",e);return res.status(503).json({status:"error",message:"Could not record stock-count approval."})}
  finally{db?.release()}
 });
 router.get("/:id/export",async(req,res)=>{
