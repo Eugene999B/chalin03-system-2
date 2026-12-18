@@ -77,7 +77,7 @@ const navigationSections = [
     { title: "Back to Equipment Divisions", description: "Return to the protected Equipment Business division gateway", path: "/equipment-hire", icon: "◫" },
   ] },
   { title: "Account", items: [
-    { title: "Change Password", description: "Update your secure Equipment Business account password", path: "/equipment-installment-finance/change-password", icon: "🔐" },
+    { title: "Account Security", description: "Manage Authenticator, recovery codes and passkeys", path: "/account-security", icon: "🔐" },
   ] },
 ];
 

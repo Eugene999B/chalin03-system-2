@@ -132,13 +132,6 @@ export default function Layout({reportingSections=null,children=null} = {}) {
             keywords: "audit sales history receipts voided corrected transactions date filters",
           },
           {
-            title: "Change Password",
-            description: "Update your auditor login password",
-            path: "/change-password",
-            icon: "🔐",
-            keywords: "password security change login auditor",
-          },
-          {
             title: "Notification Centre",
             description: "Store alerts, overdue debt and management notices",
             path: "/notifications",
@@ -216,13 +209,6 @@ export default function Layout({reportingSections=null,children=null} = {}) {
                 },
               ]
             : []),
-          {
-            title: "Change Password",
-            description: "Update your staff login password",
-            path: "/change-password",
-            icon: "🔐",
-            keywords: "password security change login",
-          },
           {
             title: "Notification Centre",
             description: "Store alerts, overdue debt and management notices",
@@ -624,11 +610,6 @@ export default function Layout({reportingSections=null,children=null} = {}) {
     if (isMobile) {
       setMenuOpen(false);
     }
-  }
-
-  function goToChangePassword() {
-    closeMobileMenu();
-    navigate(reportingSections?"/account-security":"/change-password");
   }
 
   function openCommandCenter() {
@@ -1739,9 +1720,7 @@ export default function Layout({reportingSections=null,children=null} = {}) {
             userInitials={userInitials}
             role={role === "staff" ? "Sales Personnel" : user?.role}
             currentStoreCode={currentStoreCode}
-            currentStoreName={currentStoreName}
-            storeAccessLabel={storeAccessLabel}
-            onChangePassword={goToChangePassword}
+            onNavigate={closeMobileMenu}
             onLogout={handleLogout}
           />
         </div>

@@ -54,7 +54,6 @@ import SystemOperationsPage from "./pages/SystemOperationsPage";
 import DailyClosingPage from "./pages/DailyClosingPage";
 import LowStockPage from "./pages/LowStockPage";
 import CustomerStatementPage from "./pages/CustomerStatementPage";
-import ChangePasswordPage from "./pages/ChangePasswordPage";
 import MaintenancePage from "./pages/MaintenancePage";
 import HelpPage from "./pages/HelpPage";
 import AuditAccountingPage from "./pages/AuditAccountingPage";
@@ -311,7 +310,7 @@ export default function App() {
             <Route path="bank-deposits" element={rolePage([...businessWorkRoles,"staff"], <BankDepositsPage kind="bank" />)} />
             <Route path="momo-accounts" element={rolePage([...businessWorkRoles,"staff"], <BankDepositsPage kind="momo" />)} />
             <Route path="debts/owner" element={rolePage(adminOnlyRoles, <OwnerDebtPage />)} />
-            <Route path="change-password" element={safe(<ChangePasswordPage />)} />
+            <Route path="change-password" element={<Navigate to="/account-security" replace />} />
             <Route path="help" element={safe(<HelpPage />)} />
             <Route
               path="notifications"
@@ -604,7 +603,7 @@ export default function App() {
             />
             <Route
               path="change-password"
-              element={safe(<ChangePasswordPage />)}
+              element={<Navigate to="/account-security" replace />}
             />
           </Route>
 
@@ -767,7 +766,7 @@ export default function App() {
             />
             <Route
               path="change-password"
-              element={safe(<ChangePasswordPage />)}
+              element={<Navigate to="/account-security" replace />}
             />
           </Route>
 
@@ -887,7 +886,7 @@ export default function App() {
             />
             <Route
               path="change-password"
-              element={safe(<ChangePasswordPage />)}
+              element={<Navigate to="/account-security" replace />}
             />
           </Route>
 

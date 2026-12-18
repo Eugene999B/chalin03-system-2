@@ -13,6 +13,7 @@ assert.deepEqual(SPARE_PARTS_PAGES,backend.SPARE_PARTS_PAGES,"Frontend and backe
 assert.equal(getSparePartsPageByPath("/reports/")?.id,"reports");
 assert.equal(getSparePartsPageByPath("/activity-log")?.id,"activity_log");
 assert.equal(getSparePartsPageByPath("/missing"),null);
+assert.equal(getSparePartsPageByPath("/change-password"),null);
 const page=getSparePartsPageByPath("/debts");
 const state={effective_permissions:[page.permission,"spare_parts.read"]};
 assert.equal(actualPageAccess(page,state,"auditor").allowed,true);

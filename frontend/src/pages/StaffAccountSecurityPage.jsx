@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { Navigate } from "react-router";
+import { Link,Navigate,useLocation } from "react-router";
 import { useAuth } from "../context/AuthContext";
 import axiosClient from "../api/axiosClient";
 import { StaffPasskeyManager } from "../components/StaffPasskeyManager";
@@ -52,7 +52,11 @@ export default function StaffAccountSecurityPage() {
   const [oldCode, setOldCode] = useState("");
   const [googleCode, setGoogleCode] = useState("");
   const initialStart = useRef(false);
-  const back = HOME[user?.workspace_code] || "/";
+  const location=useLocation();
+  const returnTo=location.state?.returnTo;
+  // Only return to an internal app path. Workspace/role guards still apply.
+  const safeReturn=typeof returnTo==="string"&&returnTo.startsWith("/")&&!returnTo.startsWith("//")&&!returnTo.includes("\\")&&!returnTo.startsWith("/account-security")&&!returnTo.includes("/change-password");
+  const back = safeReturn?returnTo:(HOME[user?.workspace_code] || "/");
   useEffect(() => {
     if (loading || !isLoggedIn) return;
     let active = true;
@@ -236,7 +240,7 @@ export default function StaffAccountSecurityPage() {
             {ready&&status.authenticator_active&&!pending&&!codes.length&&!rotationStep&&!googleStep&&<StaffPasskeyManager/>}
             {notice && <div className="gpl-notice" role="status">{notice}</div>}
             {error && <div className="gate4__alert gate4__alert--error" role="alert">{error}</div>}
-            {codes.length === 0 && <a className="gpl-link" href={back}>Back to my workspace</a>}
+            {codes.length === 0 && <Link className="gpl-link" to={back}>Back to my workspace</Link>}
             <p className="gpl-privacy">Keep your account keys and recovery codes private.</p>
           </section>
         </div>

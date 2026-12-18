@@ -49,7 +49,7 @@ const SPARE_PARTS_GUIDE = [
   {
     title: "8. Expenses, returns, refunds and corrections",
     detail:
-      "Record genuine store expenses with the correct funding source, date, category, amount and evidence. Process customer returns through Returns. Voids, refunds and post-closing corrections require the correct permission, password confirmation, truthful reason and independent approval where configured.",
+      "Record genuine store expenses with the correct funding source, date, category, amount and evidence. Process customer returns through Returns. Voids, refunds and post-closing corrections require the correct permission, the required identity verification, truthful reason and independent approval where configured.",
     actions: ["Do not overwrite history", "Record funding source and reason", "Review approval and Activity Log evidence"],
   },
   {
@@ -79,7 +79,7 @@ const SPARE_PARTS_GUIDE = [
   {
     title: "13. Security, notifications, backups and support",
     detail:
-      "Use password-only sign-in, keep account recovery details secure, review notifications and the Activity Log, and download regular signed Full System Backups. Browser restore is blocked in production. Report unexpected errors before repeating a sensitive action, and never share passwords, OTPs, secrets or backup files.",
+      "Use passwordless sign-in, keep your Authenticator, passkeys and recovery details secure, review notifications and the Activity Log, and download regular signed Full System Backups. Browser restore is blocked in production. Report unexpected errors before repeating a sensitive action, and never share Authenticator codes, OTPs, recovery codes, secrets or backup files.",
     actions: ["Keep recovery details current", "Download and protect signed backups", "Escalate unusual errors promptly"],
   },
 ];
