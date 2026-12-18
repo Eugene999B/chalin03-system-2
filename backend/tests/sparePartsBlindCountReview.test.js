@@ -41,6 +41,7 @@ test("Stock count read and review endpoints allow manager self-approval without 
    assert.match(sql,/WHERE c.id=\? AND c.branch_id=\?/);
    return [args[1]===7?[{...record}]:[]];
   }
+  if(sql.startsWith("SELECT id FROM spare_parts_blind_count_shares"))return [args[1]===6?[{id:1}]:[]];
   if(sql.startsWith("SELECT i.*"))return [[]];
   if(sql.startsWith("UPDATE spare_parts_blind_counts")){
    assert.match(sql,/AND status='submitted'/);

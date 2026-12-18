@@ -38,6 +38,9 @@ jobs:
       - name: Verify recording access, responsive statements and closing approval views
         run: npx playwright test e2e/treasuryRegisters.spec.js e2e/approvalClosingViews.spec.js
 
+      - name: Verify private stock count ownership, sharing and revocation
+        run: npx playwright test e2e/blindCountPrivacy.spec.js
+
       - name: Upload browser evidence
         if: always()
         uses: actions/upload-artifact@v4

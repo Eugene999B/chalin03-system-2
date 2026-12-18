@@ -2,41 +2,20 @@
 const express=require("express");
 const {pool}=require("../config/db");
 const {requireRole}=require("../middleware/roleMiddleware");
+const {requirePermission}=require("../middleware/permissionMiddleware");
+const countAccess=require("../services/sparePartsBlindCountAccess");
+const {SCHEMA}=require("../services/sparePartsBlindCountSchema");
+const {COUNT_PERMISSION,COUNT_ROLES,ownsCount,isSubmitted,hasCountAccess}=countAccess;
 const {analyzeLines,exportCount,validInt}=require("../services/sparePartsBlindCountAnalysis");
 const {isSelfReview,canReviewBlindCount,storedReviewMode}=require("../services/sparePartsBlindCountReviewPolicy");
 const router=express.Router();
-router.use(requireRole("admin","manager","auditor"));
+router.use(requireRole(...COUNT_ROLES));
+router.use(requirePermission(COUNT_PERMISSION));
 
 let schemaPromise;
 function ready(){
   if(!schemaPromise) schemaPromise=(async()=>{
-    await pool.query([
-      "CREATE TABLE IF NOT EXISTS spare_parts_blind_counts (",
-      "id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,",
-      "branch_id INT NOT NULL,",
-      "title VARCHAR(150) NOT NULL,",
-      "status ENUM('draft','submitted','reviewed') NOT NULL DEFAULT 'draft',",
-      "created_by INT NOT NULL,submitted_by INT NULL,reviewed_by INT NULL,",
-      "review_notes VARCHAR(2000) NULL,",
-      "created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,",
-      "submitted_at DATETIME NULL,reviewed_at DATETIME NULL,",
-      "INDEX idx_blind_branch (branch_id,created_at),",
-      "INDEX idx_blind_status (branch_id,status)",
-      ") ENGINE=InnoDB DEFAULT CHARSET=utf8mb4"
-    ].join(" "));
-    await pool.query([
-      "CREATE TABLE IF NOT EXISTS spare_parts_blind_count_items (",
-      "count_id BIGINT UNSIGNED NOT NULL,product_id INT NOT NULL,",
-      "product_name VARCHAR(250) NOT NULL,product_size VARCHAR(160) NULL,",
-      "category VARCHAR(160) NULL,barcode VARCHAR(160) NULL,",
-      "expected_qty INT NOT NULL,unit_cost DECIMAL(14,2) NOT NULL,",
-      "unit_price DECIMAL(14,2) NOT NULL,",
-      "counted_qty INT NULL,system_qty_at_submit INT NULL,",
-      "remarks VARCHAR(600) NULL,counted_by INT NULL,counted_at DATETIME NULL,",
-      "PRIMARY KEY (count_id,product_id),",
-      "INDEX idx_blind_products (product_id)",
-      ") ENGINE=InnoDB DEFAULT CHARSET=utf8mb4"
-    ].join(" "));
+    for(const statement of SCHEMA)await pool.query(statement);
   })().catch(err=>{schemaPromise=null;throw err});
   return schemaPromise;
 }
@@ -44,7 +23,7 @@ const storeId=req=>Number.isSafeInteger(Number(req.user?.branch_id))&&Number(req
 const idNum=s=>/^[1-9]\d{0,14}$/.test(String(s||""))?Number(s):null;
 const text=(v,max)=>String(v||"").trim().slice(0,max);
 const actor=req=>Number.isInteger(Number(req.user?.id))&&Number(req.user.id)>0?Number(req.user.id):null;
-async function session(db,id,branch,lock=false){
+async function session(db,id,branch,userId,{lock=false,ownerOnly=false}={}){
  // Lock only the count/branch when changing its state; names are read-only
  // provenance for a revealed report, not inputs to approval authorisation.
  const names=lock?"":",creator.full_name AS created_by_name,submitter.full_name AS submitted_by_name,reviewer.full_name AS reviewed_by_name";
@@ -52,7 +31,10 @@ async function session(db,id,branch,lock=false){
  const [rows]=await db.query("SELECT c.*,b.code AS branch_code,b.name AS branch_name"+names+
    " FROM spare_parts_blind_counts c INNER JOIN branches b ON b.id=c.branch_id"+joins+
    " WHERE c.id=? AND c.branch_id=? LIMIT 1"+(lock?" FOR UPDATE":""),[id,branch]);
- return rows[0]||null;
+ const count=rows[0]||null;
+ // Locking writes first lock the count row, then the share row. Grant,
+ // revoke and review serialize on that same count row.
+ return await hasCountAccess(db,count,userId,{ownerOnly,lock})?count:null;
 }
 async function items(db,id){
  const [rows]=await db.query("SELECT i.* FROM spare_parts_blind_count_items i WHERE i.count_id=? ORDER BY i.product_name,i.product_id",[id]);return rows;
@@ -76,12 +58,14 @@ router.get("/",async(req,res)=>{
   await ready();const branch=storeId(req);
   const [records]=await pool.query([
     "SELECT c.id,c.title,c.status,c.created_at,c.submitted_at,c.reviewed_at,",
-    "creator.full_name AS created_by_name,",
+    "creator.full_name AS created_by_name,(c.created_by=?) AS is_owner,",
     "(SELECT COUNT(*) FROM spare_parts_blind_count_items i WHERE i.count_id=c.id) AS total_items,",
     "(SELECT COUNT(*) FROM spare_parts_blind_count_items i WHERE i.count_id=c.id AND i.counted_qty IS NOT NULL) AS completed_items",
     "FROM spare_parts_blind_counts c LEFT JOIN users creator ON creator.id=c.created_by",
-    "WHERE c.branch_id=? ORDER BY c.created_at DESC,c.id DESC LIMIT 100"
-  ].join(" "),[branch]);
+    "WHERE c.branch_id=? AND (c.created_by=? OR (c.status IN ('submitted','reviewed') AND EXISTS (",
+    "SELECT 1 FROM spare_parts_blind_count_shares sh WHERE sh.count_id=c.id AND sh.viewer_id=? AND sh.revoked_at IS NULL)))",
+    "ORDER BY c.created_at DESC,c.id DESC LIMIT 100"
+  ].join(" "),[actor(req),branch,actor(req),actor(req)]);
   return res.json({status:"success",sessions:records});
  }catch(e){console.error("Stock count list",e);return res.status(503).json({status:"error",message:"Could not load stock-count sessions."})}
 });
@@ -106,22 +90,23 @@ router.post("/",async(req,res)=>{
     await db.query("INSERT INTO spare_parts_blind_count_items (count_id,product_id,product_name,product_size,category,barcode,expected_qty,unit_cost,unit_price) VALUES "+marks,params);
   }
   await db.commit();
-  return res.status(201).json({status:"success",count_id:countId,product_count:stocks.length,message:"Blind count created. System quantities remain hidden until submission."});
+  return res.status(201).json({status:"success",count_id:countId,product_count:stocks.length,message:"Private blind count created. Only you can see it until submission and sharing."});
  }catch(e){try{await db?.rollback()}catch{}console.error("Stock count create",e);return res.status(503).json({status:"error",message:"Could not create the count. No inventory was changed."})}
  finally{db?.release()}
 });
 router.get("/:id",async(req,res)=>{
  try{
   await ready();const id=idNum(req.params.id);if(!id)return res.status(400).json({status:"error",message:"Invalid stock-count ID."});
-  const s=await session(pool,id,storeId(req));
+  const s=await session(pool,id,storeId(req),actor(req));
   if(!s)return res.status(404).json({status:"error",message:"Stock count was not found in this store."});
   const all=await items(pool,id);
   const reveal=s.status!=="draft";
-  const result={status:"success",session:{id:s.id,title:s.title,status:s.status,created_at:s.created_at,submitted_at:s.submitted_at,reviewed_at:s.reviewed_at,review_notes:s.review_notes},items:all.map(x=>view(x,reveal)),progress:{total:all.length,counted:all.filter(x=>x.counted_qty!==null).length}};
+  const owner=ownsCount(s,actor(req));
+  const result={status:"success",session:{id:s.id,title:s.title,status:s.status,is_owner:owner,created_by_name:s.created_by_name,can_edit:owner&&!reveal,can_manage_sharing:owner&&reveal,created_at:s.created_at,submitted_at:s.submitted_at,reviewed_at:s.reviewed_at,review_notes:s.review_notes},items:all.map(x=>view(x,reveal)),progress:{total:all.length,counted:all.filter(x=>x.counted_qty!==null).length}};
   if(reveal){
     const canReview=canReviewBlindCount(s,req.user?.role,actor(req));
     Object.assign(result.session,{
-      created_by_name:s.created_by_name,submitted_by_name:s.submitted_by_name,reviewed_by_name:s.reviewed_by_name,
+      submitted_by_name:s.submitted_by_name,reviewed_by_name:s.reviewed_by_name,
       can_review:canReview,
       review_mode:s.status==="reviewed"?storedReviewMode(s):canReview?(isSelfReview(s,actor(req))?"self":"independent"):null
     });
@@ -143,7 +128,7 @@ router.put("/:id/entries",async(req,res)=>{
  if(!valid)return res.status(400).json({status:"error",message:"Count quantities must be non-negative whole numbers. Use an empty field for uncounted items, not zero."});
  let db;try{
   await ready();db=await pool.getConnection();await db.beginTransaction();
-  const s=await session(db,id,storeId(req),true);
+  const s=await session(db,id,storeId(req),actor(req),{lock:true,ownerOnly:true});
   if(!s){await db.rollback();return res.status(404).json({status:"error",message:"Stock count not found in this store."})}
   if(s.status!=="draft"){await db.rollback();return res.status(409).json({status:"error",message:"Submitted stock counts are immutable. Start a new count for revisions."})}
   for(const row of list){
@@ -160,7 +145,7 @@ router.post("/:id/submit",async(req,res)=>{
  const id=idNum(req.params.id);if(!id)return res.status(400).json({status:"error",message:"Invalid count."});
  let db;try{
   await ready();db=await pool.getConnection();await db.beginTransaction();
-  const s=await session(db,id,storeId(req),true);
+  const s=await session(db,id,storeId(req),actor(req),{lock:true,ownerOnly:true});
   if(!s){await db.rollback();return res.status(404).json({status:"error",message:"Stock count not found."})}
   if(s.status!=="draft"){await db.rollback();return res.status(409).json({status:"error",message:"This count has already been submitted."})}
   // Incomplete counts are valid audit evidence. Null remains Not Counted;
@@ -186,7 +171,7 @@ router.post("/:id/review",async(req,res)=>{
  if(!id||notes.length<8)return res.status(400).json({status:"error",message:"Enter meaningful review notes (at least eight characters)."});
  let db;try{
   await ready();db=await pool.getConnection();await db.beginTransaction();
-  const s=await session(db,id,storeId(req),true);
+  const s=await session(db,id,storeId(req),actor(req),{lock:true});
   if(!s){await db.rollback();return res.status(404).json({status:"error",message:"Count not found."})}
   if(s.status!=="submitted"){await db.rollback();return res.status(409).json({status:"error",message:"Only submitted counts can be reviewed."})}
   if(!canReviewBlindCount(s,req.user?.role,actor(req))){
@@ -199,11 +184,68 @@ router.post("/:id/review",async(req,res)=>{
  }catch(e){try{await db?.rollback()}catch{}console.error("Stock count review",e);return res.status(503).json({status:"error",message:"Could not record stock-count approval."})}
  finally{db?.release()}
 });
+router.get("/:id/visibility",async(req,res)=>{
+ try{
+  await ready();const id=idNum(req.params.id);
+  if(!id)return res.status(400).json({status:"error",message:"Invalid count ID."});
+  const s=await session(pool,id,storeId(req),actor(req));
+  if(!s)return res.status(404).json({status:"error",message:"Count not found."});
+  return res.json({accessible:true});
+ }catch(e){console.error("Stock count visibility",e);return res.status(503).json({status:"error",message:"Could not verify count access."})}
+});
+// Only the creator can inspect or change access; even another administrator
+// cannot discover the sharing roster or add themselves as a viewer.
+router.get("/:id/access",async(req,res)=>{
+ try{
+  await ready();const id=idNum(req.params.id);
+  if(!id)return res.status(400).json({status:"error",message:"Invalid count ID."});
+  const s=await session(pool,id,storeId(req),actor(req),{ownerOnly:true});
+  if(!s)return res.status(404).json({status:"error",message:"Count not found."});
+  if(!isSubmitted(s))return res.status(409).json({status:"error",message:"Submit your count before sharing it."});
+  const [grants]=await pool.query(
+    "SELECT sh.viewer_id AS user_id,COALESCE(u.full_name,u.username,CONCAT('User #',sh.viewer_id)) AS name,u.role,sh.granted_at FROM spare_parts_blind_count_shares sh LEFT JOIN users u ON u.id=sh.viewer_id WHERE sh.count_id=? AND sh.revoked_at IS NULL ORDER BY sh.granted_at,sh.id",
+    [id]);
+  const eligible=await countAccess.eligibleCountViewers(pool,storeId(req),actor(req));
+  const active=new Set(grants.map(g=>Number(g.user_id)));
+  const eligibleIds=new Set(eligible.map(u=>u.user_id));
+  return res.json({status:"success",shared_with:grants.map(g=>({...g,currently_eligible:eligibleIds.has(Number(g.user_id))})),eligible_users:eligible.filter(u=>!active.has(u.user_id))});
+ }catch(e){console.error("Stock count access list",e);return res.status(503).json({status:"error",message:"Could not load sharing access."})}
+});
+router.put("/:id/access/:userId",async(req,res)=>{
+ const id=idNum(req.params.id),viewer=idNum(req.params.userId);
+ if(!id||!viewer||viewer===actor(req))return res.status(400).json({status:"error",message:"Choose an eligible recipient."});
+ let db;try{
+  await ready();db=await pool.getConnection();await db.beginTransaction();
+  const s=await session(db,id,storeId(req),actor(req),{lock:true,ownerOnly:true});
+  if(!s){await db.rollback();return res.status(404).json({status:"error",message:"Count not found."})}
+  if(!isSubmitted(s)){await db.rollback();return res.status(409).json({status:"error",message:"Submit your count before sharing it."})}
+  const eligible=await countAccess.eligibleCountViewers(db,storeId(req),actor(req),viewer);
+  if(!eligible.length){await db.rollback();return res.status(403).json({status:"error",message:"This user is not eligible to view stock counts in this store."})}
+  // Serialize on the owner count record; re-adding an active grant is safe.
+  if(!await hasCountAccess(db,s,viewer,{lock:true})){
+   await db.query("INSERT INTO spare_parts_blind_count_shares (count_id,viewer_id,granted_by) VALUES (?,?,?)",[id,viewer,actor(req)]);
+  }
+  await db.commit();return res.json({status:"success",message:"Shared with "+eligible[0].name+"."});
+ }catch(e){try{await db?.rollback()}catch{}console.error("Stock count share",e);return res.status(503).json({status:"error",message:"Could not grant access."})}
+ finally{db?.release()}
+});
+router.delete("/:id/access/:userId",async(req,res)=>{
+ const id=idNum(req.params.id),viewer=idNum(req.params.userId);
+ if(!id||!viewer||viewer===actor(req))return res.status(400).json({status:"error",message:"Choose a shared user."});
+ let db;try{
+  await ready();db=await pool.getConnection();await db.beginTransaction();
+  const s=await session(db,id,storeId(req),actor(req),{lock:true,ownerOnly:true});
+  if(!s){await db.rollback();return res.status(404).json({status:"error",message:"Count not found."})}
+  await db.query("UPDATE spare_parts_blind_count_shares SET revoked_at=NOW(),revoked_by=? WHERE count_id=? AND viewer_id=? AND revoked_at IS NULL",[actor(req),id,viewer]);
+  await db.commit();return res.json({status:"success",message:"Access revoked. New views and downloads are blocked."});
+ }catch(e){try{await db?.rollback()}catch{}console.error("Stock count revoke",e);return res.status(503).json({status:"error",message:"Could not revoke access."})}
+ finally{db?.release()}
+});
 router.get("/:id/export",async(req,res)=>{
  try{
   await ready();const id=idNum(req.params.id);
   if(!id)return res.status(400).json({status:"error",message:"Invalid count ID."});
-  const s=await session(pool,id,storeId(req));
+  const s=await session(pool,id,storeId(req),actor(req));
   if(!s)return res.status(404).json({status:"error",message:"Stock count not found in your store."});
   if(s.status==="draft")return res.status(409).json({status:"error",message:"Submit the blind count before downloading variance details."});
   const all=await items(pool,id);
