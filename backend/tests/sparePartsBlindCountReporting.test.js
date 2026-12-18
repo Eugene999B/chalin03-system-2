@@ -7,7 +7,7 @@ const zlib=require("node:zlib");
 const ExcelJS=require("../services/excelJsCompat");
 const {analyzeLines,analyzeLine,buildCountReport,exportCount,validInt}=require("../services/sparePartsBlindCountAnalysis");
 
-const session={id:17,branch_id:7,branch_code:"TEST",branch_name:"Synthetic Store",title:"December count",status:"reviewed",
+const session={id:17,branch_id:7,branch_code:"TEST",branch_name:"Synthetic Store",title:"December count",status:"reviewed",created_by:11,submitted_by:12,reviewed_by:13,
   created_at:"2026-12-16T09:00:00Z",submitted_at:"2026-12-16T11:00:00Z",reviewed_at:"2026-12-16T12:00:00Z",
   created_by_name:"Count operator",submitted_by_name:"Audit submitter",reviewed_by_name:"Independent reviewer",review_notes:"Checked inventory evidence and requested follow-up."};
 const base={product_name:"Item",barcode:"00012",product_size:"Standard",category:"Filters",expected_qty:10,unit_cost:100.25,unit_price:150.5,system_qty_at_submit:10};
@@ -91,7 +91,17 @@ test("Reports separate the confirmed status, source evidence, actionable finding
     assert.equal(config.sections.find(s=>s.name==="Count Drift Review").rows.length,2);
   }
   const pending=buildCountReport({...session,status:"submitted",reviewed_at:null,reviewed_by_name:null},[],"pdf","Test");
-  assert.match(pending.description,/independent review pending/);
+  assert.match(pending.description,/awaiting management review/);
+});
+test("Reports label manager self-approval honestly in every export format",()=>{
+  for(const format of ["pdf","docx","xlsx","csv"]){
+    const config=buildCountReport({...session,reviewed_by:session.submitted_by,reviewed_by_name:"Count manager"},rows,format,"Test manager");
+    assert.match(config.description,/Manager self-approved \(not independent\)/);
+    const confirmation=config.sections.find(section=>section.name==="Count confirmation");
+    assert.equal(confirmation.rows.find(row=>row.measure==="Confirmation status").value,"Manager self-approved (not independent)");
+    assert.equal(confirmation.rows.find(row=>row.measure==="Reviewed by").value,"Count manager");
+    assert.match(config.description,/No stock adjustment posted/);
+  }
 });
 function response(){
   const res=new PassThrough(),chunks=[];
