@@ -136,7 +136,11 @@ function AnalysisDesk({ analysis }) {
   </section>;
 }
 export default function SparePartsBlindCountPage() {
-  const { branchId, branchName, branchCode } = useAuth();
+  const { user,branchId }=useAuth();
+  return <PrivateCountWorkspace key={String(user?.id)+":"+String(branchId)}/>;
+}
+function PrivateCountWorkspace() {
+  const { user,branchId, branchName, branchCode } = useAuth();
   const [sessions, setSessions] = useState([]);
   const [activeId, setActiveId] = useState(null);
   const [detail, setDetail] = useState(null);
@@ -152,20 +156,32 @@ export default function SparePartsBlindCountPage() {
   const [reviewNotes, setReviewNotes] = useState("");
   const [newTitle, setNewTitle] = useState("");
   const [loading, setLoading] = useState(true);
+  const [sessionView,setSessionView]=useState("mine");
+  const [sharingOpen,setSharingOpen]=useState(false);
+  const [sharing,setSharing]=useState(null);
+  const [recipient,setRecipient]=useState("");
+  const [shareSearch,setShareSearch]=useState("");
+  const [shareBusy,setShareBusy]=useState(false);
+  const [shareError,setShareError]=useState("");
 
   const loadSessions = useCallback(async () => {
     try {
       const result = (await axiosClient.get(API)).data;
-      setSessions(result.sessions || []);
+      const next=(result.sessions||[]).filter(session=>[0,1,true,false,"0","1"].includes(session.is_owner));
+      setSessions(next);
+      return next;
     } catch (err) { setError(await errorText(err)); }
     finally { setLoading(false); }
   }, []);
   const openCount = useCallback(async id => {
     if (!id) return;
     const result = (await axiosClient.get(API + "/" + id)).data;
+    if(typeof result.session?.is_owner!=="boolean")throw new Error("Private stock-count service is updating. Please refresh shortly.");
     setActiveId(Number(id));
     setDetail(result);
     setDraft({});
+    setSharingOpen(false);setSharing(null);setRecipient("");setShareSearch("");setShareError("");
+    setSessionView(result.session.is_owner?"mine":"shared");
   }, []);
   const resetView = () => {
     setQuery(""); setFilter("all"); setCategory("all"); setSort("name"); setPage(0); setReviewNotes("");
@@ -176,6 +192,35 @@ export default function SparePartsBlindCountPage() {
     loadSessions();
   }, [branchId, loadSessions]);
 
+  // A grant can be revoked in another account. Revalidate the selected shared
+  // session on focus and periodically, rather than retaining stale report data.
+  const sharedActive=Boolean(detail&&!detail.session.is_owner&&activeId);
+  useEffect(()=>{
+    if(!sharedActive)return;
+    let stopped=false;
+    async function verifyAccess(){
+      try{
+        const result=await axiosClient.get(API+"/"+activeId+"/visibility");
+        if(!stopped&&!result.data?.accessible)throw new Error("Access revoked");
+      }catch(err){
+        if(stopped)return;
+        if(err.response?.status===404||err.response?.status===403||err.message==="Access revoked"){
+          setDetail(null);setActiveId(null);setDraft({});
+          setError("You no longer have access to this stock count.");
+          void loadSessions();
+        }
+      }
+    }
+    const check=()=>{if(document.visibilityState==="visible")void verifyAccess();};
+    window.addEventListener("focus",check);
+    document.addEventListener("visibilitychange",check);
+    const timer=window.setInterval(check,30000);
+    return ()=>{stopped=true;window.removeEventListener("focus",check);document.removeEventListener("visibilitychange",check);window.clearInterval(timer);};
+  },[activeId,sharedActive,loadSessions]);
+
+  const ownedSessions=sessions.filter(session=>Boolean(Number(session.is_owner)));
+  const sharedSessions=sessions.filter(session=>!Number(session.is_owner));
+  const shownSessions=sessionView==="mine"?ownedSessions:sharedSessions;
   const rows = detail?.items || EMPTY;
   const revealed = Boolean(detail && detail.session.status !== "draft");
   const reportRows = detail?.analysis?.lines || EMPTY;
@@ -233,18 +278,19 @@ export default function SparePartsBlindCountPage() {
       await loadSessions();
       await openCount(response.count_id);
       resetView(); setNewTitle("");
-      setNotice("Blind count started. System quantities and prices are hidden.");
+      setNotice("Your private count is ready. No one else can view or edit it while you count.");
     } catch (err) { setError(await errorText(err)); }
     finally { setBusy(""); }
   }
   async function chooseCount(id) {
-    if (Number(activeId)===Number(id) || !canLeave()) return;
+    if (Number(activeId)===Number(id) || !canLeave() || shareBusy) return;
     setBusy("open"); setError(""); setNotice("");
     try { await openCount(id); resetView(); }
     catch (err) { setError(await errorText(err)); }
     finally { setBusy(""); }
   }
   function changeQuantity(id, value) {
+    if(!detail?.session?.can_edit)return;
     setDraft(prev => ({ ...prev, [String(id)]: value }));
     setError("");
   }
@@ -263,6 +309,7 @@ export default function SparePartsBlindCountPage() {
     }
   }
   async function saveProgress() {
+    if(!detail?.session?.can_edit)return;
     setBusy("save"); setError(""); setNotice("");
     try {
       const entries = changedEntries();
@@ -273,10 +320,11 @@ export default function SparePartsBlindCountPage() {
     finally { setBusy(""); }
   }
   async function finishCount() {
+    if(!detail?.session?.can_edit)return;
     let entries;
     try { entries = changedEntries(); }
     catch (err) { setError(err.message); return; }
-    if (!window.confirm("Confirm and submit " + enteredCount + " counted item(s)? " + notCounted + " item(s) will be marked Not Counted, not zero or shortage. System quantities will be revealed, and the count cannot be edited after submission. Inventory will not change.")) return;
+    if (!window.confirm("Confirm and submit " + enteredCount + " counted item(s)? " + notCounted + " item(s) will be marked Not Counted, not zero or shortage. You will see the analysis, and the count cannot be edited after submission. It stays private until you share it. Inventory will not change.")) return;
     setBusy("finish"); setError(""); setNotice("");
     try {
       if (entries.length) await persistEntries(entries);
@@ -298,6 +346,33 @@ export default function SparePartsBlindCountPage() {
     } catch(err){setError(await errorText(err));}
     finally {setBusy("");}
   }
+  async function readSharing(){
+    const result=(await axiosClient.get(API+"/"+activeId+"/access")).data;
+    setSharing(result);setRecipient("");setShareSearch("");
+  }
+  async function openSharing(){
+    if(!detail?.session?.can_manage_sharing)return;
+    if(sharingOpen){setSharingOpen(false);return;}
+    setSharingOpen(true);setShareBusy(true);setShareError("");
+    try{await readSharing();}catch(err){setShareError(await errorText(err));}
+    finally{setShareBusy(false);}
+  }
+  async function grantAccess(){
+    if(!detail?.session?.can_manage_sharing||!recipient||shareBusy)return;
+    setShareBusy(true);setShareError("");setNotice("");
+    try{
+      const result=(await axiosClient.put(API+"/"+activeId+"/access/"+recipient)).data;
+      await readSharing();setNotice(result.message);
+    }catch(err){setShareError(await errorText(err));}finally{setShareBusy(false);}
+  }
+  async function revokeAccess(viewer){
+    if(!detail?.session?.can_manage_sharing||shareBusy||!window.confirm("Remove "+viewer.name+"'s access to this count? Future views, downloads and approvals will be blocked. Files already downloaded cannot be recalled."))return;
+    setShareBusy(true);setShareError("");setNotice("");
+    try{
+      const result=(await axiosClient.delete(API+"/"+activeId+"/access/"+viewer.user_id)).data;
+      await readSharing();setNotice(result.message);
+    }catch(err){setShareError(await errorText(err));}finally{setShareBusy(false);}
+  }
   async function exportReport(format) {
     setBusy(format); setError(""); setNotice("");
     try {
@@ -308,32 +383,39 @@ export default function SparePartsBlindCountPage() {
     finally { setBusy(""); }
   }
 
+  const eligible=(sharing?.eligible_users||[]).filter(person=>!shareSearch.trim()||[person.name,person.role].some(value=>String(value||"").toLowerCase().includes(shareSearch.trim().toLowerCase())));
+  const shareCount=sharing?.shared_with?.length||0;
   return <main className="blind-page">
     <header className="blind-hero">
       <div><div className="blind-eyebrow">Spare parts · Inventory control</div>
-        <h1>Blind stock count</h1><p>Count what is physically present, then reconcile quantities and financial exposure against the system snapshot.</p>
+        <h1>My blind stock count</h1><p>Your private counting workspace. Reconcile physical stock, then choose who can see your results.</p>
       </div>
-      <div className="blind-store"><small>Current store</small><strong>{branchCode || "Store"} · {branchName || "Selected branch"}</strong><span>Branch-scoped audit evidence</span></div>
+      <div className="blind-store"><small>Current store</small><strong>{branchCode || "Store"} · {branchName || "Selected branch"}</strong><span>{user?.full_name||user?.username||"My account"} · Personal workspace</span></div>
     </header>
     {error && <div className="blind-alert error" role="alert">{error}</div>}
     {notice && <div className="blind-alert success" role="status">{notice}</div>}
     <section className="blind-workspace">
       <aside className="blind-aside">
-        <div className="blind-pane-title"><h2>Count sessions</h2><span>{whole(sessions.length)} recent</span></div>
+        <div className="blind-pane-title"><h2>Count sessions</h2><button className="blind-refresh" type="button" title="Refresh sessions" disabled={loading||Boolean(busy)||shareBusy} onClick={loadSessions}>Refresh</button></div>
         <div className="blind-start">
           <label htmlFor="blind-name">New count name <small>Optional</small></label>
           <input id="blind-name" value={newTitle} onChange={e=>setNewTitle(e.target.value)} maxLength={150} placeholder="e.g. December warehouse audit" disabled={Boolean(busy)} />
-          <button type="button" disabled={Boolean(busy)} onClick={startCount}>{busy==="new"?"Creating…":"+ Start new count"}</button>
+          <button type="button" disabled={Boolean(busy)||shareBusy} onClick={startCount}>{busy==="new"?"Creating…":"+ Start private count"}</button>
+        </div>
+        <div className="blind-session-tabs" aria-label="Count visibility">
+          <button type="button" aria-pressed={sessionView==="mine"} onClick={()=>setSessionView("mine")}>My counts <span>{whole(ownedSessions.length)}</span></button>
+          <button type="button" aria-pressed={sessionView==="shared"} onClick={()=>{setSessionView("shared");void loadSessions();}}>Shared with me <span>{whole(sharedSessions.length)}</span></button>
         </div>
         <div className="blind-sessions">
           {loading && <p className="blind-empty">Loading count sessions…</p>}
-          {!loading && sessions.length === 0 && <p className="blind-empty">No counts yet. Start one when ready.</p>}
-          {sessions.map(session => {
+          {!loading && shownSessions.length === 0 && <p className="blind-empty">{sessionView==="mine"?"You have no counts yet. Start a private count when ready.":"No submitted counts have been shared with you."}</p>}
+          {shownSessions.map(session => {
             const completion = session.total_items ? session.completed_items/session.total_items*100:0;
             return <button key={session.id} type="button" className={"blind-session " + (Number(activeId) === Number(session.id) ? "active" : "")}
-              disabled={Boolean(busy)} onClick={()=>chooseCount(session.id)}>
+              disabled={Boolean(busy)||shareBusy} onClick={()=>chooseCount(session.id)}>
               <span className="blind-session-meta"><small>#{session.id} · {new Date(session.created_at).toLocaleDateString("en-GH",{timeZone:"Africa/Accra"})}</small><span className={"blind-tag "+session.status}>{statusLabel[session.status] || session.status}</span></span>
               <strong>{session.title}</strong>
+              <small>{Number(session.is_owner)?"Your count":"Shared by "+(session.created_by_name||"the owner")}</small>
               <span className="blind-session-progress"><span style={{width:completion+"%"}} /></span>
               <small>{whole(session.completed_items)} / {whole(session.total_items)} counted</small>
             </button>;
@@ -343,13 +425,44 @@ export default function SparePartsBlindCountPage() {
       <section className="blind-content">
         {!detail ? <div className="blind-welcome">
           <div className="blind-welcome-mark" aria-hidden="true"><span></span><span></span><span></span><span></span></div>
-          <h2>Start with a physical count</h2><p>Choose an existing session or create your first count. Opening quantities and valuation remain hidden until submitted.</p>
+          <h2>Your own counting workspace</h2><p>Start an individual count or open one shared with you. While counting, only you can view your entries. Share the results after submission.</p>
           <button type="button" onClick={startCount} disabled={Boolean(busy)}>Start new count</button>
         </div> : <>
           <div className="blind-section-head"><div>
             <span className="blind-eyebrow">Count #{detail.session.id}</span><h2>{detail.session.title}</h2>
-            <p>Opened {dateLabel(detail.session.created_at)}{revealed && " · Submitted "+dateLabel(detail.session.submitted_at)}</p>
+            <p>{detail.session.is_owner?"Your count":"Shared by "+(detail.session.created_by_name||"the owner")} · Opened {dateLabel(detail.session.created_at)}{revealed && " · Submitted "+dateLabel(detail.session.submitted_at)}</p>
           </div><span className={"blind-tag "+detail.session.status}>{statusLabel[detail.session.status]}</span></div>
+          <section className="blind-privacy">
+            <div className="blind-privacy-head">
+              <div className="blind-privacy-symbol" aria-hidden="true">{detail.session.is_owner?"🔒":"⇄"}</div>
+              <div><h3>{detail.session.is_owner?(revealed?"Control who can see your count":"Private to you"):"Shared access"}</h3>
+                <p>{detail.session.is_owner?(revealed?"Only you and the users you personally grant access can open this report.":"Only you can see or edit this draft. You can share results after submission."):"You can view and download this submitted count. Only its owner can change sharing access."}</p>
+              </div>
+              {detail.session.can_manage_sharing&&<button type="button" disabled={shareBusy||Boolean(busy)} className="blind-share-action" onClick={openSharing}>{sharingOpen?"Close access": "Manage access"}</button>}
+            </div>
+            {sharingOpen&&detail.session.can_manage_sharing&&<div className="blind-share-panel">
+              {shareError&&<p className="blind-alert error" role="alert">{shareError}</p>}
+              {shareBusy&&!sharing&&<p role="status">Loading sharing access…</p>}
+              {sharing&&<>
+                <div className="blind-share-heading"><h4>People with access</h4><span>{shareCount?"Owner + "+shareCount+" shared":"Only you"}</span></div>
+                <div className="blind-share-person"><div><strong>{user?.full_name||user?.username||"You"}</strong><small>Owner · Full control</small></div><span className="blind-chip">You</span></div>
+                {(sharing.shared_with||[]).map(person=><div className="blind-share-person" key={person.user_id}>
+                  <div><strong>{person.name}</strong><small>{person.role||"User"} · {person.currently_eligible?"Granted "+dateLabel(person.granted_at):"Not currently eligible"}</small></div>
+                  <button className="blind-revoke" type="button" disabled={shareBusy} onClick={()=>revokeAccess(person)}>Remove</button>
+                </div>)}
+                <div className="blind-share-grant">
+                  <label htmlFor="blind-share-search">Find an authorized user</label>
+                  <input id="blind-share-search" type="search" placeholder="Search name or role" value={shareSearch} disabled={shareBusy} onChange={e=>{setShareSearch(e.target.value);setRecipient("");}}/>
+                  <label htmlFor="blind-share-recipient" className="blind-share-recipient-label">Choose a person</label>
+                  <div className="blind-share-select"><select id="blind-share-recipient" value={recipient} disabled={shareBusy||!eligible.length} onChange={e=>setRecipient(e.target.value)}>
+                    <option value="">{eligible.length?"Select user…":"No eligible users to add"}</option>{eligible.map(person=><option key={person.user_id} value={person.user_id}>{person.name} ({person.role})</option>)}
+                  </select><button type="button" className="blind-share-action" disabled={!recipient||shareBusy} onClick={grantAccess}>{shareBusy?"Updating…":"Grant access"}</button></div>
+                  <p>Shared users can view and download this report. Authorized managers and administrators can also approve it. No one else can edit the count or change its access.</p>
+                </div>
+              </>}
+              {!sharing&&!shareBusy&&<button type="button" className="blind-share-action" onClick={()=>{setSharingOpen(false);}}>Close and retry</button>}
+            </div>}
+          </section>
           <div className="blind-workflow" aria-label="Count workflow">
             <div className={revealed?"complete":"current"}><i>{revealed?"✓":"1"}</i><span><strong>Physical count</strong><small>{revealed?"Submitted":"System quantities hidden"}</small></span></div>
             <span className="blind-step-line"/>
@@ -367,7 +480,7 @@ export default function SparePartsBlindCountPage() {
           </div> : <>
             <div className="blind-report-toolbar">
               <div><h3>Download reconciliation report</h3><p>Executive charts, detailed differences, financial totals, category analysis and approval evidence.</p></div>
-              <div className="blind-download-buttons">{reportFormats.map(([format,label,description])=><button key={format} type="button" disabled={Boolean(busy)} onClick={()=>exportReport(format)}><strong>{busy===format?"Preparing…":label}</strong><small>{description}</small></button>)}</div>
+              <div className="blind-download-buttons">{reportFormats.map(([format,label,description])=><button key={format} type="button" disabled={Boolean(busy)||shareBusy} onClick={()=>exportReport(format)}><strong>{busy===format?"Preparing…":label}</strong><small>{description}</small></button>)}</div>
             </div>
             <AnalysisDesk analysis={detail.analysis}/>
           </>}
@@ -395,7 +508,7 @@ export default function SparePartsBlindCountPage() {
                     <td data-label="Cost difference" className={"blind-value "+tone(result?.net_variance_cost)}>{signed(result?.net_variance_cost,money)}</td>
                     <td data-label="System at submit">{whole(result?.system_at_submit)}{result?.movement_flag&&<small>Movement {signed(result.stock_movement_during_count)}</small>}</td>
                     <td data-label="Review status"><span className={"blind-pill "+(result?.counted?tone(result.variance):"warning")}>{result?.status||"Not Counted"}</span>{result?.risk&&result.risk!=="Balanced"&&result.risk!=="Not Counted"&&<small>{result.risk}</small>}</td>
-                  </>:<><td data-label="Physical quantity"><input type="number" inputMode="numeric" pattern="[0-9]*" min="0" max="1000000000" step="1" disabled={Boolean(busy)}
+                  </>:<><td data-label="Physical quantity"><input type="number" inputMode="numeric" pattern="[0-9]*" min="0" max="1000000000" step="1" disabled={Boolean(busy)||!detail.session.can_edit}
                       value={value} placeholder="—" aria-label={"Physical quantity of "+row.name} onChange={e=>changeQuantity(row.product_id,e.target.value)}
                       aria-invalid={!validateQuantity(value)} onKeyDown={e=>{if(e.key==="Enter"){e.preventDefault();e.currentTarget.closest("tr")?.nextElementSibling?.querySelector('input[type="number"]')?.focus();}}}/></td>
                     <td data-label="Count status"><span className={"blind-pill "+(isCounted?"positive":"warning")}>{isCounted?"Counted":"Not counted"}</span></td></>}
@@ -406,15 +519,15 @@ export default function SparePartsBlindCountPage() {
           </div>
           {numPages>1&&<nav className="blind-pagination" aria-label="Item pages"><button type="button" disabled={activePage===0} onClick={()=>setPage(activePage-1)}>← Previous</button><span>Page {activePage+1} of {numPages}</span><button type="button" disabled={activePage+1>=numPages} onClick={()=>setPage(activePage+1)}>Next →</button></nav>}
           {!revealed?<div className="blind-actions"><p><strong>{whole(changes.length)} unsaved changes</strong><span>Blank ≠ zero. Submission is final.</span></p>
-            <button type="button" className="secondary" onClick={saveProgress} disabled={Boolean(busy)||!changes.length}>{busy==="save"?"Saving…":"Save progress"}</button>
-            <button type="button" className="primary" onClick={finishCount} disabled={Boolean(busy)}>{busy==="finish"?"Submitting…":"Finish Count & View Results"}</button></div>
+            <button type="button" className="secondary" onClick={saveProgress} disabled={Boolean(busy)||!detail.session.can_edit||!changes.length}>{busy==="save"?"Saving…":"Save progress"}</button>
+            <button type="button" className="primary" onClick={finishCount} disabled={Boolean(busy)||!detail.session.can_edit}>{busy==="finish"?"Submitting…":"Finish Count & View Results"}</button></div>
           : <section className="blind-review">
             <div className="blind-block-title"><div><h3>Management approval &amp; audit trail</h3><p>Confirmation records audit evidence only; no inventory quantity is changed.</p></div><span className={"blind-tag "+detail.session.status}>{statusLabel[detail.session.status]}</span></div>
             <dl className="blind-audit-meta"><div><dt>Created by</dt><dd>{detail.session.created_by_name||"Not recorded"}</dd><small>{dateLabel(detail.session.created_at)}</small></div>
               <div><dt>Submitted by</dt><dd>{detail.session.submitted_by_name||"Not recorded"}</dd><small>{dateLabel(detail.session.submitted_at)}</small></div>
               <div><dt>Reviewed by</dt><dd>{detail.session.reviewed_by_name||"Pending"}</dd><small>{detail.session.reviewed_at?dateLabel(detail.session.reviewed_at):"Awaiting approval"}</small></div></dl>
             {detail.session.status==="reviewed"?<div className="blind-reviewed"><strong>{detail.session.review_mode==="self"?"Manager self-approval (not independent)":detail.session.review_mode==="independent"?"Independent approval":"Approval recorded"}</strong><p>{detail.session.review_notes||"No notes recorded."}</p></div>
-              :detail.session.can_review?<div className="blind-review-form"><label htmlFor="blind-review-notes">Approval notes</label><textarea id="blind-review-notes" value={reviewNotes} onChange={e=>setReviewNotes(e.target.value)} maxLength={2000} placeholder="Record discrepancies verified, movement evidence checked and next actions." disabled={Boolean(busy)} /><button type="button" disabled={Boolean(busy)||reviewNotes.trim().length<8} onClick={reviewCount}>{busy==="review"?"Recording…":detail.session.review_mode==="self"?"Approve my stock count":"Approve stock count"}</button>{detail.session.review_mode==="self"&&<p className="blind-review-note">You can approve your own count as manager. Your approval will be recorded as self-approval, not independent verification.</p>}</div>
+              :detail.session.can_review?<div className="blind-review-form"><label htmlFor="blind-review-notes">Approval notes</label><textarea id="blind-review-notes" value={reviewNotes} onChange={e=>setReviewNotes(e.target.value)} maxLength={2000} placeholder="Record discrepancies verified, movement evidence checked and next actions." disabled={Boolean(busy)} /><button type="button" disabled={Boolean(busy)||shareBusy||reviewNotes.trim().length<8} onClick={reviewCount}>{busy==="review"?"Recording…":detail.session.review_mode==="self"?"Approve my stock count":"Approve stock count"}</button>{detail.session.review_mode==="self"&&<p className="blind-review-note">You can approve your own count as manager. Your approval will be recorded as self-approval, not independent verification.</p>}</div>
               :<p className="blind-review-note">A manager or eligible administrator must approve the submitted count. You can still download the report while approval is pending.</p>}
           </section>}
         </>}

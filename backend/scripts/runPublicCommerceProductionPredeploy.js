@@ -8,6 +8,7 @@ const MIGRATIONS=Object.freeze([
  "migratePublicCommerceSchema.js",
  "runFinanceGpsManualScheduleMigration.js",
  "applyCudjoeAgreementPartyCorrection20261204.js",
+ "runBlindCountPrivacyMigration.js",
 ]);
 function run(){
  const migrations=[...MIGRATIONS];
@@ -25,7 +26,7 @@ function run(){
    return false;
   }
  }
- console.log("CHALIN03 production predeploy complete: sale guard + website commerce + installment schema.");
+ console.log("CHALIN03 production predeploy complete: sale guard + website commerce + installment schema + private stock counts.");
  return true;
 }
 if(require.main===module)run();

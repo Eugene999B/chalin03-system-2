@@ -57,3 +57,9 @@ jobs:
           CHALIN03_CREDIT_DISPOSABLE_MYSQL: 'true'
           CHALIN03_CREDIT_FULL_SCHEMA: ${{ matrix.schema == 'full' && 'true' || 'false' }}
         run: node --test tests/creditMySqlIntegration.test.js tests/staffRecoveryCollationMysql.test.js tests/operationalApprovalViews.test.js
+      - name: Verify private stock count permissions and sharing on real MySQL
+        if: matrix.schema == 'full'
+        working-directory: backend
+        env:
+          CHALIN03_BLIND_COUNT_DISPOSABLE_MYSQL: 'true'
+        run: node --test tests/blindCountPrivacyMysql.test.js
