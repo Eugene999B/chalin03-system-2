@@ -187,9 +187,9 @@ const navigationSections = [
         icon: "❓",
       },
       {
-        title: "Change Password",
-        description: "Update your secure account password",
-        path: "/equipment-hire-operations/change-password",
+        title: "Account Security",
+        description: "Manage Authenticator, recovery codes and passkeys",
+        path: "/account-security",
         icon: "🔐",
       },
     ],

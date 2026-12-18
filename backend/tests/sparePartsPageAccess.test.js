@@ -12,6 +12,7 @@ const cashier = {id:223,username:"cashier_person",role:"cashier",workspace_code:
 
 test("Every visible Spare Parts page has a unique route and category-scoped code",()=>{
   assert.ok(SPARE_PARTS_PAGES.length>=35);
+  assert.equal(SPARE_PARTS_PAGES.some(page=>page.id==="change_password"),false);
   assert.equal(new Set(SPARE_PARTS_PAGES.map(p=>p.path)).size,SPARE_PARTS_PAGES.length);
   assert.equal(new Set(SPARE_PARTS_PAGE_CODES).size,SPARE_PARTS_PAGES.length);
   for(const p of SPARE_PARTS_PAGES){

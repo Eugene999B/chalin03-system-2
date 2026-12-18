@@ -50,17 +50,11 @@ export default function ProtectedRoute({ children }) {
     return <Navigate to="/login" replace />;
   }
 
-  const isChangePasswordPage = location.pathname.endsWith("/change-password");
-
-  if (mustChangePassword && !isChangePasswordPage) {
-    const changePasswordPath =
-      workspaceCode === "mining"
-        ? "/mining/change-password"
-        : workspaceCode === "equipment_hire"
-        ? "/equipment-hire-operations/change-password"
-        : "/change-password";
-
-    return <Navigate to={changePasswordPath} replace />;
+  // Old password-required flags must not send a user to a retired form.
+  // Keep the existing security gate for legacy sessions until they complete
+  // passwordless account security rather than granting ordinary page access.
+  if (mustChangePassword && location.pathname !== "/account-security") {
+    return <Navigate to="/account-security" replace />;
   }
 
   return children;
