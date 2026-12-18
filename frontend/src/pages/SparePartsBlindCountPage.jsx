@@ -11,7 +11,7 @@ const whole = value => value == null ? "—" : Number(value).toLocaleString("en-
 const signed = (value, format = whole) => value == null ? "—" : (value > 0 ? "+" : value < 0 ? "−" : "") + format(Math.abs(value));
 const tone = value => value < 0 ? "negative" : value > 0 ? "positive" : "neutral";
 const percent = value => value == null ? "—" : Number(value).toLocaleString("en-GH", { maximumFractionDigits: 1 }) + "%";
-const statusLabel = { draft: "In progress", submitted: "Review pending", reviewed: "Reviewed" };
+const statusLabel = { draft: "In progress", submitted: "Review pending", reviewed: "Approved" };
 const filters = [
   { value: "all", label: "All items" }, { value: "uncounted", label: "Not counted" },
   { value: "counted", label: "Counted" }, { value: "shortage", label: "Shortages" },
@@ -287,7 +287,9 @@ export default function SparePartsBlindCountPage() {
     finally { setBusy(""); }
   }
   async function reviewCount() {
-    if (!window.confirm("Confirm this independent review? This records review evidence only and does not adjust stock.")) return;
+    if (!detail?.session?.can_review) return;
+    const self=detail.session.review_mode==="self";
+    if (!window.confirm(self?"Approve your own submitted count? The audit trail will identify this as manager self-approval, not independent verification. No stock is adjusted.":"Approve this submitted stock count? This records review evidence only and does not adjust stock.")) return;
     setBusy("review"); setError(""); setNotice("");
     try {
       const response = (await axiosClient.post(API + "/" + activeId + "/review", {notes:reviewNotes.trim()})).data;
@@ -353,7 +355,7 @@ export default function SparePartsBlindCountPage() {
             <span className="blind-step-line"/>
             <div className={revealed?"complete":""}><i>{revealed?"✓":"2"}</i><span><strong>Reconciliation</strong><small>{revealed?"Analysis available":"After confirmation"}</small></span></div>
             <span className="blind-step-line"/>
-            <div className={detail.session.status==="reviewed"?"complete":revealed?"current":""}><i>{detail.session.status==="reviewed"?"✓":"3"}</i><span><strong>Independent review</strong><small>{detail.session.status==="reviewed"?"Reviewed":"Manager / administrator"}</small></span></div>
+            <div className={detail.session.status==="reviewed"?"complete":revealed?"current":""}><i>{detail.session.status==="reviewed"?"✓":"3"}</i><span><strong>Management approval</strong><small>{detail.session.status==="reviewed"?"Approved":"Manager / administrator"}</small></span></div>
           </div>
           {!revealed ? <div className="blind-progress">
             <div className="blind-progress-ring" style={{"--progress":completion+"%"}} role="img" aria-label={Math.round(completion)+" percent counted"}><div><strong>{Math.round(completion)}%</strong><small>Counted</small></div></div>
@@ -364,7 +366,7 @@ export default function SparePartsBlindCountPage() {
             <div className="blind-saved"><strong>{changes.length?whole(changes.length)+" unsaved":"All entries saved"}</strong><span>{changes.length?"Save before changing sessions":"Stock is still hidden"}</span></div>
           </div> : <>
             <div className="blind-report-toolbar">
-              <div><h3>Download reconciliation report</h3><p>Executive charts, detailed differences, financial totals, category analysis and independent review evidence.</p></div>
+              <div><h3>Download reconciliation report</h3><p>Executive charts, detailed differences, financial totals, category analysis and approval evidence.</p></div>
               <div className="blind-download-buttons">{reportFormats.map(([format,label,description])=><button key={format} type="button" disabled={Boolean(busy)} onClick={()=>exportReport(format)}><strong>{busy===format?"Preparing…":label}</strong><small>{description}</small></button>)}</div>
             </div>
             <AnalysisDesk analysis={detail.analysis}/>
@@ -407,13 +409,13 @@ export default function SparePartsBlindCountPage() {
             <button type="button" className="secondary" onClick={saveProgress} disabled={Boolean(busy)||!changes.length}>{busy==="save"?"Saving…":"Save progress"}</button>
             <button type="button" className="primary" onClick={finishCount} disabled={Boolean(busy)}>{busy==="finish"?"Submitting…":"Finish Count & View Results"}</button></div>
           : <section className="blind-review">
-            <div className="blind-block-title"><div><h3>Independent review &amp; audit trail</h3><p>Confirmation records audit evidence only; no inventory quantity is changed.</p></div><span className={"blind-tag "+detail.session.status}>{statusLabel[detail.session.status]}</span></div>
+            <div className="blind-block-title"><div><h3>Management approval &amp; audit trail</h3><p>Confirmation records audit evidence only; no inventory quantity is changed.</p></div><span className={"blind-tag "+detail.session.status}>{statusLabel[detail.session.status]}</span></div>
             <dl className="blind-audit-meta"><div><dt>Created by</dt><dd>{detail.session.created_by_name||"Not recorded"}</dd><small>{dateLabel(detail.session.created_at)}</small></div>
               <div><dt>Submitted by</dt><dd>{detail.session.submitted_by_name||"Not recorded"}</dd><small>{dateLabel(detail.session.submitted_at)}</small></div>
-              <div><dt>Reviewed by</dt><dd>{detail.session.reviewed_by_name||"Pending"}</dd><small>{detail.session.reviewed_at?dateLabel(detail.session.reviewed_at):"Independent review required"}</small></div></dl>
-            {detail.session.status==="reviewed"?<div className="blind-reviewed"><strong>Review notes</strong><p>{detail.session.review_notes||"No notes recorded."}</p></div>
-              :detail.session.can_review?<div className="blind-review-form"><label htmlFor="blind-review-notes">Independent review notes</label><textarea id="blind-review-notes" value={reviewNotes} onChange={e=>setReviewNotes(e.target.value)} maxLength={2000} placeholder="Record discrepancies verified, movement evidence checked and next actions." disabled={Boolean(busy)} /><button type="button" disabled={Boolean(busy)||reviewNotes.trim().length<8} onClick={reviewCount}>{busy==="review"?"Recording…":"Confirm independent review"}</button></div>
-              :<p className="blind-review-note">A manager or administrator who did not create or submit this count must independently review it. You can still download the submitted report; its review status will be marked pending.</p>}
+              <div><dt>Reviewed by</dt><dd>{detail.session.reviewed_by_name||"Pending"}</dd><small>{detail.session.reviewed_at?dateLabel(detail.session.reviewed_at):"Awaiting approval"}</small></div></dl>
+            {detail.session.status==="reviewed"?<div className="blind-reviewed"><strong>{detail.session.review_mode==="self"?"Manager self-approval (not independent)":detail.session.review_mode==="independent"?"Independent approval":"Approval recorded"}</strong><p>{detail.session.review_notes||"No notes recorded."}</p></div>
+              :detail.session.can_review?<div className="blind-review-form"><label htmlFor="blind-review-notes">Approval notes</label><textarea id="blind-review-notes" value={reviewNotes} onChange={e=>setReviewNotes(e.target.value)} maxLength={2000} placeholder="Record discrepancies verified, movement evidence checked and next actions." disabled={Boolean(busy)} /><button type="button" disabled={Boolean(busy)||reviewNotes.trim().length<8} onClick={reviewCount}>{busy==="review"?"Recording…":detail.session.review_mode==="self"?"Approve my stock count":"Approve stock count"}</button>{detail.session.review_mode==="self"&&<p className="blind-review-note">You can approve your own count as manager. Your approval will be recorded as self-approval, not independent verification.</p>}</div>
+              :<p className="blind-review-note">A manager or eligible administrator must approve the submitted count. You can still download the report while approval is pending.</p>}
           </section>}
         </>}
       </section>
