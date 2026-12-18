@@ -74,6 +74,11 @@ for(const viewport of [{width:390,height:844},{width:320,height:568},{width:1366
   await expect(page).toHaveURL(/\/account-security#passkeys$/);
   await expect(page.getByRole("heading",{name:"Account security",exact:true})).toBeVisible();
   await expect(page.getByRole("heading",{name:"Passkeys & devices",exact:true})).toBeVisible();
+  const securityHeading=page.getByRole("heading",{name:"Account security",exact:true});
+  expect(await securityHeading.evaluate(el=>getComputedStyle(el,"::after").content)).toBe("none");
+  const divider=page.locator(".gate4-account-security .gate4__divider span");
+  await expect(divider).toHaveText("My sign-in methods");
+  expect(await divider.evaluate(el=>getComputedStyle(el,"::after").content)).toBe("none");
   await page.getByRole("link",{name:"Back to my workspace"}).click();
   await expect(page).toHaveURL(/\/stock-count$/);
  });

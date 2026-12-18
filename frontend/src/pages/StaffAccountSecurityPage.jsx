@@ -139,7 +139,7 @@ export default function StaffAccountSecurityPage() {
   if (!loading && !isLoggedIn) return <Navigate to="/login" replace />;
   if (loading || !status) return <main className="gate4" role="status">Loading account security…</main>;
   return (
-    <main className="gate4 group-login biometric-login gate4-passwordless">
+    <main className="gate4 group-login biometric-login gate4-passwordless gate4-account-security">
       <section className="gate4__shell">
         <header className="gate4__topbar">
           <div className="gate4__brand"><div className="gate4__logo">
