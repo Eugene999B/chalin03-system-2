@@ -507,6 +507,12 @@ async function startServer() {
     try { await require("./services/privilegedStaffInvitationService").prepareConfiguredAdmin(); }
     catch (error) { console.warn("Privileged account preparation unavailable:",error.code||error.name); }
 
+    try { await require("./services/financeStaffInvitationService").prepareConfiguredFinanceAdmin(); }
+    catch (error) { console.warn("Finance administrator preparation unavailable:",error.code||error.name); }
+
+    try { await require("./services/equipmentFinanceProfessionalService").initialiseBossPaymentAlertCutover(); }
+    catch (error) { console.warn("Finance payment SMS recovery initialization unavailable:",error.code||error.name); }
+
     app.listen(PORT, () => {
       console.log(`Server running on port ${PORT}`);
       console.log(`Environment: ${process.env.NODE_ENV || "development"}`);

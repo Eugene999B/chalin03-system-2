@@ -41,7 +41,8 @@ assert.match(page, /data-testid="phase6-arrears-report"/);
 assert.match(page, /data-testid="phase6-cash-flow-report"/);
 assert.match(page, /data-testid="phase6-customer-statement"/);
 assert.match(page, /data-testid="phase6-message-history"/);
-assert.match(layout, /Portfolio, SMS & Reports/);
+assert.match(layout, /Portfolio & Reports/);
+assert.match(layout, /SMS Centre/);
 assert.doesNotMatch(page, /\/api\/debts|spare.parts/i);
 
 console.log("Equipment Finance Phase 6 frontend contract passed.");

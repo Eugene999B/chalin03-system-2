@@ -68,12 +68,12 @@ function GroupOperationsMap() {
 
 export default function StaffPasswordlessLogin({ allowSignedInSetup = false, turnstileSiteKey = "" }) {
   const { completePasswordlessLogin, isLoggedIn, user } = useAuth();
-  const [invite] = useState(() => { const p = new URLSearchParams(window.location.hash.slice(1)); return { token: p.get("invite") || "", branch: p.get("branch") || "" }; });
+  const [invite] = useState(() => { const p = new URLSearchParams(window.location.hash.slice(1)); return { token: p.get("invite") || "", branch: p.get("branch") || "", workspace: p.get("workspace") || "spare_parts" }; });
   const [invitationActive, setInvitationActive] = useState(Boolean(invite.token));
   useEffect(() => { if (invite.token) window.history.replaceState({}, "", window.location.pathname + window.location.search); }, [invite.token]);
   const [workspaceCode, setWorkspaceCode] = useState(() => {
     const search = new URLSearchParams(window.location.search);
-    return invite.token ? "spare_parts" : getBusinessWorkspace(search.get("workspace"))?.code || "spare_parts";
+    return invite.token ? (getBusinessWorkspace(invite.workspace)?.code || "spare_parts") : getBusinessWorkspace(search.get("workspace"))?.code || "spare_parts";
   });
   const workspace = getBusinessWorkspace(workspaceCode);
   const isSpareParts = workspaceCode === "spare_parts";

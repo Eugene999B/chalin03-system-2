@@ -10,7 +10,7 @@ const { isOriginalSystemAdministrator } = require("../security/systemAdminIdenti
 const router = express.Router();
 
 const DEPOSIT_ROLES = new Set([
-  "finance_manager",
+  "finance_manager", "finance_admin",
   "finance_accountant",
   "equipment_business_manager",
   "equipment_business_accountant",
@@ -1010,8 +1010,12 @@ router.post(
         };
       });
 
+      const bossPaymentAlert = result.payment?.id && !result.already_recorded
+        ? await require("../services/equipmentFinanceProfessionalService").sendBossPaymentAlert({paymentId:result.payment.id,agreementId,userId:req.user.id})
+        : null;
       return res.status(200).json({
         status: "success",
+        boss_payment_alert: bossPaymentAlert,
         message: result.agreement.reserved
           ? "Required deposit confirmed and machine reserved for this Finance agreement. No Hire work, delivery, ownership transfer or SMS was created."
           : "Partial opening deposit recorded. The machine remains available and unreserved until the required deposit is complete.",
@@ -1022,7 +1026,7 @@ router.post(
           hire_job_created: false,
           delivery_created: false,
           ownership_transferred: false,
-          sms_sent: false,
+          sms_sent: Boolean(bossPaymentAlert?.ok),
         },
       });
     } catch (error) {

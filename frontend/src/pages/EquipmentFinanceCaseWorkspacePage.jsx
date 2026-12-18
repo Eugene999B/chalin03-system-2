@@ -21,7 +21,7 @@ const CONFIRMATION_ROLES = new Set([
   "finance_accountant",
   "credit_officer",
   "collections_officer",
-  "finance_manager",
+  "finance_manager", "finance_admin",
   "equipment_business_accountant",
   "equipment_business_manager",
 ]);

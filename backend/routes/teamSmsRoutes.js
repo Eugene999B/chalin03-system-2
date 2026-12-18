@@ -20,7 +20,7 @@ async function audience(scope,req,target){
  if(!["staff","customers"].includes(target))throw Error("Invalid recipient type");
  let rows,truncated=false;
  if(target==="staff"){
-  const where=scope==="spare_parts"?"AND (u.default_branch_id=? OR u.can_access_all_branches=1 OR EXISTS (SELECT 1 FROM user_branch_access a WHERE a.user_id=u.id AND a.branch_id=? AND a.can_access=1))":"";
+  const where=scope==="spare_parts"?"AND (u.default_branch_id=? OR u.can_access_all_branches=1 OR EXISTS (SELECT 1 FROM user_branch_access a WHERE a.user_id=u.id AND a.branch_id=? AND a.can_access=1))":"AND EXISTS (SELECT 1 FROM user_business_access ua JOIN business_units bu ON bu.id=ua.business_unit_id WHERE ua.user_id=u.id AND ua.can_access=1 AND bu.code='equipment_hire' AND ua.access_role IN ('finance_admin','finance_manager','credit_officer','collections_officer','finance_accountant','finance_auditor','equipment_business_manager','equipment_business_accountant','equipment_business_auditor'))";
   const workspace=scope==="spare_parts"?"spare_parts":"equipment_hire";
   // Explicit communication-only exception for the verified pending administrator.
   // No user activation, authentication, permissions or workspace access is modified.
@@ -57,7 +57,11 @@ function publicRecipient(r){return {id:r.id,name:r.name,category:r.category,mask
 function createTeamSmsRouter(scope){
  const router=express.Router();
  router.use(requireRole("admin","manager"));
- if(scope==="finance")router.use(requirePermission("fleet.assets.manage"));
+ if(scope==="finance"){
+  const {hasEquipmentDivisionAccess,EQUIPMENT_DIVISIONS}=require("../security/equipmentDivisionAccess");
+  router.use((req,res,next)=>hasEquipmentDivisionAccess(req.user,EQUIPMENT_DIVISIONS.FINANCE)?next():fail(res,403,"Installment Finance access required."));
+  router.use(requirePermission("fleet.assets.manage"));
+ }
  router.use((_req,res,next)=>{res.set("Cache-Control","no-store");next();});
  router.get("/recipients",handle(async(req,res)=>{
   let data;try{data=await audience(scope,req,req.query.target||"staff");}catch(e){return fail(res,503,"Recipient directory is unavailable; check the selected workspace.");}

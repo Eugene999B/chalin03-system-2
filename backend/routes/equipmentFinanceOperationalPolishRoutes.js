@@ -44,7 +44,7 @@ const {
 const router = express.Router();
 const PREFIX = "/operational-polish";
 const DOCUMENT_UPLOAD_ROLES = new Set([
-  "finance_manager",
+  "finance_manager", "finance_admin",
   "credit_officer",
   "finance_accountant",
   "equipment_business_manager",
@@ -59,7 +59,7 @@ const DOCUMENT_VIEW_ROLES = new Set([
 const DOCUMENT_REVIEW_ROLES = new Set([
   "finance_auditor",
   "equipment_business_auditor",
-  "finance_manager",
+  "finance_manager", "finance_admin",
   "equipment_business_manager",
 ]);
 

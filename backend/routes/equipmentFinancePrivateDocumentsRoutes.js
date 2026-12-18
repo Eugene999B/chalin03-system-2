@@ -59,7 +59,7 @@ const privateDocumentDownloadLimiter = rateLimit({
 });
 
 const DOCUMENT_UPLOAD_ROLES = new Set([
-  "finance_manager",
+  "finance_manager", "finance_admin",
   "credit_officer",
   "finance_accountant",
   "equipment_business_manager",

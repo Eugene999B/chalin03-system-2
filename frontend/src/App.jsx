@@ -88,6 +88,8 @@ const EquipmentSalesReportsPage = lazy(() =>
 const ExcavatorPriceDocumentsPage = lazy(() =>
   import("./pages/ExcavatorPriceDocumentsPage")
 );
+const FinanceStaffAdminPage = lazy(() => import("./pages/FinanceStaffAdminPage"));
+const FinanceSmsCentrePage = lazy(() => import("./pages/FinanceSmsCentrePage"));
 const EquipmentBusinessWorkforcePage = lazy(() =>
   import("./pages/EquipmentBusinessWorkforcePage")
 );
@@ -831,11 +833,13 @@ export default function App() {
                 <SharedReportsDocumentsPage />
               )}
             />
+            <Route path="sms" element={permissionOnlyPage("fleet.assets.view", <FinanceSmsCentrePage />)} />
+            <Route path="workforce-records" element={permissionOnlyPage("workers.view", <EquipmentBusinessWorkforcePage />)} />
             <Route
               path="workforce"
               element={permissionOnlyPage(
                 "workers.view",
-                <EquipmentBusinessWorkforcePage />
+                <FinanceStaffAdminPage />
               )}
             />
             <Route

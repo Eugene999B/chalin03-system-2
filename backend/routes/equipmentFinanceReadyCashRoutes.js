@@ -12,7 +12,7 @@ const { isOriginalSystemAdministrator } = require("../security/systemAdminIdenti
 const router = express.Router();
 const MANAGER_ROLES = new Set([
   "admin", "administrator", "manager", "system_admin", "system_administrator",
-  "super_admin", "finance_manager", "equipment_business_manager",
+  "super_admin", "finance_manager", "finance_admin", "equipment_business_manager",
   "finance_accountant", "equipment_business_accountant",
 ]);
 const CONDITIONS = new Set(["new", "excellent", "good", "fair", "poor", "damaged"]);
@@ -325,7 +325,7 @@ router.post("/ready-cash/checkout", requirePermission("fleet.assets.manage"), as
         agreement_notes: "READY_CASH: full payment manually confirmed; no payment gateway initiated. Delivery and ownership handover pending.",
         created_by: userId, completed_at: new Date(),
       });
-      await connection.query("INSERT INTO equipment_sale_payments SET ?", {
+      const [paymentInsert] = await connection.query("INSERT INTO equipment_sale_payments SET ?", {
         payment_number: paymentNumber, receipt_number: receiptNumber,
         idempotency_key: requestKey, hire_location_id: null,
         agreement_id: agreement.insertId, customer_id: customerId,
@@ -359,9 +359,11 @@ router.post("/ready-cash/checkout", requirePermission("fleet.assets.manage"), as
         { asset_id: assetId, customer_id: customerId, amount: money,
           payment_recording: "manual_full_payment", tax_amount: taxAmount, receipt_number: receiptNumber,
           idempotency_key: requestKey, delivery_pending: true, schedule_count: 0 });
-      return { agreementId: agreement.insertId, amount: money, assetCode: machine.asset_code };
+      return { agreementId: agreement.insertId, paymentId: paymentInsert.insertId, amount: money, assetCode: machine.asset_code };
     });
+    const bossPaymentAlert = await require("../services/equipmentFinanceProfessionalService").sendBossPaymentAlert({paymentId:saved.paymentId,agreementId:saved.agreementId,userId});
     return res.status(201).json({
+      boss_payment_alert: bossPaymentAlert,
       status: "success", paid_in_full: true, outstanding_balance: 0,
       installment_schedule_created: false, agreement_id: saved.agreementId,
       agreement_number: agreementNumber, receipt_number: receiptNumber,

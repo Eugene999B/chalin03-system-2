@@ -414,6 +414,7 @@ router.get("/staff/directory", requirePermission("workers.view"), async (req, re
   }
 });
 
+router.use("/finance-staff", require("./financeStaffAdminRoutes"));
 router.use(requireSystemAdministrator);
 
 router.get("/overview", async (_req, res) => {

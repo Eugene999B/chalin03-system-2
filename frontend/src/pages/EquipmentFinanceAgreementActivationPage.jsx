@@ -8,7 +8,7 @@ import "../styles/equipmentFinanceFlowResponsive.css";
 
 const API = "/equipment-catalogue/sales/agreement-activations";
 const ACTIVATION_ROLES = new Set([
-  "finance_manager",
+  "finance_manager", "finance_admin",
   "finance_accountant",
   "equipment_business_manager",
   "equipment_business_accountant",

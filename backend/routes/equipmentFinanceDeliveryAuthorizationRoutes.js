@@ -62,7 +62,7 @@ const authorizationRevocationLimiter = rateLimit({
 });
 
 const AUTHORIZATION_VIEW_ROLES = new Set([
-  "finance_manager",
+  "finance_manager", "finance_admin",
   "credit_officer",
   "finance_accountant",
   "collections_officer",
@@ -72,14 +72,14 @@ const AUTHORIZATION_VIEW_ROLES = new Set([
   "equipment_business_auditor",
 ]);
 const AUTHORIZATION_REQUEST_ROLES = new Set([
-  "finance_manager",
+  "finance_manager", "finance_admin",
   "credit_officer",
   "finance_accountant",
   "equipment_business_manager",
   "equipment_business_accountant",
 ]);
 const AUTHORIZATION_DECISION_ROLES = new Set([
-  "finance_manager",
+  "finance_manager", "finance_admin",
   "equipment_business_manager",
 ]);
 

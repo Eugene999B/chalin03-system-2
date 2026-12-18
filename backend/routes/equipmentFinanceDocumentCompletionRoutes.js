@@ -35,7 +35,7 @@ const LEGAL_CONTROL_DOCUMENTS = new Set([
   "ownership_transfer",
 ]);
 const EXECUTIVE_ISSUE_ROLES = new Set([
-  "finance_manager",
+  "finance_manager", "finance_admin",
   "equipment_business_manager",
 ]);
 const LEGAL_ISSUE_ROLES = new Set([

@@ -21,7 +21,7 @@ export const HIRE_WORKSPACE_ROLES = Object.freeze([
 ]);
 
 export const FINANCE_WORKSPACE_ROLES = Object.freeze([
-  "finance_manager",
+  "finance_manager", "finance_admin",
   "credit_officer",
   "collections_officer",
   "finance_accountant",
@@ -33,7 +33,7 @@ const HIRE_ROLE_SET = new Set(HIRE_WORKSPACE_ROLES);
 const FINANCE_ROLE_SET = new Set(FINANCE_WORKSPACE_ROLES);
 const DUAL_ROLE_SET = new Set(DUAL_DIVISION_ROLES);
 const FINANCE_WORK_ROLE_SET = new Set([
-  "finance_manager",
+  "finance_manager", "finance_admin",
   "credit_officer",
   "collections_officer",
   "finance_accountant",
@@ -41,7 +41,7 @@ const FINANCE_WORK_ROLE_SET = new Set([
   "equipment_business_accountant",
 ]);
 const SHARED_REGISTER_WRITE_ROLE_SET = new Set([
-  "finance_manager",
+  "finance_manager", "finance_admin",
   "equipment_business_manager",
   "equipment_business_accountant",
 ]);

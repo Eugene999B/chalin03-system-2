@@ -105,7 +105,7 @@ assert.match(financeLayout, /Finance Home/);
 assert.match(financeLayout, /Start New Installment/);
 assert.match(financeLayout, /Applications & Approvals/);
 assert.match(financeLayout, /Documents & Reports/);
-assert.match(financeLayout, /Staff & Workforce/);
+assert.match(financeLayout, /Staff Accounts & Access/);
 assert.match(financeLayout, /Back to Equipment Divisions/);
 assert.match(financeLayout, /workspaceCode="equipment_installment_finance"/);
 assert.match(financeLayout, /no Hire-location selection/i);
