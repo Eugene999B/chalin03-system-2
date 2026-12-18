@@ -20,10 +20,13 @@ const sections = {
   backlog:Array.from({length:30},(_,i)=>record(30-i,earlier,"pending")),
   approved:[record(32,today,"executed"),record(33,earlier,"executed")],
   issues:[record(34,earlier,"failed"),record(35,earlier,"rejected")],
-  other:[record(36,today,"pending","return_refund")],
+  other:[record(36,today,"pending","return_refund"),
+    {...record(37,today,"pending","sale_edit"),reason:"Corrected wrong item"},
+    {...record(38,today,"pending","sale_edit"),requested_by:20,requested_by_role:"manager",requested_by_name:"Synthetic Manager",reason:"Own correction"},
+    {...record(39,today,"pending","sale_void"),reason:"Void remains administrator-controlled"}],
 };
 const counts = Object.fromEntries(Object.entries(sections).map(([key,rows])=>[key,rows.length]));
-counts.other_attention=1;
+counts.other_attention=4;
 const summary={total:36,pending:32,failed:1,executed:2,rejected:1};
 const json=(route,data,status=200)=>route.fulfill({status,contentType:"application/json",body:JSON.stringify(data)});
 
@@ -42,7 +45,14 @@ test("mobile Approval Centre keeps today's posted closing visible and preserves 
       const view=url.searchParams.get("view"), n=Number(url.searchParams.get("page")||1);
       const rows=sections[view]||Object.values(sections).flat();
       return json(route,{status:"success",summary,requests:rows.slice((n-1)*25,n*25),request_views:counts,
-        request_view:{key:view,page:n,page_size:25,total:rows.length,total_pages:Math.max(1,Math.ceil(rows.length/25)),business_date:today},review_auth_method:"password"});
+        request_view:{key:view,page:n,page_size:25,total:rows.length,total_pages:Math.max(1,Math.ceil(rows.length/25)),business_date:today},review_auth_method:"authenticator"});
+    }
+    if(path==="/audit-unlock-requests/operational/37/approve" && route.request().method()==="POST"){
+      const body=route.request().postDataJSON();
+      expect(body.authenticator_code).toBe("123456");
+      expect(body.password).toBeUndefined();
+      sections.other.find(item=>item.id===37).execution_status="executed";
+      return json(route,{status:"success",message:"Synthetic manager edit approved"});
     }
     if(path.startsWith("/treasury/")) return json(route,{accounts:[],legacy_accounts:[]});
     if(route.request().method()!=="GET")return json(route,{status:"error",message:"Synthetic read-only test"},405);
@@ -72,7 +82,20 @@ test("mobile Approval Centre keeps today's posted closing visible and preserves 
   await expect(page.getByText("Execution Failed",{exact:true})).toBeVisible();
   await page.getByRole("button",{name:/Other approvals/}).click();
   await expect(page.getByText("Customer Return · APR-TEST-36")).toBeVisible();
-  await expect(cards).toHaveCount(1);
+  await expect(cards).toHaveCount(4);
+  const staffEdit=cards.filter({hasText:"APR-TEST-37"});
+  const ownEdit=cards.filter({hasText:"APR-TEST-38"});
+  const saleVoid=cards.filter({hasText:"APR-TEST-39"});
+  await expect(staffEdit.getByRole("button",{name:"Approve and Execute",exact:true})).toBeVisible();
+  await expect(ownEdit.getByRole("button",{name:"Approve and Execute",exact:true})).toBeVisible();
+  await expect(saleVoid.getByRole("button",{name:"Approve and Execute",exact:true})).toHaveCount(0);
+  await staffEdit.getByRole("button",{name:"Approve and Execute",exact:true}).click();
+  const review=page.locator(".approval-review-modal");
+  await expect(review).toContainText("Completed Sale Edit");
+  await review.locator("input[autocomplete='one-time-code']").fill("123456");
+  page.once("dialog",dialog=>dialog.accept());
+  await review.getByRole("button",{name:"Approve and Execute Now",exact:true}).click();
+  await expect(staffEdit).toContainText("Executed");
   await page.getByRole("button",{name:/Today's closings/}).click();
   await expect(cards).toHaveCount(2);
   await page.getByRole("button",{name:"Approve and Execute",exact:true}).click();

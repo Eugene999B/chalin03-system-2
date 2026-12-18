@@ -5,6 +5,7 @@ const { pool } = require("../config/db");
 const { requireAuth } = require("../middleware/authMiddleware");
 const { requireRole } = require("../middleware/roleMiddleware");
 const {restoreOperationalExecutionActor}=require("../middleware/operationalApprovalExecutionMiddleware");
+const {managerCanReviewRequest}=require("../services/operationalReviewerPolicy");
 const { lockSaleCorrectionApproval, completeSaleCorrectionApproval } =
   require("../services/saleCorrectionApprovalTransaction");
 const {
@@ -285,7 +286,7 @@ async function getSalePaymentAllocations(connection, saleId) {
 
 async function verifyIndependentApprover(
   connection,
-  { currentUserId, branchId, approverUsername, approverPassword, approvalExecution }
+  { currentUserId, branchId, approverUsername, approverPassword, approvalExecution, approvalKind }
 ) {
   const username = cleanText(approverUsername);
   const password = String(approverPassword || "");
@@ -310,11 +311,17 @@ async function verifyIndependentApprover(
   }
 
   const approverRole = String(approver.role || "").toLowerCase();
-  if (approverRole !== "admin") {
-    return { error: "Sale corrections require an active administrator as independent approver." };
+  // A manager may execute only a verified, one-time sale-edit approval.
+  // Direct edits, voids and other protected actions retain their old gates.
+  const verifiedExecution=approvalExecution&&approvalExecution.approval_kind===approvalKind&&Number(approvalExecution.request_id)>0&&Number(approvalExecution.approved_by)===Number(approver.id)&&Number(approvalExecution.requested_by)===Number(currentUserId)&&approvalExecution.reviewer_role===approverRole;
+  const verifiedManagerEdit=approverRole==="manager"&&approvalKind==="sale_edit"&&verifiedExecution&&managerCanReviewRequest(approverRole,approver.id,{
+    requested_by:currentUserId,requested_by_role:approvalExecution.requester_role,approval_kind:approvalKind,
+  });
+  if (approverRole !== "admin" && !verifiedManagerEdit) {
+    return { error: "Sale edits require an authorized manager or administrator; voids require an administrator." };
   }
 
-  if (Number(approver.id) === Number(currentUserId)) {
+  if (Number(approver.id) === Number(currentUserId) && !verifiedManagerEdit) {
     return { error: "The person changing the sale cannot approve the same change." };
   }
 
@@ -331,7 +338,6 @@ async function verifyIndependentApprover(
     }
   }
 
-  const verifiedExecution=approvalExecution&&Number(approvalExecution.approved_by)===Number(approver.id)&&Number(approvalExecution.requested_by)===Number(currentUserId);
   const passwordMatches = approvalExecution?Boolean(verifiedExecution):await bcrypt.compare(password, approver.password_hash);
   if (!passwordMatches) {
     return { error: "Independent approver password is incorrect." };
@@ -1889,7 +1895,7 @@ router.get("/:id", requireAuth, async (req, res) => {
 });
 
 // PUT /api/sales/:id
-router.put("/:id", requireAuth, restoreOperationalExecutionActor, requireRole("admin"), (req,res,next)=>req.user?.role==="admin"?next():res.status(403).json({status:"error",message:"Submit sale corrections for administrator approval."}), async (req, res) => {
+router.put("/:id", requireAuth, restoreOperationalExecutionActor, requireRole("admin"), (req,res,next)=>req.user?.role==="admin"?next():res.status(403).json({status:"error",message:"Submit completed-sale edits through the Approval Centre for manager or administrator approval."}), async (req, res) => {
   const connection = await pool.getConnection();
 
   try {
@@ -1989,7 +1995,8 @@ router.put("/:id", requireAuth, restoreOperationalExecutionActor, requireRole("a
       branchId,
       approverUsername: approver_username,
       approverPassword: approver_password,
-          approvalExecution: req.approvalExecution,
+      approvalExecution: req.approvalExecution,
+      approvalKind: "sale_edit",
     });
 
     if (approvalResult.error) {
@@ -2582,7 +2589,8 @@ router.patch(
         branchId,
         approverUsername: approver_username,
         approverPassword: approver_password,
-          approvalExecution: req.approvalExecution,
+        approvalExecution: req.approvalExecution,
+        approvalKind: "sale_void",
       });
       if (approvalResult.error) {
         await connection.rollback();
@@ -2823,4 +2831,5 @@ router.patch(
   }
 );
 
+router.verifyIndependentApprover = verifyIndependentApprover;
 module.exports = router;

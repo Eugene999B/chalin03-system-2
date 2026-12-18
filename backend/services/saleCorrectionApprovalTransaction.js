@@ -1,6 +1,7 @@
 "use strict";
 
 const { hashPayload, lockOperationalRequest } = require("./operationalApprovalService");
+const { managerCanReviewRequest } = require("./operationalReviewerPolicy");
 
 function invalidClaim() {
   return Object.assign(new Error("The sale correction approval is no longer active. Refresh the Approval Centre."), {
@@ -22,6 +23,7 @@ async function lockSaleCorrectionApproval(connection, req, kind, saleId, branchI
       Number(row.requested_by) !== Number(req.user.id) ||
       Number(row.reviewed_by) !== Number(execution.approved_by) ||
       Number(row.requester_is_active) !== 1 ||
+      (execution.reviewer_role === "manager" && !managerCanReviewRequest("manager", execution.approved_by, row)) ||
       row.approval_payload_hash !== execution.approval_payload_hash ||
       row.approval_payload_hash !== hashPayload(row.approval_payload)) {
     throw invalidClaim();

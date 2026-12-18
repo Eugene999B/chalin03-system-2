@@ -45,7 +45,7 @@ function kindLabel(value) {
   return labels[value] || value || "Protected Action";
 }
 
-const managerKinds = ["stock_movement", "return_refund", "product_price_change", "expense_create", "purchase_create", "daily_closing"];
+const managerKinds = ["stock_movement", "return_refund", "sale_edit", "product_price_change", "expense_create", "purchase_create", "daily_closing"];
 
 function StoreRequestDetails({ request }) {
   const data = request.approval_payload || {};
@@ -91,7 +91,7 @@ function executionLabel(request) {
   if (request.execution_status === "failed") return "Execution Failed";
   if (request.execution_status === "rejected") return "Rejected";
   if (request.status === "rejected") return "Rejected";
-  return request.approval_kind === "product_price_change" ? "Waiting for Price Approval" : "Waiting for independent approval";
+  return request.approval_kind === "product_price_change" ? "Waiting for Price Approval" : request.approval_kind === "sale_edit" ? "Waiting for manager or administrator approval" : "Waiting for independent approval";
 }
 
 function statusClass(request) {
@@ -179,11 +179,11 @@ export default function OperationalApprovalLauncher() {
   const canSubmitSaleCorrections = ["admin","manager","cashier","staff"].includes(role);
   const canReviewRequest = request => {
     const own=Number(request.requested_by)===Number(user?.id);
-    if (role === "manager") return own ? request.approval_kind === "return_refund" : managerKinds.includes(request.approval_kind) && ["staff","cashier"].includes(request.requested_by_role);
+    if (role === "manager") return own ? ["return_refund","sale_edit"].includes(request.approval_kind) : managerKinds.includes(request.approval_kind) && ["staff","cashier"].includes(request.requested_by_role);
     if (!isAdmin) return false;
     if (own && request.approval_kind !== "return_refund") return false;
     if(request.approval_kind==="product_delete")return Boolean(user?.is_original_system_administrator||Number(user?.id)===1&&user?.username==="admin");
-    return [...managerKinds, "sale_edit", "sale_void"].includes(request.approval_kind);
+    return [...managerKinds, "sale_void"].includes(request.approval_kind);
   };
   const useSessionReview=reviewTarget?.approval_kind==="product_price_change"&&priceReviewSession;
   const useAuthenticator=reviewTarget?.approval_kind!=="product_delete"&&(reviewAuthMethod==="authenticator"||["authenticator","passkey"].includes(user?.login_method));
@@ -493,7 +493,7 @@ export default function OperationalApprovalLauncher() {
       : splitTotal;
 
     const confirmed = window.confirm(
-      `Send the proposed changes to ${selectedSale.receipt_number} for independent approval? The current sale will not change yet.`
+      `Send the proposed changes to ${selectedSale.receipt_number} for manager or administrator approval? The current sale will not change yet.`
     );
     if (!confirmed) return;
 
@@ -888,7 +888,7 @@ export default function OperationalApprovalLauncher() {
                           {canReviewRequest(request) && ["pending", "failed"].includes(request.execution_status) ? (
                             <div className="approval-actions">
                               <button type="button" className="approval-primary" onClick={() => openReview(request, "approve")}>
-                                {request.execution_status === "failed" ? "Review and Retry" : role === "manager" && Number(request.requested_by)===Number(user?.id) ? "Confirm Return" : request.approval_kind === "return_refund" ? "Approve Return" : "Approve and Execute"}
+                                {request.execution_status === "failed" ? "Review and Retry" : role === "manager" && request.approval_kind==="return_refund" && Number(request.requested_by)===Number(user?.id) ? "Confirm Return" : request.approval_kind === "return_refund" ? "Approve Return" : "Approve and Execute"}
                               </button>
                               <button type="button" className="approval-danger" onClick={() => openReview(request, "reject")}>
                                 Reject
@@ -913,7 +913,7 @@ export default function OperationalApprovalLauncher() {
                 <form className="approval-form-card" onSubmit={submitSaleRequest}>
                   <h3 style={{ marginTop: 0 }}>Request a Completed-Sale Correction</h3>
                   <p style={{ color: "#64748b", lineHeight: 1.5 }}>
-                    This prepares the exact change for an authorized administrator. The current
+                    Edits can be approved by an authorized manager or administrator; voids require an administrator. The current
                     receipt, stock, debt and accounting records remain untouched until approval.
                   </p>
 
@@ -1001,7 +1001,7 @@ export default function OperationalApprovalLauncher() {
         <div className="approval-review-overlay">
           <form className="approval-review-modal" onSubmit={submitReview}>
             <h2 style={{ marginTop: 0 }}>
-              {reviewDecision === "approve" ? role === "manager" && Number(reviewTarget.requested_by)===Number(user?.id) ? "Confirm Return" : reviewTarget.approval_kind === "return_refund" ? "Approve Return" : "Approve and Execute" : "Reject Request"}
+              {reviewDecision === "approve" ? role === "manager" && reviewTarget.approval_kind==="return_refund" && Number(reviewTarget.requested_by)===Number(user?.id) ? "Confirm Return" : reviewTarget.approval_kind === "return_refund" ? "Approve Return" : "Approve and Execute" : "Reject Request"}
             </h2>
             <StoreRequestDetails request={reviewTarget} />
             <p><strong>{reviewTarget.request_code}</strong> · {kindLabel(reviewTarget.approval_kind)} · {formatMoney(reviewTarget.approval_amount)}</p>
@@ -1024,7 +1024,7 @@ export default function OperationalApprovalLauncher() {
             {error&&<div role="alert" className="approval-alert" style={{color:"#991b1b",background:"#fef2f2"}}>{error}</div>}
             <div className="approval-actions">
               <button type="submit" className={reviewDecision === "approve" ? "approval-primary" : "approval-danger"} disabled={saving}>
-                {saving ? "Processing…" : reviewDecision === "approve" ? role === "manager" && Number(reviewTarget.requested_by)===Number(user?.id) ? "Confirm Return Now" : reviewTarget.approval_kind === "return_refund" ? "Approve Return Now" : "Approve and Execute Now" : "Reject Without Changes"}
+                {saving ? "Processing…" : reviewDecision === "approve" ? role === "manager" && reviewTarget.approval_kind==="return_refund" && Number(reviewTarget.requested_by)===Number(user?.id) ? "Confirm Return Now" : reviewTarget.approval_kind === "return_refund" ? "Approve Return Now" : "Approve and Execute Now" : "Reject Without Changes"}
               </button>
               <button type="button" className="approval-secondary" onClick={() => setReviewTarget(null)} disabled={saving}>Cancel</button>
             </div>
