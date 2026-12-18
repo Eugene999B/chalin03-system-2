@@ -13,7 +13,7 @@ export default function FinanceStaffAdminPage(){
  const [data,setData]=useState(null),[form,setForm]=useState(blank),[query,setQuery]=useState(""),[filter,setFilter]=useState("all"),[view,setView]=useState("directory"),[busy,setBusy]=useState(false),[notice,setNotice]=useState(""),[error,setError]=useState("");
  const load=useCallback(async()=>{try{const r=await axiosClient.get(API);setData(r.data);}catch(e){setError(e.response?.data?.message||"Could not load installment staff.");}},[]);
  useEffect(()=>{if(admin)load();},[admin,load]);
- const staff=data?.staff||[],roles=data?.role_templates||[];
+ const staff=useMemo(()=>data?.staff||[],[data]),roles=data?.role_templates||[];
  const filtered=useMemo(()=>staff.filter(u=>[u.full_name,u.username,u.phone,u.workspace_role].join(" ").toLowerCase().includes(query.toLowerCase())&&(filter==="all"||status(u)===filter)),[staff,query,filter]);
  async function run(fn,message){setBusy(true);setError("");setNotice("");try{const result=await fn();setNotice(result.data?.message||message);await load();return true;}catch(e){setError(e.response?.data?.message||"Request failed. Refresh before retrying.");return false;}finally{setBusy(false);}}
  return <main className="finance-admin-shell">

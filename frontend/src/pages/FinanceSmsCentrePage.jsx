@@ -9,7 +9,7 @@ import "../styles/financeAdministration.css";
 const BASE="/equipment-catalogue/sales",API=BASE+"/phase6";
 const human=s=>String(s||"not recorded").replaceAll("_"," ");
 const date=s=>s?new Date(s).toLocaleString("en-GH",{timeZone:"Africa/Accra"}):"—";
-const csv=s=>'"'+String(s??"").replace(/^[=+@\-]/,"'$&").replaceAll('"','""')+'"';
+const csv=s=>'"'+String(s??"").replace(/^[=+@-]/,"'$&").replaceAll('"','""')+'"';
 export default function FinanceSmsCentrePage(){
  const {effectivePermissions=[]}=useAuth(),canManage=effectivePermissions.includes("fleet.assets.manage");
  const [view,setView]=useState("history"),[data,setData]=useState(null),[query,setQuery]=useState(""),[type,setType]=useState("all"),[state,setState]=useState("all"),[busy,setBusy]=useState(false),[error,setError]=useState(""),[notice,setNotice]=useState("");

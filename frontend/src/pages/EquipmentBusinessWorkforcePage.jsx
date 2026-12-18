@@ -537,7 +537,7 @@ export default function EquipmentBusinessWorkforcePage() {
     if (!visibleTabs.some((item) => item.code === tab)) {
       navigate(`${basePath}/${financeMode?"workforce-records":"workforce"}?tab=overview`, { replace: true });
     }
-  }, [basePath, navigate, tab, visibleTabs]);
+  }, [basePath, financeMode, navigate, tab, visibleTabs]);
 
   function openTab(code) {
     navigate(`${basePath}/${financeMode?"workforce-records":"workforce"}?tab=${code}`);
