@@ -47,7 +47,7 @@ test("the redesigned page shows filtered views and purchased items", () => {
 test("exports use the same filters for print PDF Word and Excel", () => {
   assert.match(route, /router\.get\("\/export\/:format"/);
   assert.match(route, /\["pdf", "print", "word", "excel"\]/);
-  assert.match(route, /application\/msword/);
+  assert.match(route, /buildLegacyReportDocx,sendDocx/);
   assert.match(route, /ExcelJS\.Workbook/);
   assert.match(route, /application\/pdf/);
   assert.match(page, /exportReport\("print"\)/);

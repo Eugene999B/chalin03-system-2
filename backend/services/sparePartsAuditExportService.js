@@ -3,6 +3,7 @@ const ExcelJS = require("./excelJsCompat");
 const PDFDocument = require("pdfkit");
 const { renderBusinessChartPng } = require("./reportPresentationCharts");
 const { buildManagementDocx } = require("./managementDocxWriter");
+const {buildPrintReportDocx,sendDocx}=require("./printReadyReportDocx");
 
 function clean(value) {
   return String(value ?? "").replace(/[\u0000-\u001f\u007f]/g, " ").trim();
@@ -11,10 +12,6 @@ function safeCell(value) {
   if (typeof value === "number" && Number.isFinite(value)) return value;
   const v = clean(value);
   return /^[=+\-@\t\r]/.test(v) ? "'" + v : v;
-}
-function html(value) {
-  return clean(value).replace(/&/g, "&amp;").replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
 }
 function csvValue(value) {
   const val = String(safeCell(value)).replace(/"/g, '""');
@@ -337,7 +334,7 @@ async function sendAuditExport(res, config) {
         margins: { left: 0.3, right: 0.3, top: 0.55, bottom: 0.55, header: 0.2, footer: 0.2 }
       };
       sheet.headerFooter.oddFooter = "&LCHALIN03 • " + clean(name).slice(0, 35) + "&C" + clean(branch).slice(0, 35) + "&RPage &P of &N";
-      sheet.printTitlesRow = headerRow + ":" + headerRow;
+      sheet.pageSetup.printTitlesRow = headerRow + ":" + headerRow;
       if (showDateRange) {
         sheet.addRow([safeCell(title)]);
         sheet.mergeCells(1, 1, 1, Math.max(4, cols.length));
@@ -540,47 +537,19 @@ async function sendAuditExport(res, config) {
     // New intelligence series uses native OOXML, not an HTML .doc alias.
     const result=await buildManagementDocx({
       title,description,period,branch,generated:date,generatedBy,
-      columns,rows,charts,dashboardCards,sections,primarySectionName,reportBasisNote
+      columns,rows,charts,dashboardCards,sections,primarySectionName,reportBasisNote,metrics,
+      metadata:showDateRange?[["From Date",startLabel],["To Date",endLabel]]:[]
     });
     setHeaders(res,"application/vnd.openxmlformats-officedocument.wordprocessingml.document",
       filename+".docx");
     return res.status(200).send(Buffer.from(result));
   }
-  if (mode === "doc" || mode === "word") {
-    const metaRows=meta.map(([a,b])=>"<tr><th>"+html(a)+"</th><td>"+html(fmtNumber(b))+"</td></tr>").join("");
-    const renderWordTable = (name,cols,records) => {
-      const headers=cols.map(col=>"<th>"+html(col.label)+"</th>").join("");
-      const values=escapeRows(records,cols)
-        .map(row=>"<tr>"+row.map(cell=>"<td>"+html(fmtNumber(cell))+"</td>").join("")+"</tr>").join("");
-      return "<h2>"+html(name)+" ("+records.length+" records)</h2>" +
-        "<table><thead><tr>"+headers+"</tr></thead><tbody>"+values+"</tbody></table>";
-    };
-    const renderWordCharts = () => charts.length ? (
-      "<h2>Charts and visual analysis</h2>" + charts.slice(0,8).map(chart=>{
-        const points=Array.isArray(chart.points)?chart.points.slice(0,20):[];
-        const max=Math.max(0,...points.map(p=>Number(p.value)||0));
-        const graphRows=points.map(p=>{
-          const value=Number(p.value)||0;
-          const percent=max>0?Math.round(Math.max(0,value)/max*100):0;
-          return "<tr><td style=\"width:28%\">"+html(p.label)+
-            "</td><td style=\"width:18%;text-align:right\">"+html(fmtNumber(value))+
-            "</td><td style=\"width:54%;background:#edf4f5\"><div style=\"height:14pt;width:"+
-            percent+"%;background:#087f75\">&nbsp;</div></td></tr>";
-        }).join("");
-        return "<h3>"+html(chart.title)+"</h3><p>"+html(chart.unit||"")+
-          " | "+html(chart.note||"")+"</p><table>"+graphRows+
-          (graphRows?"":"<tr><td>No records in selection</td></tr>")+"</table>";
-      }).join("")
-    ) : "";
-    const result='<!DOCTYPE html><html><head><meta charset="UTF-8"><title>'+html(title)+'</title>'+
-      '<style>body{font-family:Calibri,Arial,sans-serif;color:#15342f;font-size:10pt}h1{font-size:23pt;color:#153b37}h2{font-size:14pt;page-break-after:avoid}p{color:#647672}table{border-collapse:collapse;width:100%;margin:14pt 0;table-layout:auto}th{background:#153b37;color:#fff;text-align:left}th,td{border:1px solid #dce7e5;padding:5pt;overflow-wrap:anywhere}tr:nth-child(even){background:#f3f8f6}thead{display:table-header-group}</style></head><body>'+
-      '<h1>'+html(title)+'</h1><p>'+html(description || "")+'</p><table>'+metaRows+'</table>'+
-      renderWordCharts()+
-      renderWordTable(primarySectionName,columns,rows)+
-      sections.map(section=>renderWordTable(section.name,section.columns,section.rows)).join("")+
-      '<p>CHALIN03 controlled audit evidence. Return cost is a historical-weighted estimate, not proof of theft or a bank-settled refund.</p></body></html>';
-    setHeaders(res,"application/msword; charset=utf-8",filename+".doc");
-    return res.status(200).send(result);
+  if (["doc","word","docx"].includes(mode)) {
+    const result=buildPrintReportDocx({title,description,branch,period,generated:date,generatedBy,
+      metadata:showDateRange?[["From Date",startLabel],["To Date",endLabel],["Detail records",rows.length]]:[["Detail records",rows.length]],
+      metrics,sections:[{name:primarySectionName,columns,rows},...sections],
+      note:"CHALIN03 controlled audit evidence. Review figures against source records before external submission."});
+    return sendDocx(res,fileSlug(filename)+".docx",result);
   }
   if (mode === "pdf") {
     const recordCount = rows.length + sections.reduce((n,s)=>n+s.rows.length,0);
@@ -777,7 +746,7 @@ async function sendAuditExport(res, config) {
       const idCount=cols.length>9?2:0;
       const idCols=cols.slice(0,idCount);
       const remaining=cols.slice(idCount);
-      const groups=remaining.length>9
+      const groups=cols.length>9
         ? Array.from({length:Math.ceil(remaining.length/7)},(_,i)=>[
             ...idCols,...remaining.slice(i*7,(i+1)*7)])
         : [cols];
@@ -789,35 +758,11 @@ async function sendAuditExport(res, config) {
           .text(name+" ("+recs.length+" records)"+
             (groups.length>1?" — columns "+(g+1)+"/"+groups.length:""));
         doc.moveDown(.2);
-        const weights=subset.map(col=>Math.max(1,Number(col.weight||1)));
-        const denom=weights.reduce((a,b)=>a+b,0);
-        const splits=weights.map(w=>usable*w/denom);
-        const widthEnough=splits.every(w=>w>22);
-        const drawRow=(values,header=false)=>{
-          let height=header?36:34;
-          if(reportBasisNote&&!header){
-            doc.font("Helvetica").fontSize(widthEnough?8:7);
-            height=Math.min(170,Math.max(34,...values.map((v,i)=>doc.heightOfString(displayNumber(v,subset[i]),{width:Math.max(12,splits[i]-6)})+12)));
-          }
-          if(doc.y+height>doc.page.height-42) {
-            doc.addPage();
-            if(!header)drawRow(subset.map(col=>col.label),true);
-          }
-          const y=doc.y;
-          doc.rect(36,y,usable,height).fill(header?"#153B37":(Math.floor(y/height)%2?"#F3F8F6":"#FFFFFF"));
-          let x=36;
-          doc.font(header?"Helvetica-Bold":"Helvetica").fontSize(widthEnough?(reportBasisNote?8:7):6)
-            .fillColor(header?"#FFFFFF":"#263C37");
-          values.forEach((v,i)=>{
-            doc.text(reportBasisNote?displayNumber(v,subset[i]):String(fmtNumber(v)).slice(0,130),x+3,y+5,{
-              width:Math.max(12,splits[i]-6),height:height-8,ellipsis:true
-            });
-            x+=splits[i];
-          });
-          doc.y=y+height;
-        };
-        drawRow(subset.map(col=>col.label),true);
-        for(const record of recs)drawRow(subset.map(col=>safeCell(record[col.key])));
+        const {drawPrintTable}=require("./printReadyPdfTable");
+        drawPrintTable(doc,{headers:subset.map(col=>col.label),records:recs.map(record=>subset.map(col=>displayNumber(record[col.key],col))),
+          weights:subset.map(col=>Math.max(1,Number(col.weight||1))),left:36,width:usable,fontSize:8.5,
+          sectionLabel:name+(groups.length>1?" — columns "+(g+1)+"/"+groups.length:"")});
+
       }
     }
     renderSection(primarySectionName,columns,rows);

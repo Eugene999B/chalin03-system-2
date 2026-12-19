@@ -1,4 +1,5 @@
 const excelModule = require("exceljs");
+const {preparePrintWorkbook}=require("./printReadyWorkbook");
 
 const ExcelJS = excelModule?.default || excelModule;
 
@@ -151,14 +152,22 @@ function patchWorkbookWriter(workbook) {
 
   if (!writer) return;
 
+  let writing = false;
   ["write", "writeBuffer", "writeFile"].forEach((methodName) => {
     const originalMethod = writer[methodName];
 
     if (typeof originalMethod !== "function") return;
 
     writer[methodName] = function patchedExcelWrite(...args) {
+      if(writing)return originalMethod.apply(this,args);
       sanitiseProductsWorkbook(workbook);
-      return originalMethod.apply(this, args);
+      preparePrintWorkbook(workbook);
+      writing=true;
+      try{
+        const result=originalMethod.apply(this,args);
+        if(result&&typeof result.finally==="function")return result.finally(()=>{writing=false;});
+        writing=false;return result;
+      }catch(error){writing=false;throw error;}
     };
   });
 }

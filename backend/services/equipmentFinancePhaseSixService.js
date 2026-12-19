@@ -759,29 +759,16 @@ async function renderCustomerStatementPdf(statement) {
   document.moveDown();
   document.font("Helvetica-Bold").fontSize(11).text("PAYMENT HISTORY");
   document.moveDown(0.3);
-  if (!statement.payments.length) {
-    document.font("Helvetica").fontSize(9).text("No payments have been recorded.");
-  }
-  for (const payment of statement.payments) {
-    if (document.y > 730) document.addPage();
-    document.font("Helvetica-Bold").fontSize(9).text(`${dateLabel(payment.payment_date)} • ${payment.receipt_number}`);
-    document.font("Helvetica").fontSize(8.5).text(
-      `GHS ${money(payment.amount)} • ${String(payment.payment_method || "").toUpperCase()} • Received by ${payment.received_by_name || "Chalin 03"}`
-    );
-    document.fontSize(8).text(
-      `Customer SMS: ${payment.customer_sms_status || "not sent"} • Boss SMS: ${payment.boss_sms_status || "not sent"}`
-    );
-    document.moveDown(0.45);
-  }
+  const {drawPrintTable}=require("./printReadyPdfTable");
+  drawPrintTable(document,{headers:["Date / receipt","Amount (GHS)","Method","Received by","Customer SMS","Boss SMS"],
+    records:statement.payments.map(payment=>[dateLabel(payment.payment_date)+"\n"+payment.receipt_number,money(payment.amount),String(payment.payment_method||"").toUpperCase(),payment.received_by_name||"Chalin 03",payment.customer_sms_status||"not sent",payment.boss_sms_status||"not sent"]),
+    weights:[2.1,1.15,1,1.35,1,1],aligns:["left","right","left","left","left","left"],sectionLabel:"Payment history",emptyText:"No payments have been recorded.",fontSize:8});
   document.moveDown();
   document.font("Helvetica-Bold").fontSize(11).text("INSTALLMENT SCHEDULE");
   document.moveDown(0.3);
-  for (const row of statement.schedule) {
-    if (document.y > 740) document.addPage();
-    document.font("Helvetica").fontSize(8.2).text(
-      `#${row.sequence_number} • ${dateLabel(row.due_date)} • Due GHS ${money(row.scheduled_amount)} • Paid GHS ${money(row.amount_paid)} • Balance GHS ${money(row.balance)} • ${String(row.schedule_status || "").toUpperCase()}`
-    );
-  }
+  drawPrintTable(document,{headers:["No.","Due date","Scheduled GHS","Paid GHS","Balance GHS","Status"],
+    records:statement.schedule.map(row=>[row.sequence_number,dateLabel(row.due_date),money(row.scheduled_amount),money(row.amount_paid),money(row.balance),String(row.schedule_status||"").toUpperCase()]),
+    weights:[.7,1.4,1.5,1.2,1.2,1.3],aligns:["right","left","right","right","right","left"],sectionLabel:"Installment schedule",fontSize:8.5});
   document.moveDown();
   document.font("Helvetica").fontSize(7.5).text(
     "This statement is generated from the official server-side agreement, schedule, payment and allocation records. Voided payments remain visible in the audit system and are not counted as collections.",

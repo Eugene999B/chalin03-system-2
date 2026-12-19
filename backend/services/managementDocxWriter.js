@@ -6,6 +6,7 @@
  * All values are sourced from the same protected report model as XLSX/PDF.
  */
 const zlib=require("zlib");
+const print=require("./printDocxTable");
 const {renderBusinessChartPng}=require("./reportPresentationCharts");
 function esc(value){
   return String(value??"").replace(/[^\x09\x0a\x0d\x20-\uD7FF\uE000-\uFFFD]/g," ")
@@ -24,41 +25,15 @@ function p(value,style="Normal",options={}){
   const props=['<w:pStyle w:val="'+esc(style)+'"/>'];
   if(options.after!==undefined)props.push('<w:spacing w:after="'+Math.floor(options.after)+'"/>');
   if(options.align)props.push('<w:jc w:val="'+esc(options.align)+'"/>');
-  if(options.keep)props.push('<w:keepNext/>');
+  if(options.keep||/Heading|Title/.test(style))props.push('<w:keepNext/>');
   return '<w:p><w:pPr>'+props.join("")+'</w:pPr>'+
     textRun(value,{bold:options.bold,color:options.color,size:options.size})+'</w:p>';
 }
 function pageBreak(){
   return '<w:p><w:r><w:br w:type="page"/></w:r></w:p>';
 }
-function cell(value,header=false,shade=""){
-  const background=shade|| (header?"103849":"FFFFFF");
-  return '<w:tc><w:tcPr><w:tcW w:w="0" w:type="auto"/>'+
-    '<w:shd w:fill="'+background+'"/><w:tcMar><w:top w:w="110" w:type="dxa"/>'+
-    '<w:start w:w="110" w:type="dxa"/><w:bottom w:w="110" w:type="dxa"/>'+
-    '<w:end w:w="110" w:type="dxa"/></w:tcMar></w:tcPr>'+
-    '<w:p><w:pPr><w:spacing w:after="0"/></w:pPr>'+
-    textRun(value,{bold:header,color:header?"FFFFFF":"21404A",size:header?9:9})+
-    '</w:p></w:tc>';
-}
-function table(columns,records){
-  if(!Array.isArray(columns)||!columns.length)return "";
-  const grid=columns.map(()=>'<w:gridCol w:w="'+Math.floor(9650/columns.length)+'"/>').join("");
-  const heading='<w:tr><w:trPr><w:tblHeader w:val="true"/></w:trPr>'+
-    columns.map(col=>cell(col.label,true)).join("")+'</w:tr>';
-  const body=(records||[]).map((row,index)=>{
-    const shade=index%2===0?"F3F8F7":"FFFFFF";
-    return '<w:tr><w:trPr><w:cantSplit/></w:trPr>'+
-      columns.map(col=>cell(
-        typeof row[col.key]==="number"
-          ?row[col.key].toLocaleString("en-GH",col.numericFormat==="money"?{minimumFractionDigits:2,maximumFractionDigits:2}:{maximumFractionDigits:2})
-          :String(row[col.key]??""),false,shade)).join("")+'</w:tr>';
-  }).join("");
-  return '<w:tbl><w:tblPr><w:tblW w:w="0" w:type="auto"/>'+
-    '<w:tblLayout w:type="autofit"/><w:tblBorders>'+
-    '<w:bottom w:val="single" w:sz="3" w:color="D7E6E3"/>'+
-    '<w:insideH w:val="single" w:sz="2" w:color="DDEBE8"/>'+
-    '</w:tblBorders></w:tblPr><w:tblGrid>'+grid+'</w:tblGrid>'+heading+body+'</w:tbl>';
+function table(columns,records,landscape=false){
+ return print.printTables(columns,records,{landscape,name:"Record detail"});
 }
 function picture(id,rId,alt){
   const cx=6020000,cy=2528400;
@@ -139,8 +114,9 @@ function zip(files){
 }
 async function buildManagementDocx({
   title,description,branch,period,generated,generatedBy,
-  rows=[],columns=[],sections=[],charts=[],dashboardCards=[],primarySectionName="Business Narrative",reportBasisNote
+  rows=[],columns=[],sections=[],charts=[],dashboardCards=[],primarySectionName="Business Narrative",reportBasisNote,metrics=[],metadata=[]
 }={}){
+  const landscape=Boolean(reportBasisNote)||[columns,...sections.map(s=>s.columns||[])].some(c=>c.length>5);
   const body=[];
   body.push(p("CHALIN03", "ReportBrand"));
   body.push(p("SPARE PARTS  /  CONTROLLED MANAGEMENT EVIDENCE","Micro"));
@@ -149,6 +125,7 @@ async function buildManagementDocx({
   body.push(p("STORE   "+(branch||"Selected store"),"Heading2"));
   body.push(p("PERIOD   "+(period||"Current snapshot"),"Normal"));
   body.push(p("PREPARED   "+(generatedBy||"Authorised CHALIN03 user"),"Normal"));
+  for(const [label,value] of metadata)body.push(p(label+": "+String(value??""),"Normal"));
   body.push(p("GENERATED   "+(generated||new Date().toISOString()),"BodyNote"));
   body.push(p(reportBasisNote?"PHYSICAL COUNT  /  RECONCILIATION  /  INVENTORY VALUATION":"SALES    /    COLLECTIONS    /    DEBT    /    STOCK    /    AUDIT","Micro"));
   body.push(p("CONFIDENTIAL   •   INTERNAL DECISION SUPPORT","BodyNote"));
@@ -160,7 +137,7 @@ async function buildManagementDocx({
     {key:"name",label:"Management indicator"},
     {key:"value",label:"Recorded value"},
     {key:"note",label:"Accounting context"}
-  ],dashboardCards.map(card=>({name:card.label,value:card.value,note:card.note||""}))));
+  ],dashboardCards.map(card=>({name:card.label,value:card.value,note:card.note||""})),landscape));
   body.push(p("Management interpretation","Heading1"));
   for(const [index,row] of rows.slice(0,15).entries()){
     body.push(p(String(index+1).padStart(2,"0")+"  /  "+
@@ -188,16 +165,14 @@ async function buildManagementDocx({
   }
   body.push(p("03 / SOURCE EVIDENCE","Micro"));
   body.push(p("Detailed records and reconciliations","Title"));
-  const all=[{name:primarySectionName,columns,rows},...sections];
+  const all=[...(metrics.length?[{name:"Recorded financial and control indicators",columns:[{key:"label",label:"Indicator",weight:2},{key:"value",label:"Recorded value"}],rows:metrics.map(([label,value])=>({label,value}))}]:[]),{name:primarySectionName,columns,rows},...sections];
   for(const section of all){
     body.push(p(section.name+"  /  "+(section.rows||[]).length+" records","Heading1"));
-    if(section.columns?.length)body.push(table(section.columns,section.rows||[]));
+    if(section.columns?.length)body.push(table(section.columns,section.rows||[],landscape));
     else body.push(p("No matching source records.","BodyNote"));
   }
   body.push(p("Prepared from read-only selected store evidence. Investigation flags are not proof of fraud. An accountant must validate any statutory financial conclusion.","BodyNote"));
-  body.push('<w:sectPr>'+(reportBasisNote?'<w:pgSz w:w="16838" w:h="11906" w:orient="landscape"/>':'<w:pgSz w:w="11906" w:h="16838"/>')+
-    '<w:pgMar w:top="1080" w:bottom="1000" w:left="1040" w:right="1040" '+
-    'w:header="420" w:footer="420"/></w:sectPr>');
+  body.push(print.sectionProperties(landscape));
   const document='<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'+
     '<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"'+
     ' xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"'+
@@ -212,19 +187,20 @@ async function buildManagementDocx({
     '<Default Extension="png" ContentType="image/png"/>'+
     '<Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/>'+
     '<Override PartName="/word/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.styles+xml"/>'+
-    '</Types>';
+    print.footerType+'</Types>';
   const rootRelationships='<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'+
     '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'+
     '<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/></Relationships>';
   const wordRelationships='<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'+
     '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'+
     '<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/>'+
-    imageRelationships.join("")+'</Relationships>';
+    imageRelationships.join("")+print.footerRel+'</Relationships>';
   return zip([
     {name:"[Content_Types].xml",data:contentTypes},
     {name:"_rels/.rels",data:rootRelationships},
     {name:"word/document.xml",data:document},
     {name:"word/styles.xml",data:STYLES},
+    {name:"word/footer1.xml",data:print.footerXml},
     {name:"word/_rels/document.xml.rels",data:wordRelationships},
     ...files
   ]);
