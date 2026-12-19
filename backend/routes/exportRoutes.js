@@ -1,3 +1,4 @@
+const {columnWeight,compactWidth,bandIndexes,inventoryMetrics}=require("../services/compactReportLayout");
 const express = require("express");
 const ExcelJS = require("../services/excelJsCompat");
 const PDFDocument = require("pdfkit");
@@ -572,7 +573,7 @@ function analyseWorkbook(workbook) {
 }
 
 function styleProfessionalHeader(row) {
-  row.height = 28;
+  row.height = 22;
   row.font = {
     bold: true,
     color: { argb: "FFFFFFFF" },
@@ -646,7 +647,7 @@ function applyDataSheetPresentation(worksheet, meta, analysis, baseName) {
       horizontal: "center",
       vertical: "middle",
     };
-    worksheet.getRow(1).height = 30;
+    worksheet.getRow(1).height = 23;
 
     worksheet.getCell(2, 1).font = {
       bold: true,
@@ -654,7 +655,7 @@ function applyDataSheetPresentation(worksheet, meta, analysis, baseName) {
       color: { argb: "FF173B68" },
     };
     worksheet.getCell(2, 1).alignment = { horizontal: "center" };
-    worksheet.getRow(2).height = 25;
+    worksheet.getRow(2).height = 20;
 
     worksheet.getCell(3, 1).font = {
       bold: true,
@@ -682,14 +683,14 @@ function applyDataSheetPresentation(worksheet, meta, analysis, baseName) {
       top: { style: "medium", color: { argb: "FF071529" } },
       bottom: { style: "medium", color: { argb: "FF071529" } },
     };
-    worksheet.getRow(4).height = 28;
+    worksheet.getRow(4).height = 20;
 
     worksheet.getCell(5, 1).font = {
       size: 9,
       color: { argb: "FF475569" },
     };
     worksheet.getCell(5, 1).alignment = { horizontal: "center" };
-    worksheet.getRow(6).height = 8;
+    worksheet.getRow(6).height = 4;
   }
 
   const headerRow = worksheet.getRow(headerRowIndex);
@@ -850,6 +851,24 @@ function applyDataSheetPresentation(worksheet, meta, analysis, baseName) {
     }
   }
 
+  if(baseName==="products"&&worksheet.name==="Products"){
+    const navy="FF173B68";
+    for(let i=1;i<=headerRowIndex;i++)worksheet.getRow(i).eachCell({includeEmpty:false},cell=>{cell.font={...cell.font,name:"Calibri"};});
+    worksheet.getRow(1).height=18;worksheet.getRow(2).height=20;worksheet.getRow(3).height=15;worksheet.getRow(4).height=17;worksheet.getRow(5).height=4;worksheet.getRow(6).height=3;
+    worksheet.getCell(1,1).font={name:"Calibri",bold:true,size:10,color:{argb:"FFFFFFFF"}};
+    worksheet.getCell(2,1).font={name:"Calibri",bold:true,size:14,color:{argb:navy}};
+    worksheet.getCell(4,1).font={name:"Calibri",bold:true,size:9,color:{argb:navy}};
+    worksheet.getCell(4,1).fill={type:"pattern",pattern:"solid",fgColor:{argb:"FFEAF1F7"}};
+
+    worksheet.columns.forEach((column,i)=>{column.width=compactWidth(analysis.headers[i]);});
+    // Unit prices and counts remain numeric; currency is in the header/summary.
+    for(let i=startDataRow;i<=endDataRow;i++){
+     for(const [col,label] of analysis.headers.entries()){
+      const cell=worksheet.getCell(i,col+1);
+      if(typeof cell.value==="number"&&/^(Cost Price|Selling Price)$/.test(label))cell.numFmt='#,##0.00;[Red](#,##0.00);0.00';
+     }
+    }
+  }
   worksheet.pageSetup = {
     orientation: analysis.columnCount > 7 ? "landscape" : "portrait",
     paperSize: 9,
@@ -868,165 +887,80 @@ function applyDataSheetPresentation(worksheet, meta, analysis, baseName) {
     printTitlesRow: simpleHeader && baseName !== "daily-closings" ? "1:7" : `${headerRowIndex}:${headerRowIndex}`,
   };
 
-  worksheet.headerFooter.oddHeader = `&C&B${meta.periodBanner}`;
+  worksheet.headerFooter.oddHeader = baseName==="products"?"":`&C&B${meta.periodBanner}`;
   worksheet.headerFooter.oddFooter =
     `&LChalin 03 - ${meta.branch.code}&C${meta.reportTitle}&RPage &P of &N`;
 }
 
 function addExecutiveSummarySheet(workbook, meta, analysis) {
-  const existing = workbook.getWorksheet("00 Executive Summary");
-
-  if (existing) workbook.removeWorksheet(existing.id);
-
-  const summary = workbook.addWorksheet("00 Executive Summary", {
-    properties: { tabColor: { argb: "FFE6B91E" } },
-  });
-
-  summary.columns = [
-    { key: "label", width: 34 },
-    { key: "value", width: 28 },
-    { key: "notes", width: 52 },
-  ];
-
-  summary.mergeCells("A1:C1");
-  summary.getCell("A1").value = "CHALIN 03 COMPANY LIMITED";
-  summary.getCell("A1").font = {
-    bold: true,
-    size: 18,
-    color: { argb: "FFFFFFFF" },
-  };
-  summary.getCell("A1").fill = {
-    type: "pattern",
-    pattern: "solid",
-    fgColor: { argb: "FF071529" },
-  };
-  summary.getCell("A1").alignment = { horizontal: "center" };
-  summary.getRow(1).height = 34;
-
-  summary.mergeCells("A2:C2");
-  summary.getCell("A2").value = meta.reportTitle;
-  summary.getCell("A2").font = {
-    bold: true,
-    size: 15,
-    color: { argb: "FF173B68" },
-  };
-  summary.getCell("A2").alignment = { horizontal: "center" };
-
-  summary.mergeCells("A3:C3");
-  summary.getCell("A3").value = meta.periodBanner;
-  summary.getCell("A3").font = {
-    bold: true,
-    size: 13,
-    color: { argb: "FF071529" },
-  };
-  summary.getCell("A3").fill = {
-    type: "pattern",
-    pattern: "solid",
-    fgColor: { argb: "FFE6B91E" },
-  };
-  summary.getCell("A3").alignment = {
-    horizontal: "center",
-    vertical: "middle",
-    wrapText: true,
-  };
-  summary.getRow(3).height = 28;
-
-  const information = [
-    ["Selected Store", `${meta.branch.code} - ${meta.branch.name}`, meta.branch.location],
-    ["Report Period", meta.periodLabel, "Date filters apply according to the selected report."],
-    ["Generated", meta.generatedLabel, `Downloaded by ${meta.generatedBy}`],
-    ["Report Sections", analysis.length, "Each worksheet is formatted for screen review and printing."],
-    [
-      "Total Detail Rows",
-      analysis.reduce((sum, sheet) => sum + sheet.recordCount, 0),
-      "Combined rows across all detail worksheets.",
-    ],
-  ];
-
-  let rowNumber = 5;
-  information.forEach(([label, value, notes]) => {
-    summary.getCell(rowNumber, 1).value = label;
-    summary.getCell(rowNumber, 2).value = value;
-    summary.getCell(rowNumber, 3).value = notes || "";
-    summary.getCell(rowNumber, 1).font = { bold: true, color: { argb: "FF173B68" } };
-    rowNumber += 1;
-  });
-
-  rowNumber += 1;
-  summary.getCell(rowNumber, 1).value = "WORKSHEET REGISTER";
-  summary.mergeCells(rowNumber, 1, rowNumber, 3);
-  summary.getCell(rowNumber, 1).font = { bold: true, color: { argb: "FFFFFFFF" } };
-  summary.getCell(rowNumber, 1).fill = {
-    type: "pattern",
-    pattern: "solid",
-    fgColor: { argb: "FF173B68" },
-  };
-  rowNumber += 1;
-
-  const registerHeader = summary.getRow(rowNumber);
-  summary.getCell(rowNumber, 1).value = "Worksheet";
-  summary.getCell(rowNumber, 2).value = "Detail Rows";
-  summary.getCell(rowNumber, 3).value = "Key Totals Detected";
-  styleProfessionalHeader(registerHeader);
-  rowNumber += 1;
-
-  analysis.forEach((sheet, index) => {
-    const totalsText = sheet.numericTotals
-      .slice(0, 4)
-      .map((metric) => {
-        const value = metric.currency
-          ? `GHS ${metric.total.toLocaleString("en-GH", {
-              minimumFractionDigits: 2,
-              maximumFractionDigits: 2,
-            })}`
-          : metric.total.toLocaleString("en-GH", { maximumFractionDigits: 2 });
-
-        return `${metric.label}: ${value}`;
-      })
-      .join(" | ");
-
-    summary.getCell(rowNumber, 1).value = sheet.name;
-    summary.getCell(rowNumber, 2).value = sheet.recordCount;
-    summary.getCell(rowNumber, 3).value = totalsText || "See detail worksheet";
-
-    if (index % 2 === 1) {
-      summary.getRow(rowNumber).eachCell({ includeEmpty: true }, (cell) => {
-        cell.fill = {
-          type: "pattern",
-          pattern: "solid",
-          fgColor: { argb: "FFF4F7FB" },
-        };
-      });
+  const existing=workbook.getWorksheet("00 Executive Summary");
+  if(existing)workbook.removeWorksheet(existing.id);
+  const summary=workbook.addWorksheet("00 Executive Summary",{properties:{tabColor:{argb:"FFE6B91E"},defaultRowHeight:15}});
+  const productRegister=analysis.find(sheet=>sheet.name==="Products");
+  if(productRegister){
+    summary.columns=Array.from({length:6},()=>({width:16}));
+    const fill=color=>({type:"pattern",pattern:"solid",fgColor:{argb:color}});
+    const cell=(r,c,to,text,opts={})=>{
+     if(to>c)summary.mergeCells(r,c,r,to);const a=summary.getCell(r,c);a.value=text;
+     a.font={name:"Calibri",size:opts.size||10,bold:opts.bold||false,color:{argb:opts.color||"FF20364B"}};
+     if(opts.bg)a.fill=fill(opts.bg);
+     a.alignment={vertical:"middle",wrapText:true,indent:1,horizontal:opts.align||"left"};
+     if(opts.format)a.numFmt=opts.format;
+     if(opts.border)a.border={bottom:{style:"thin",color:{argb:"FFA9BAC8"}}};
+     return a;
+    };
+    cell(1,1,6,"CHALIN 03 COMPANY LIMITED",{bg:"FF102C45",color:"FFFFFFFF",bold:true,size:12});summary.getRow(1).height=24;
+    cell(2,1,6,meta.reportTitle,{bold:true,size:19,color:"FF102C45"});summary.getRow(2).height=28;
+    cell(3,1,6,meta.branch.code+" - "+meta.branch.name+"  |  "+meta.periodBanner,{bg:"FFEAF1F7",color:"FF284A61",size:10,bold:true});summary.getRow(3).height=23;
+    const metrics=inventoryMetrics(productRegister),kpis=metrics.slice(0,4);
+    for(let i=0;i<kpis.length;i++){const [label,value]=kpis[i],row=5+Math.floor(i/2)*3,col=i%2?4:1;
+      cell(row,col,col+2,label,{bg:"FFF0F5F8",bold:true,color:"FF35556C",size:10});
+      cell(row+1,col,col+2,value,{bg:"FFF0F5F8",color:"FF0F6B67",size:24,bold:true,format:"#,##0"});
+      summary.getRow(row).height=20;summary.getRow(row+1).height=36;summary.getRow(row+2).height=6;
     }
-
-    rowNumber += 1;
-  });
-
-  summary.eachRow((row, index) => {
-    if (index > 2) {
-      row.alignment = { vertical: "top", wrapText: true };
+    let cursor=12;
+    cell(cursor++,1,6,"INVENTORY VALUATION  |  GHS",{bg:"FF173B68",color:"FFFFFFFF",bold:true,size:11});
+    for(const [label,value] of metrics.slice(4)){
+      const isMoney=/GHS/.test(label);cell(cursor,1,4,label,{bg:cursor%2?"FFF5F8FA":"FFFFFFFF",bold:true,border:true});
+      cell(cursor,5,6,value,{bg:cursor%2?"FFF5F8FA":"FFFFFFFF",bold:true,size:isMoney?14:10,align:"right",format:isMoney?'#,##0.00;[Red](#,##0.00);0.00':'#,##0',border:true});
+      summary.getRow(cursor++).height=isMoney?24:19;
     }
-  });
-
-  summary.views = [{ state: "frozen", ySplit: 3 }];
-  summary.pageSetup = {
-    orientation: "landscape",
-    paperSize: 9,
-    fitToPage: true,
-    fitToWidth: 1,
-    fitToHeight: 0,
-    horizontalCentered: true,
-    margins: {
-      left: 0.35,
-      right: 0.35,
-      top: 0.5,
-      bottom: 0.5,
-      header: 0.2,
-      footer: 0.2,
-    },
+    cell(cursor++,1,6,"Valuation uses evidenced prices only. Selling value is not realised revenue or profit.",{color:"FF526779",size:9});
+    summary.getRow(cursor-1).height=28;
+    cell(cursor++,1,6,"WORKSHEETS",{bg:"FF173B68",color:"FFFFFFFF",bold:true});
+    for(const sheet of analysis){const label=cell(cursor,1,4,{text:sheet.name,hyperlink:"#'"+sheet.name.replace(/'/g,"''")+"'!A1"},{color:"FF0F6B67",bold:true,border:true});
+      cell(cursor,5,6,sheet.recordCount,{align:"right",format:"#,##0",border:true});summary.getRow(cursor++).height=18;}
+    cell(cursor,1,6,"Print the Products worksheet for the full item register; choose Entire Workbook only when supporting sheets are required.",{color:"FF526779",size:9});summary.getRow(cursor).height=29;
+    summary.pageSetup={orientation:"portrait",paperSize:9,fitToPage:true,fitToWidth:1,fitToHeight:1,horizontalCentered:true,printArea:"A1:F"+cursor};
+    summary.views=[{state:"frozen",ySplit:3}];
+    summary.headerFooter.oddFooter="&LCHALIN03&CInventory summary&RPage &P of &N";
+    return;
+  }
+  summary.columns=[{key:"label",width:43},{key:"value",width:25},{key:"notes",width:47}];
+  const navy="FF173B68",ink="FF20364B",light="FFF2F5F8";
+  const fill=color=>({type:"pattern",pattern:"solid",fgColor:{argb:color}});
+  const band=(row,text,color=navy,size=11)=>{summary.mergeCells(row,1,row,3);const c=summary.getCell(row,1);c.value=text;c.font={name:"Calibri",bold:true,size,color:{argb:"FFFFFFFF"}};c.fill=fill(color);c.alignment={vertical:"middle",wrapText:true};summary.getRow(row).height=size>13?26:20;};
+  band(1,"CHALIN 03 COMPANY LIMITED","FF071529",14);
+  summary.mergeCells("A2:C2");summary.getCell("A2").value=meta.reportTitle;summary.getCell("A2").font={name:"Calibri",bold:true,size:16,color:{argb:navy}};summary.getRow(2).height=24;
+  summary.mergeCells("A3:C3");summary.getCell("A3").value=meta.periodBanner;summary.getCell("A3").font={bold:true,size:10,color:{argb:"FF071529"}};summary.getCell("A3").fill={type:"pattern",pattern:"solid",fgColor: { argb: "FFE6B91E" }};summary.getCell("A3").alignment={wrapText:true,vertical:"middle"};summary.getRow(3).height=21;
+  let cursor=4;
+  const line=(label,value,note="",i=cursor)=>{
+    const r=summary.getRow(cursor++);r.values=[label,value,note];r.height=17;
+    for(let col=1;col<=3;col++){const c=r.getCell(col);c.font={name:"Calibri",size:10,bold:col===1||col===2,color:{argb:ink}};c.alignment={vertical:"middle",wrapText:true,horizontal:col===2&&typeof value==="number"?"right":"left"};c.fill=fill(i%2?light:"FFFFFFFF");c.border={bottom:{style:"thin",color:{argb:"FFB8C5D0"}}};}
+    if(typeof value==="number")r.getCell(2).numFmt=/\(GHS\)/.test(label)?'#,##0.00;[Red](#,##0.00);0.00':'#,##0.##';
   };
-  summary.headerFooter.oddFooter =
-    `&LChalin 03 - ${meta.branch.code}&C${meta.reportTitle}&RPage &P of &N`;
+  line("Selected Store",meta.branch.code+" - "+meta.branch.name,meta.branch.location||"");
+  line("Report Period",meta.periodLabel);line("Generated",meta.generatedLabel,"Downloaded by "+meta.generatedBy);
+  band(cursor++,"WORKSHEET REGISTER");
+  const h=summary.getRow(cursor++);h.values=["Worksheet","Detail rows","Recorded totals"];styleProfessionalHeader(h);
+  for(const sheet of analysis){
+   const totalsText=sheet.numericTotals.slice(0,4).map(metric=>metric.label+": "+(metric.currency?"GHS ":"")+formatExportValue(metric.total)).join(" | ");
+   line(sheet.name,sheet.recordCount,totalsText||"See detail worksheet");
+  }
+  summary.mergeCells(cursor,1,cursor,3);const note=summary.getCell(cursor,1);note.value="Print only the worksheet required, or the whole workbook for supporting records.";note.font={size:9,italic:true,color:{argb:"FF475569"}};note.alignment={wrapText:true,vertical:"middle"};summary.getRow(cursor).height=30;
+  summary.views=[{state:"frozen",ySplit:3}];
+  summary.pageSetup={orientation:"landscape",paperSize:9,fitToPage:true,fitToWidth:1,fitToHeight:0,horizontalCentered:true,printArea:"A1:C"+cursor};
+  summary.headerFooter.oddFooter="&LChalin 03 - "+meta.branch.code+"&C"+meta.reportTitle+"&RPage &P of &N";
 }
 
 function prepareProfessionalWorkbook(workbook, meta, analysis, baseName) {
@@ -1062,188 +996,73 @@ function pdfSafeText(value) {
 
 
 
-function buildColumnBands(columnCount, maxColumns = 7) {
-  if (columnCount <= maxColumns) {
-    return [Array.from({ length: columnCount }, (_, index) => index)];
-  }
-
-  const fixed = [0, 1].filter((index) => index < columnCount);
-  const remaining = [];
-
-  for (let index = fixed.length; index < columnCount; index += 1) {
-    remaining.push(index);
-  }
-
-  const chunkSize = Math.max(maxColumns - fixed.length, 1);
-  const bands = [];
-
-  for (let start = 0; start < remaining.length; start += chunkSize) {
-    bands.push([...fixed, ...remaining.slice(start, start + chunkSize)]);
-  }
-
-  return bands;
+function printableAnalysis(analysis){
+ return analysis.map(sheet=>{
+  if(sheet.name!=="Products")return sheet;
+  const indexes=sheet.headers.map((_,i)=>i).filter(i=>!/^Created At$/i.test(sheet.headers[i]));
+  return {...sheet,headers:indexes.map(i=>sheet.headers[i]),rows:sheet.rows.map(row=>indexes.map(i=>row[i])),columnCount:indexes.length};
+ });
 }
-
-function drawPdfDocumentHeader(doc, meta, sectionTitle, subtitle = "") {
-  const left = doc.page.margins.left;
-  const width = doc.page.width - doc.page.margins.left - doc.page.margins.right;
-
-  doc.save();
-  doc.rect(left, 34, width, 50).fill("#071529");
-  doc.fillColor("#ffffff").font("Helvetica-Bold").fontSize(14);
-  doc.text("CHALIN 03 COMPANY LIMITED", left + 12, 45, {
-    width: width - 24,
-    align: "center",
-  });
-  doc.fontSize(9).font("Helvetica");
-  doc.text(
-    `${pdfSafeText(meta.branch.code)} - ${pdfSafeText(meta.branch.name)}${
-      meta.branch.location ? ` | ${pdfSafeText(meta.branch.location)}` : ""
-    }`,
-    left + 12,
-    65,
-    { width: width - 24, align: "center" }
-  );
-  doc.restore();
-
-  doc.y = 96;
-  doc.fillColor("#173b68").font("Helvetica-Bold").fontSize(15);
-  doc.text(pdfSafeText(sectionTitle), { align: "center" });
-  doc.moveDown(0.35);
-
-  const periodY = doc.y;
-  doc.save();
-  doc.roundedRect(left, periodY, width, 30, 4).fill("#e6b91e");
-  doc.fillColor("#071529").font("Helvetica-Bold").fontSize(10);
-  doc.text(pdfSafeText(meta.periodBanner), left + 8, periodY + 9, {
-    width: width - 16,
-    align: "center",
-    lineBreak: false,
-  });
-  doc.restore();
-  doc.y = periodY + 36;
-
-  if (subtitle) {
-    doc.fillColor("#475569").font("Helvetica").fontSize(8);
-    doc.text(pdfSafeText(subtitle), { align: "center" });
-    doc.moveDown(0.25);
-  }
-
-  doc.moveDown(0.35);
+function drawPdfDocumentHeader(doc,meta,sectionTitle){
+ const left=doc.page.margins.left,width=doc.page.width-left-doc.page.margins.right;
+ doc.rect(left,doc.y,width,4).fill("#173B68");
+ doc.y+=10;
+ doc.fillColor("#173B68").font("Helvetica-Bold").fontSize(11).text("CHALIN 03 COMPANY LIMITED",{width});
+ doc.fontSize(17).text(pdfSafeText(sectionTitle),{width});
+ doc.font("Helvetica").fontSize(9).fillColor("#526779").text(pdfSafeText(meta.branch.code+" - "+meta.branch.name+" | "+(meta.branch.location||"")),{width});
+ doc.font("Helvetica-Bold").fontSize(9).fillColor("#173B68").text(pdfSafeText(meta.periodBanner),{width});
+ doc.moveDown(.4);
 }
-
-function drawPdfTable(doc, sheet, columnIndexes) {
-  const {drawPrintTable}=require("../services/printReadyPdfTable");
-  const headers=columnIndexes.map(i=>pdfSafeText(sheet.headers[i]));
-  const records=sheet.rows.map(row=>columnIndexes.map(i=>pdfSafeText(formatExportValue(row[i]))));
-  drawPrintTable(doc,{headers,records,weights:headers.map(label=>/description|notes|details|reason|product|customer|receipt/i.test(label)?1.5:1),
-    fontSize:8.5,sectionLabel:pdfSafeText(sheet.name),onPage:()=>doc.addPage({size:"A4",layout:columnIndexes.length>5?"landscape":"portrait",margins:{top:34,bottom:36,left:28,right:28}})});
-}
-function sendProfessionalPdf(res, analysis, meta, filename) {
-  const doc = new PDFDocument({
-    size: "A4",
-    layout: "portrait",
-    margins: { top: 34, bottom: 36, left: 28, right: 28 },
-    bufferPages: true,
-    info: {
-      Title: meta.reportTitle,
-      Author: "Chalin 03 Company Limited",
-      Subject: `${meta.reportTitle} - ${meta.branch.code}`,
-    },
-  });
-
-  res.setHeader("Content-Type", "application/pdf");
-  res.setHeader("Content-Disposition", `attachment; filename="${filename}"`);
-  doc.pipe(res);
-
-  drawPdfDocumentHeader(doc, meta, meta.reportTitle, "Controlled auditor export");
-
-  doc.fillColor("#172033").font("Helvetica").fontSize(10);
-  doc.text(
-    "This controlled export summarises the selected store records and presents each report section on readable print pages."
-  );
-  doc.moveDown(0.8);
-
-  const coverRows = [
-    ["Selected store", `${meta.branch.code} - ${meta.branch.name}`],
-    ["Location", meta.branch.location || "Not recorded"],
-    ["Report period", meta.periodLabel],
-    ["Generated", meta.generatedLabel],
-    ["Downloaded by", meta.generatedBy],
-    ["Report sections", analysis.length],
-    ["Total detail rows", analysis.reduce((sum, item) => sum + item.recordCount, 0)],
-  ];
-
-  coverRows.forEach(([label, value], index) => {
-    const y = doc.y;
-    const fill = index % 2 === 0 ? "#f4f7fb" : "#ffffff";
-    doc.rect(doc.page.margins.left, y, 260, 24).fillAndStroke(fill, "#d8e1ea");
-    doc.rect(doc.page.margins.left + 260, y, 247, 24).fillAndStroke(fill, "#d8e1ea");
-    doc.fillColor("#173b68").font("Helvetica-Bold").fontSize(8);
-    doc.text(pdfSafeText(label), doc.page.margins.left + 6, y + 7, { width: 248 });
-    doc.fillColor("#172033").font("Helvetica");
-    doc.text(pdfSafeText(formatExportValue(value)), doc.page.margins.left + 266, y + 7, {
-      width: 235,
-    });
-    doc.y = y + 24;
-  });
-
-  analysis.forEach((sheet) => {
-    const bands = buildColumnBands(sheet.columnCount, 7);
-
-    bands.forEach((columnIndexes, bandIndex) => {
-      doc.addPage({
-        size: "A4",
-        layout: columnIndexes.length > 5 ? "landscape" : "portrait",
-        margins: { top: 34, bottom: 36, left: 28, right: 28 },
-      });
-
-      const bandLabel =
-        bands.length > 1 ? ` - Column Group ${bandIndex + 1} of ${bands.length}` : "";
-      drawPdfDocumentHeader(
-        doc,
-        meta,
-        `${sheet.name}${bandLabel}`,
-        `${sheet.recordCount} detail row(s)`
-      );
-      drawPdfTable(doc, sheet, columnIndexes);
-    });
-  });
-
-  const pageRange = doc.bufferedPageRange();
-
-  for (let pageIndex = 0; pageIndex < pageRange.count; pageIndex += 1) {
-    doc.switchToPage(pageIndex);
-    const footerY = doc.page.height - 22;
-    const originalBottomMargin = doc.page.margins.bottom;
-    doc.page.margins.bottom = 0;
-    doc.fillColor("#64748b").font("Helvetica").fontSize(7);
-    doc.text(
-      `Chalin 03 | ${pdfSafeText(meta.branch.code)} | ${pdfSafeText(
-        meta.reportTitle
-      )} | Page ${pageIndex + 1} of ${pageRange.count}`,
-      doc.page.margins.left,
-      footerY,
-      {
-        width: doc.page.width - doc.page.margins.left - doc.page.margins.right,
-        align: "center",
-        lineBreak: false,
-      }
-    );
-    doc.page.margins.bottom = originalBottomMargin;
+function sendProfessionalPdf(res,analysis,meta,filename){
+ const {drawPrintTable}=require("../services/printReadyPdfTable");
+ const print=printableAnalysis(analysis),landscape=print.some(sheet=>sheet.columnCount>5);
+ const doc=new PDFDocument({size:"A4",layout:landscape?"landscape":"portrait",margins:{top:28,bottom:30,left:26,right:26},bufferPages:true,info:{Title:meta.reportTitle,Author:"CHALIN03"}});
+ res.setHeader("Content-Type","application/pdf");
+ res.setHeader("Content-Disposition",'attachment; filename="'+filename+'"');
+ doc.pipe(res);
+ drawPdfDocumentHeader(doc,meta,meta.reportTitle);
+ const width=doc.page.width-doc.page.margins.left-doc.page.margins.right;
+ const display=(value,label)=>typeof value==="number"?value.toLocaleString("en-GH",{minimumFractionDigits:/GHS|cost|price|amount|balance|paid|profit|value/i.test(label)&&!/items|count|units|quantity/i.test(label)?2:0,maximumFractionDigits:2}):formatExportValue(value);
+ const inventory=print.find(sheet=>sheet.name==="Products");
+ const summary=inventory?inventoryMetrics(inventory):[["Report sections",print.length],["Total detail rows",print.reduce((n,s)=>n+s.recordCount,0)]];
+ if(summary.length){
+  // Two pairs per row on a wide page, instead of a standalone cover.
+  const pairs=[];for(let i=0;i<summary.length;i+=2){const a=summary[i],b=summary[i+1]||["",""];pairs.push([a[0],display(a[1],a[0]),b[0],display(b[1],b[0])]);}
+  drawPrintTable(doc,{headers:["Summary","Value","Summary","Value"],records:pairs,weights:[2,1,2,1],aligns:["left","right","left","right"],fontSize:8.5});
+  doc.moveDown(.4);
+ }
+ if(inventory){doc.font("Helvetica").fontSize(8).fillColor("#526779").text("Valuation reflects evidenced prices only; selling value is not realised revenue or profit.",{width});doc.moveDown(.4);}
+ for(const sheet of print){
+  const bands=bandIndexes(sheet.headers,landscape?12:6);
+  for(const [index,ids] of bands.entries()){
+   const name=sheet.name+(bands.length>1?" — columns "+(index+1)+"/"+bands.length:"");
+   if(doc.y>doc.page.height-doc.page.margins.bottom-65)doc.addPage();
+   doc.font("Helvetica-Bold").fontSize(12).fillColor("#173B68").text(pdfSafeText(name)+" ("+sheet.recordCount+" records)");
+   doc.moveDown(.15);
+   const headers=ids.map(i=>pdfSafeText(sheet.headers[i]));
+   drawPrintTable(doc,{headers,records:sheet.rows.map(row=>ids.map(i=>pdfSafeText(display(row[i],sheet.headers[i])))),weights:headers.map(columnWeight),aligns:ids.map(i=>sheet.rows.some(row=>typeof row[i]==="number")?"right":"left"),fontSize:9,headerFontSize:8.6,sectionLabel:pdfSafeText(name)});
+   doc.moveDown(.45);
   }
-
-  doc.end();
+ }
+ const range=doc.bufferedPageRange();
+ for(let i=0;i<range.count;i++){
+  doc.switchToPage(i);const bottom=doc.page.margins.bottom;doc.page.margins.bottom=0;
+  doc.font("Helvetica").fontSize(7).fillColor("#64748b").text("CHALIN03 | "+pdfSafeText(meta.branch.code)+" | Page "+(i+1)+" of "+range.count,26,doc.page.height-17,{width,align:"right",lineBreak:false});
+  doc.page.margins.bottom=bottom;
+ }
+ doc.end();
 }
 
 function sendProfessionalWord(res, analysis, meta, filename) {
   const {buildPrintReportDocx,sendDocx}=require("../services/printReadyReportDocx");
-  const sections=analysis.map(sheet=>({
+  const print=printableAnalysis(analysis);
+  const sections=print.map(sheet=>({
     name:sheet.name,
-    columns:sheet.headers.map((label,i)=>({key:"c"+i,label,numericFormat:isCurrencyHeader(label)&&!isExplicitQuantityHeader(label)?"money":isExplicitQuantityHeader(label)?"quantity":undefined})),
+    columns:sheet.headers.map((label,i)=>({key:"c"+i,label,weight:columnWeight(label),numericFormat:isCurrencyHeader(label)&&!isExplicitQuantityHeader(label)?"money":isExplicitQuantityHeader(label)?"quantity":undefined})),
     rows:sheet.rows.map(row=>Object.fromEntries(row.map((value,i)=>["c"+i,value instanceof Date?formatExportValue(value):value])))
   }));
-  const metrics=analysis.flatMap(sheet=>[[sheet.name+" — records",sheet.recordCount],...sheet.numericTotals.map(m=>[sheet.name+" — "+m.label+(m.currency?" (GHS)":""),m.total])]);
+  const inventory=print.find(sheet=>sheet.name==="Products");
+  const metrics=inventory?inventoryMetrics(inventory):print.map(sheet=>[sheet.name+" — records",sheet.recordCount]);
   return sendDocx(res,filename,buildPrintReportDocx({title:meta.reportTitle,description:"Controlled business report",
     branch:meta.branch.code+" - "+meta.branch.name,period:meta.periodLabel,periodBanner:meta.periodBanner,generated:meta.generatedLabel,generatedBy:meta.generatedBy,
     metadata:[["Location",meta.branch.location||"Not recorded"],["Report period",meta.periodBanner]],metrics,sections,

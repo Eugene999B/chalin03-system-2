@@ -13,7 +13,7 @@ test("all main Excel, PDF and Word exports use the vivid reporting period banner
   assert.match(source, /REPORTING PERIOD: FROM/);
   assert.match(source, /meta\.periodBanner/);
   assert.match(source, /fgColor: \{ argb: "FFE6B91E" \}/);
-  assert.match(source, /roundedRect\(left, periodY, width, 30, 4\)/);
+  assert.match(source, /text\(pdfSafeText\(meta.periodBanner\)/);
   assert.match(source, /periodBanner:meta\.periodBanner/);
   const printDocx=fs.readFileSync(path.join(__dirname,"..","services","printReadyReportDocx.js"),"utf8");
   assert.match(printDocx,/gridTable\(\[\{header:true,cells:\[\{value:periodBanner/);
