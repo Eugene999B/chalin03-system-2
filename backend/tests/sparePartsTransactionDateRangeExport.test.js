@@ -55,8 +55,9 @@ test("CSV starts with explicit transaction date range before item headers",async
 test("Word cover metadata names selected From and To dates",async()=>{
  const res=response();await sendAuditExport(res,{...report,format:"word"});
  assert.equal(res.code,200);
- assert.match(res.body,/<th>From Date<\/th><td>2026-10-01<\/td>/);
- assert.match(res.body,/<th>To Date<\/th><td>2026-10-31<\/td>/);
+ const xml=require("./printFixtureUnzip").readPart(res.body);
+ assert.match(xml,/From Date<\/w:t>[\s\S]*?2026-10-01<\/w:t>/);
+ assert.match(xml,/To Date<\/w:t>[\s\S]*?2026-10-31<\/w:t>/);
 });
 test("Frontend labels selected dates on the transaction report, not only in global controls",()=>{
  const ui=fs.readFileSync(path.join(__dirname,"../../frontend/src/pages/ExportsPage.jsx"),"utf8");

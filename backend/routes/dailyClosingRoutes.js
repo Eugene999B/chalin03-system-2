@@ -2084,71 +2084,16 @@ function drawPdfKeyValueGrid(doc, entries, columns = 2) {
 }
 
 function drawPdfTable(doc, columns, rows, options = {}) {
-  const xStart = doc.page.margins.left;
-  const headerHeight = options.headerHeight || 22;
-  const rowHeight = options.rowHeight || 20;
-  const fontSize = options.fontSize || 7.5;
-  const totalWidth = columns.reduce((sum, column) => sum + column.width, 0);
-
-  function drawHeader() {
-    ensurePdfSpace(doc, headerHeight + rowHeight);
-    let x = xStart;
-    const y = doc.y;
-    for (const column of columns) {
-      doc.rect(x, y, column.width, headerHeight).fillAndStroke("#235789", "#CBD5E1");
-      doc.fillColor("#FFFFFF").font("Helvetica-Bold").fontSize(7).text(column.label, x + 3, y + 6, {
-        width: column.width - 6,
-        align: column.align || "left",
-      });
-      x += column.width;
-    }
-    doc.y = y + headerHeight;
-    doc.fillColor("#111827");
-  }
-
-  drawHeader();
-
-  if (rows.length === 0) {
-    doc.rect(xStart, doc.y, totalWidth, rowHeight).stroke("#CBD5E1");
-    doc.font("Helvetica-Oblique").fontSize(fontSize).fillColor("#64748B").text(options.emptyText || "No records.", xStart + 5, doc.y + 6, {
-      width: totalWidth - 10,
-    });
-    doc.y += rowHeight + 6;
-    doc.fillColor("#111827");
-    return;
-  }
-
-  rows.forEach((rowData, index) => {
-    if (doc.y + rowHeight > doc.page.height - doc.page.margins.bottom) {
-      doc.addPage();
-      if (options.repeatTitle) {
-        drawPdfSectionTitle(doc, options.repeatTitle);
-      }
-      drawHeader();
-    }
-
-    let x = xStart;
-    const y = doc.y;
-    const fill = index % 2 === 0 ? "#FFFFFF" : "#F8FAFC";
-
-    columns.forEach((column) => {
-      const raw = typeof column.value === "function" ? column.value(rowData) : rowData[column.key];
-      const value = column.format ? column.format(raw, rowData) : raw;
-      doc.rect(x, y, column.width, rowHeight).fillAndStroke(fill, "#E2E8F0");
-      doc.fillColor("#111827").font("Helvetica").fontSize(fontSize).text(truncateText(value, column.maxLength || 32), x + 3, y + 5, {
-        width: column.width - 6,
-        align: column.align || "left",
-        lineBreak: false,
-      });
-      x += column.width;
-    });
-
-    doc.y = y + rowHeight;
-  });
-
-  doc.y += 6;
+  const {drawPrintTable}=require("../services/printReadyPdfTable");
+  const records=rows.map(rowData=>columns.map(column=>{
+    const raw=typeof column.value==="function"?column.value(rowData):rowData[column.key];
+    return String((column.format?column.format(raw,rowData):raw)??"");
+  }));
+  drawPrintTable(doc,{headers:columns.map(c=>c.label),records,weights:columns.map(c=>c.width),
+    aligns:columns.map(c=>c.align||"left"),fontSize:Math.max(7.5,options.fontSize||8.5),
+    sectionLabel:options.repeatTitle||"",emptyText:options.emptyText||"No records."});
+  doc.y+=6;
 }
-
 function createDailyClosingPdf(reportData, res) {
   const {
     summary,
@@ -3068,17 +3013,9 @@ router.get(
         req.query
       );
       const branchCode = safeFilePart(reportData.summary.branch.code, "store");
-      const filename = `Chalin03-Daily-Closing-${branchCode}-${closingDate}.doc`;
-      const html = createDailyClosingWordHtml(reportData);
-
-      res.setHeader("Content-Type", "application/msword; charset=utf-8");
-      res.setHeader(
-        "Content-Disposition",
-        `attachment; filename="${filename}"`
-      );
-      res.setHeader("Cache-Control", "no-store");
-
-      return res.send(Buffer.from(`\uFEFF${html}`, "utf8"));
+      const filename = `Chalin03-Daily-Closing-${branchCode}-${closingDate}.docx`;
+      const {buildLegacyReportDocx,sendDocx}=require("../services/printReadyReportDocx");
+      return sendDocx(res,filename,buildLegacyReportDocx(createDailyClosingWordHtml(reportData)));
     } catch (error) {
       console.error("Daily closing Word report error:", error);
 

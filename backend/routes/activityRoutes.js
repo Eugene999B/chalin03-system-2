@@ -574,12 +574,11 @@ function createAuditPdf(logs, req, stream) {
     if (!rows.length) continue;
     if (doc.y > 500) { doc.addPage(); pageHeader("AUDIT ACTIVITY CONTROL REPORT"); }
     doc.font("Helvetica-Bold").fontSize(10).fillColor("#1D4ED8").text(`${label} (${rows.length})`);
-    for (const row of rows) {
-      if (doc.y > 525) { doc.addPage(); pageHeader(label); }
-      doc.font("Helvetica-Bold").fontSize(8).fillColor("#0F172A").text(`${formatAuditDate(row.created_at)} | ${row.full_name || row.username || "System"} | ${row.action || "Activity"}`);
-      doc.font("Helvetica").fontSize(7.5).fillColor("#334155").text(`${row.details || "No details"} | Outcome: ${row.outcome || "success"} | Severity: ${row.severity || "info"}`, { width: 770 });
-      doc.moveDown(0.25);
-    }
+    const {drawPrintTable}=require("../services/printReadyPdfTable");
+    drawPrintTable(doc,{headers:["Date / time","Staff","Activity","Details","Outcome","Severity"],
+      records:rows.map(row=>[formatAuditDate(row.created_at),row.full_name||row.username||"System",row.action||"Activity",row.details||"No details",row.outcome||"success",row.severity||"info"]),
+      weights:[1.4,1.3,1.5,4,1,1],fontSize:8.5,sectionLabel:label,onPage:()=>{doc.addPage();pageHeader(label);}});
+
     doc.moveDown(0.4);
   }
   const pages = doc.bufferedPageRange();
@@ -654,9 +653,8 @@ router.get(
       const category = safeFilePart(req.query.category || "all");
       const html = createAuditWordHtml(logs, req);
       await logAuditExport(req, "doc", logs.length, category);
-      res.setHeader("Content-Type", "application/msword; charset=utf-8");
-      res.setHeader("Content-Disposition", `attachment; filename="chalin03-audit-${category}-${new Date().toISOString().slice(0, 10)}.doc"`);
-      return res.send(Buffer.from(`\uFEFF${html}`, "utf8"));
+      const {buildLegacyReportDocx,sendDocx}=require("../services/printReadyReportDocx");
+      return sendDocx(res,`chalin03-audit-${category}-${new Date().toISOString().slice(0,10)}.docx`,buildLegacyReportDocx(html));
     } catch (error) { return next(error); }
   }
 );

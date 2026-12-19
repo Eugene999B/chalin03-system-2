@@ -739,7 +739,7 @@ function ManagementClosingPage() {
         params: reportParams(),
         responseType: "blob",
       });
-      const fallback = `Chalin03-Daily-Closing-${currentStoreCode}-${closingDate}.doc`;
+      const fallback = `Chalin03-Daily-Closing-${currentStoreCode}-${closingDate}.docx`;
       downloadBlob(response.data, getBlobFilename(response, fallback));
       setMessage("Daily Closing Word report downloaded successfully.");
     } catch (requestError) {
