@@ -19,7 +19,8 @@ test("personal count workspace separates ownership and shared reports; only owne
    localStorage.setItem("chalin03_token","synthetic-private-count");
    localStorage.setItem("chalin03_user",JSON.stringify(account));
  },user);
- let granted=false,sharedRevoked=false;
+ let granted=false,sharedRevoked=false,savedQuantity=null;
+ let entryWrites=0,submissions=0;
  const person={user_id:25,name:"Fixture Auditor",role:"auditor"};
  await page.route("http://api.test/api/**",async route=>{
   const path=new URL(route.request().url()).pathname.replace(/^\/api/,"");
@@ -27,6 +28,17 @@ test("personal count workspace separates ownership and shared reports; only owne
   if(path==="/auth/me")return response(route,{status:"success",user,workspace});
   if(path==="/workspace-context/options")return response(route,{status:"success",managed_workspace:false,automatic_access:true,contexts:[]});
   if(path==="/spare-parts/stock-counts")return response(route,{status:"success",sessions:[draft,submitted,...(sharedRevoked?[]:[shared])]});
+  if(path==="/spare-parts/stock-counts/1/entries"&&method==="PUT"){
+   entryWrites++;
+   const {entries}=route.request().postDataJSON();
+   expect(entries).toEqual([{product_id:1,counted_qty:7}]);
+   savedQuantity=entries[0].counted_qty;
+   return response(route,{status:"success"});
+  }
+  if(path==="/spare-parts/stock-counts/1/submit"&&method==="POST"){
+   submissions++;
+   return response(route,{status:"success",message:"Submitted"});
+  }
   if(path==="/spare-parts/stock-counts/2/access")return response(route,{status:"success",
    shared_with:granted?[{...person,granted_at:at,currently_eligible:true}]:[],eligible_users:granted?[]:[person]});
   if(path==="/spare-parts/stock-counts/2/access/25"&&method==="PUT"){
@@ -43,7 +55,7 @@ test("personal count workspace separates ownership and shared reports; only owne
    return response(route,{status:"success",session:{...record,is_owner:Boolean(record.is_owner),
     can_edit:record===draft,can_manage_sharing:record===submitted,can_review:record!==draft,
     review_mode:record===submitted?"self":"independent",submitted_at:record===draft?null:at,
-    submitted_by_name:record.created_by_name},items:[{product_id:1,name:"Test part",category:"Test",counted_qty:record===draft?null:2}]});
+    submitted_by_name:record.created_by_name},items:[{product_id:1,name:"Test part",category:"Test",counted_qty:record===draft?savedQuantity:2}]});
   }
   return response(route,{status:"success",summary:{},data:[],rows:[],notifications:[]});
  });
@@ -55,6 +67,45 @@ test("personal count workspace separates ownership and shared reports; only owne
  await expect(page.getByRole("heading",{name:"Private to you"})).toBeVisible();
  await expect(page.getByRole("spinbutton",{name:"Physical quantity of Test part"})).toBeEnabled();
  await expect(page.getByRole("button",{name:"Manage access"})).toHaveCount(0);
+ // The mobile count action dock begins collapsed, and opening/closing it
+ // must not save, submit, or discard a user's uncommitted physical quantity.
+ const dock=page.locator(".blind-actions");
+ const toggle=dock.getByRole("button",{name:/count actions/i});
+ const save=dock.getByRole("button",{name:"Save progress"});
+ const finish=dock.getByRole("button",{name:"Finish Count & View Results"});
+ const quantity=page.getByRole("spinbutton",{name:"Physical quantity of Test part"});
+ await expect(toggle).toHaveAttribute("aria-expanded","false");
+ await expect(save).toBeHidden();
+ await expect(finish).toBeHidden();
+ await expect(toggle).toContainText("0 unsaved changes");
+ const compact=await dock.boundingBox();
+ expect(compact.height).toBeLessThanOrEqual(64);
+ await quantity.fill("7");
+ await expect(toggle).toContainText("1 unsaved change");
+ await toggle.click();
+ await expect(toggle).toHaveAttribute("aria-expanded","true");
+ await expect(save).toBeEnabled();
+ await expect(finish).toBeVisible();
+ await expect(dock.getByText("Blank ≠ zero. Submission is final.")).toBeVisible();
+ const expanded=await dock.boundingBox();
+ expect(expanded.height).toBeGreaterThan(compact.height);
+ await toggle.click();
+ await expect(save).toBeHidden();
+ await expect(quantity).toHaveValue("7");
+ expect(entryWrites).toBe(0);
+ expect(submissions).toBe(0);
+ await toggle.click();
+ page.once("dialog",dialog=>dialog.dismiss());
+ await finish.click();
+ await expect(quantity).toHaveValue("7");
+ expect(submissions).toBe(0);
+ await save.click();
+ await expect(page.getByText("Quantities saved. Resume this count whenever you are ready.")).toBeVisible();
+ await expect(quantity).toHaveValue("7");
+ expect(entryWrites).toBe(1);
+ await expect(save).toBeDisabled();
+ await toggle.click();
+ await expect(toggle).toContainText("0 unsaved changes");
  await page.getByRole("button",{name:/My submitted count/}).click();
  await expect(page.getByRole("button",{name:"Approve my stock count"})).toBeDisabled(); // approval notes required
  await page.getByRole("button",{name:"Manage access"}).click();
