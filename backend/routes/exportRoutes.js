@@ -1060,14 +1060,7 @@ function pdfSafeText(value) {
     .replace(/[^\x09\x0A\x0D\x20-\x7E]/g, "?");
 }
 
-function escapeHtml(value) {
-  return String(value ?? "")
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;")
-    .replace(/'/g, "&#039;");
-}
+
 
 function buildColumnBands(columnCount, maxColumns = 7) {
   if (columnCount <= maxColumns) {
@@ -1140,78 +1133,12 @@ function drawPdfDocumentHeader(doc, meta, sectionTitle, subtitle = "") {
 }
 
 function drawPdfTable(doc, sheet, columnIndexes) {
-  const left = doc.page.margins.left;
-  const availableWidth = doc.page.width - doc.page.margins.left - doc.page.margins.right;
-  const columnWidth = availableWidth / Math.max(columnIndexes.length, 1);
-  const headerHeight = 30;
-
-  function drawHeader() {
-    const startY = doc.y;
-
-    columnIndexes.forEach((columnIndex, position) => {
-      const x = left + position * columnWidth;
-      doc.rect(x, startY, columnWidth, headerHeight).fillAndStroke("#173b68", "#d8e1ea");
-      doc.fillColor("#ffffff").font("Helvetica-Bold").fontSize(6.7);
-      doc.text(pdfSafeText(sheet.headers[columnIndex]), x + 3, startY + 5, {
-        width: columnWidth - 6,
-        height: headerHeight - 8,
-        align: "center",
-        ellipsis: true,
-      });
-    });
-
-    doc.y = startY + headerHeight;
-  }
-
-  drawHeader();
-
-  if (sheet.rows.length === 0) {
-    doc.fillColor("#475569").font("Helvetica-Oblique").fontSize(9);
-    doc.text("No records found for this report selection.", left, doc.y + 12, {
-      width: availableWidth,
-      align: "center",
-    });
-    doc.y += 40;
-    return;
-  }
-
-  sheet.rows.forEach((row, rowIndex) => {
-    const textValues = columnIndexes.map((columnIndex) =>
-      pdfSafeText(formatExportValue(row[columnIndex]))
-    );
-
-    const lineCounts = textValues.map((value) =>
-      Math.min(Math.max(Math.ceil(value.length / Math.max(columnWidth / 4.5, 8)), 1), 3)
-    );
-    const rowHeight = Math.min(Math.max(...lineCounts) * 8 + 8, 34);
-
-    if (doc.y + rowHeight > doc.page.height - doc.page.margins.bottom - 28) {
-      doc.addPage({
-        size: "A4",
-        layout: columnIndexes.length > 5 ? "landscape" : "portrait",
-        margins: { top: 34, bottom: 36, left: 28, right: 28 },
-      });
-      drawHeader();
-    }
-
-    const startY = doc.y;
-    const fill = rowIndex % 2 === 0 ? "#ffffff" : "#f4f7fb";
-
-    textValues.forEach((value, position) => {
-      const x = left + position * columnWidth;
-      doc.rect(x, startY, columnWidth, rowHeight).fillAndStroke(fill, "#d8e1ea");
-      doc.fillColor("#172033").font("Helvetica").fontSize(6.5);
-      doc.text(value, x + 3, startY + 4, {
-        width: columnWidth - 6,
-        height: rowHeight - 6,
-        ellipsis: true,
-      });
-    });
-
-    doc.y = startY + rowHeight;
-  });
+  const {drawPrintTable}=require("../services/printReadyPdfTable");
+  const headers=columnIndexes.map(i=>pdfSafeText(sheet.headers[i]));
+  const records=sheet.rows.map(row=>columnIndexes.map(i=>pdfSafeText(formatExportValue(row[i]))));
+  drawPrintTable(doc,{headers,records,weights:headers.map(label=>/description|notes|details|reason|product|customer|receipt/i.test(label)?1.5:1),
+    fontSize:8.5,sectionLabel:pdfSafeText(sheet.name),onPage:()=>doc.addPage({size:"A4",layout:columnIndexes.length>5?"landscape":"portrait",margins:{top:34,bottom:36,left:28,right:28}})});
 }
-
 function sendProfessionalPdf(res, analysis, meta, filename) {
   const doc = new PDFDocument({
     size: "A4",
@@ -1309,121 +1236,19 @@ function sendProfessionalPdf(res, analysis, meta, filename) {
   doc.end();
 }
 
-function buildWordTable(sheet, columnIndexes) {
-  const header = columnIndexes
-    .map((columnIndex) => `<th>${escapeHtml(sheet.headers[columnIndex])}</th>`)
-    .join("");
-
-  const rows = sheet.rows.length
-    ? sheet.rows
-        .map(
-          (row) =>
-            `<tr>${columnIndexes
-              .map(
-                (columnIndex) =>
-                  `<td>${escapeHtml(formatExportValue(row[columnIndex]))}</td>`
-              )
-              .join("")}</tr>`
-        )
-        .join("")
-    : `<tr><td colspan="${columnIndexes.length}" class="empty">No records found for this report selection.</td></tr>`;
-
-  return `<table><thead><tr>${header}</tr></thead><tbody>${rows}</tbody></table>`;
-}
-
 function sendProfessionalWord(res, analysis, meta, filename) {
-  const sections = [];
-
-  analysis.forEach((sheet) => {
-    const bands = buildColumnBands(sheet.columnCount, 8);
-
-    bands.forEach((columnIndexes, bandIndex) => {
-      const bandLabel =
-        bands.length > 1 ? ` - Column Group ${bandIndex + 1} of ${bands.length}` : "";
-
-      sections.push(`
-        <section class="report-section page-break">
-          <div class="brand">CHALIN 03 COMPANY LIMITED</div>
-          <h2>${escapeHtml(sheet.name + bandLabel)}</h2>
-          <div class="period-banner">${escapeHtml(meta.periodBanner)}</div>
-          <p class="section-meta">${escapeHtml(
-            `${meta.branch.code} - ${meta.branch.name} | ${sheet.recordCount} detail row(s)`
-          )}</p>
-          ${buildWordTable(sheet, columnIndexes)}
-        </section>
-      `);
-    });
-  });
-
-  const registerRows = analysis
-    .map(
-      (sheet) => `<tr><td>${escapeHtml(sheet.name)}</td><td>${sheet.recordCount}</td><td>${escapeHtml(
-        sheet.numericTotals
-          .slice(0, 3)
-          .map((metric) => `${metric.label}: ${formatExportValue(metric.total)}`)
-          .join(" | ") || "See detail section"
-      )}</td></tr>`
-    )
-    .join("");
-
-  const html = `<!DOCTYPE html>
-<html xmlns:o="urn:schemas-microsoft-com:office:office" xmlns:w="urn:schemas-microsoft-com:office:word" xmlns="http://www.w3.org/TR/REC-html40">
-<head>
-<meta charset="utf-8" />
-<title>${escapeHtml(meta.reportTitle)}</title>
-<style>
-  @page { size: A4 landscape; margin: 0.45in; }
-  body { font-family: Calibri, Arial, sans-serif; color: #172033; font-size: 9pt; }
-  .cover { text-align: center; padding-top: 35px; }
-  .brand { background: #071529; color: #fff; padding: 14px; font-size: 17pt; font-weight: 700; text-align: center; }
-  h1 { color: #173b68; font-size: 21pt; margin: 24px 0 8px; }
-  h2 { color: #173b68; font-size: 15pt; text-align: center; margin: 12px 0 4px; }
-  .subtitle, .section-meta { color: #475569; text-align: center; }
-  .period-banner { margin: 12px auto; padding: 10px 12px; background: #e6b91e; color: #071529; border: 2px solid #071529; font-size: 12pt; font-weight: 700; text-align: center; }
-  .meta { width: 78%; margin: 25px auto; border-collapse: collapse; }
-  table { width: 100%; border-collapse: collapse; table-layout: fixed; margin-top: 12px; }
-  th { background: #173b68; color: #fff; font-weight: 700; padding: 5px; border: 1px solid #9fb0c3; font-size: 8pt; }
-  td { border: 1px solid #ccd7e3; padding: 4px; vertical-align: top; overflow-wrap: anywhere; }
-  tbody tr:nth-child(even) td { background: #f4f7fb; }
-  .meta td:first-child { font-weight: 700; color: #173b68; width: 35%; }
-  .page-break { page-break-before: always; }
-  .empty { text-align: center; color: #64748b; font-style: italic; padding: 18px; }
-  .footer-note { margin-top: 18px; color: #64748b; font-size: 8pt; text-align: center; }
-</style>
-</head>
-<body>
-  <section class="cover">
-    <div class="brand">CHALIN 03 COMPANY LIMITED</div>
-    <h1>${escapeHtml(meta.reportTitle)}</h1>
-    <div class="period-banner">${escapeHtml(meta.periodBanner)}</div>
-    <p class="subtitle">Professional Microsoft Word Export</p>
-    <table class="meta">
-      <tr><td>Selected Store</td><td>${escapeHtml(`${meta.branch.code} - ${meta.branch.name}`)}</td></tr>
-      <tr><td>Location</td><td>${escapeHtml(meta.branch.location || "Not recorded")}</td></tr>
-      <tr><td>Report Period</td><td>${escapeHtml(meta.periodLabel)}</td></tr>
-      <tr><td>Generated</td><td>${escapeHtml(meta.generatedLabel)}</td></tr>
-      <tr><td>Downloaded By</td><td>${escapeHtml(meta.generatedBy)}</td></tr>
-      <tr><td>Total Detail Rows</td><td>${analysis.reduce(
-        (sum, item) => sum + item.recordCount,
-        0
-      )}</td></tr>
-    </table>
-    <h2>Report Section Register</h2>
-    <table>
-      <thead><tr><th>Section</th><th>Rows</th><th>Key Totals</th></tr></thead>
-      <tbody>${registerRows}</tbody>
-    </table>
-  </section>
-  ${sections.join("\n")}
-  <p class="footer-note">Generated by the Chalin 03 Group Operations Platform. Review figures against source records before external submission.</p>
-</body>
-</html>`;
-
-  res.setHeader("Content-Type", "application/msword; charset=utf-8");
-  res.setHeader("Content-Disposition", `attachment; filename="${filename}"`);
-  res.send(Buffer.from(html, "utf8"));
+  const {buildPrintReportDocx,sendDocx}=require("../services/printReadyReportDocx");
+  const sections=analysis.map(sheet=>({
+    name:sheet.name,
+    columns:sheet.headers.map((label,i)=>({key:"c"+i,label,numericFormat:isCurrencyHeader(label)&&!isExplicitQuantityHeader(label)?"money":isExplicitQuantityHeader(label)?"quantity":undefined})),
+    rows:sheet.rows.map(row=>Object.fromEntries(row.map((value,i)=>["c"+i,value instanceof Date?formatExportValue(value):value])))
+  }));
+  const metrics=analysis.flatMap(sheet=>[[sheet.name+" — records",sheet.recordCount],...sheet.numericTotals.map(m=>[sheet.name+" — "+m.label+(m.currency?" (GHS)":""),m.total])]);
+  return sendDocx(res,filename,buildPrintReportDocx({title:meta.reportTitle,description:"Controlled business report",
+    branch:meta.branch.code+" - "+meta.branch.name,period:meta.periodLabel,periodBanner:meta.periodBanner,generated:meta.generatedLabel,generatedBy:meta.generatedBy,
+    metadata:[["Location",meta.branch.location||"Not recorded"],["Report period",meta.periodBanner]],metrics,sections,
+    note:"Review figures against original source records before external submission."}));
 }
-
 async function sendWorkbook(res, workbook, filename) {
   res.setHeader(
     "Content-Type",
@@ -1477,7 +1302,7 @@ async function sendStoreWorkbook(req, res, workbook, baseName) {
       res,
       analysis,
       meta,
-      `chalin03-${safeBranch}-${safeBase}${periodFilename}.doc`
+      `chalin03-${safeBranch}-${safeBase}${periodFilename}.docx`
     );
   }
 

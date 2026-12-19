@@ -216,9 +216,10 @@ test("CSV includes returns, cash refunds and date range, rather than only sales"
 test("Word includes return detail and refund channel sections",async()=>{
  const res=mockRes();await sendAuditExport(res,{...fixture,format:"word"});
  assert.equal(res.code,200);
- assert.match(res.body,/Returns Detail \(1 records\)/);
- assert.match(res.body,/Refund Channels \(1 records\)/);
- assert.match(res.body,/Total cash refunded/);
+ const xml=require("./printFixtureUnzip").readPart(res.body);
+ assert.match(xml,/Returns Detail \(1 records\)/);
+ assert.match(xml,/Refund Channels \(1 records\)/);
+ assert.match(xml,/Total cash refunded/);
 });
 test("CSV cell output cannot execute spreadsheet formula injection",async()=>{
  const res=mockRes();await sendAuditExport(res,{

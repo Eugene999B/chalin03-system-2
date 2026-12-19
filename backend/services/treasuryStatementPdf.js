@@ -41,7 +41,7 @@ function sendTreasuryStatementPdf(res,{report:r,kind,branch,generatedBy}){
   const height=Math.max(30,...heights.map(h=>h+12));ensure(height);
   if(index%2===0)doc.rect(left,y,totalWidth,height).fill("#F3F7F8");
   let x=left;for(let i=0;i<columns.length;i++){const [key,,width]=columns[i];doc.font(key==="balance"?"Helvetica-Bold":"Helvetica").fontSize(8.5).fillColor(key==="status"&&values.status==="recorded"?"#8A5500":ink).text(clean(cells[i]),x+6,y+6,{width:width-12,lineGap:1,align:["credit","debit","fees","before","balance"].includes(key)?"right":"left"});x+=width;}
-  doc.moveTo(left,y+height).lineTo(right,y+height).strokeColor(border).lineWidth(.4).stroke();y+=height;
+  doc.rect(left,y,totalWidth,height).strokeColor("#8797A8").lineWidth(.65).stroke();let vx=left;for(const col of columns.slice(0,-1)){vx+=col[2];doc.moveTo(vx,y).lineTo(vx,y+height).strokeColor("#8797A8").lineWidth(.65).stroke();}y+=height;
  }
  pageHeader(true);
  row({date:r.period.from,details:"Opening balance",credit:"",debit:"",fees:"",before:"",balance:fmt(r.opening),status:""},0);

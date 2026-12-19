@@ -59,7 +59,7 @@ test("filter API supports date ranges, optional customer and all export formats"
   assert.match(workspaceRoute, /appendDateFilter/);
   assert.match(workspaceRoute, /appendCustomerFilter/);
   assert.match(workspaceRoute, /\["pdf", "print", "word", "excel"\]/);
-  assert.match(workspaceRoute, /application\/msword/);
+  assert.match(workspaceRoute, /buildLegacyReportDocx,sendDocx/);
   assert.match(workspaceRoute, /ExcelJS\.Workbook/);
   assert.match(workspaceRoute, /writeAuditEvent/);
   assert.match(serverSource, /customerStatementWorkspaceRoutes/);
