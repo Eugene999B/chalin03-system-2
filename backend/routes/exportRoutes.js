@@ -866,6 +866,7 @@ function applyDataSheetPresentation(worksheet, meta, analysis, baseName) {
      for(const [col,label] of analysis.headers.entries()){
       const cell=worksheet.getCell(i,col+1);
       if(typeof cell.value==="number"&&/^(Cost Price|Selling Price)$/.test(label))cell.numFmt='#,##0.00;[Red](#,##0.00);0.00';
+      if(Number.isSafeInteger(cell.value)&&/^(Quantity|Opening Quantity|Net Quantity Change|Low Stock Level)$/.test(label))cell.numFmt='#,##0;[Red](#,##0);0';
      }
     }
   }
@@ -999,7 +1000,10 @@ function pdfSafeText(value) {
 function printableAnalysis(analysis){
  return analysis.map(sheet=>{
   if(sheet.name!=="Products")return sheet;
-  const indexes=sheet.headers.map((_,i)=>i).filter(i=>!/^Created At$/i.test(sheet.headers[i]));
+  // The branch is already printed in the report header. Historical registers
+  // need the two movement columns, so do not repeat the branch ID on paper.
+  const historical=sheet.headers.includes("Opening Quantity");
+  const indexes=sheet.headers.map((_,i)=>i).filter(i=>!/^Created At$/i.test(sheet.headers[i])&&!(historical&&/^Store ID$/i.test(sheet.headers[i])));
   return {...sheet,headers:indexes.map(i=>sheet.headers[i]),rows:sheet.rows.map(row=>indexes.map(i=>row[i])),columnCount:indexes.length};
  });
 }
@@ -1144,7 +1148,7 @@ router.get(
     try {
       const branchId = getBranchId(req);
 
-      const {reportingPeriod,loadHistoricalProducts}=require("../services/historicalInventoryService");
+      const {reportingPeriod,loadHistoricalProducts,historicalBasisRows}=require("../services/historicalInventoryService");
       let period;
       try { period=reportingPeriod(cleanText(req.query.from),cleanText(req.query.to)); }
       catch(error){return res.status(400).json({status:"error",message:error.message});}
@@ -1190,7 +1194,7 @@ router.get(
         { header: "Barcode", key: "barcode" },
         { header: "Status", key: "status" },
         { header: "Created At", key: "created_at" },
-        ...(period?[{header:"Opening Quantity",key:"opening_quantity"},{header:"Net Quantity Change",key:"net_change"},{header:"Historical Evidence",key:"history_note"}]:[]),
+        ...(period?[{header:"Opening Quantity",key:"opening_quantity"},{header:"Net Quantity Change",key:"net_change"}]:[]),
       ];
 
       products.forEach((product) => {
@@ -1207,7 +1211,7 @@ router.get(
           barcode: product.barcode || "",
           status: period&&product.details_changed?"Historical status not evidenced":product.is_active ? "Active" : "Inactive",
           created_at: formatDateTime(product.created_at),
-          ...(period?{opening_quantity:product.opening_quantity,net_change:product.net_change,history_note:product.history_note}:{}),
+          ...(period?{opening_quantity:product.opening_quantity,net_change:product.net_change}:{}),
         });
       });
 
@@ -1221,15 +1225,9 @@ router.get(
       if(period){
         const notes=workbook.addWorksheet("Historical Basis");
         notes.columns=[{header:"Item",key:"item"},{header:"Explanation",key:"explanation"}];
-        for(const [item,explanation] of [
-          ["Closing date",period.end+" (end of day, Ghana time; today is provisional)"],
-          ["Opening",period.from?period.from+" (start of day)":"Not selected"],
-          ["Quantity","Reconstructed recorded stock at cutoff; reverses later sales, sale changes, returns, purchases, stock adjustments and transfers by product ID."],
-          ["Product inclusion","Only products created before closing cutoff; includes inactive and zero-stock records."],
-          ["Product details","Name, size, category, barcode and threshold are current identifiers/reference fields; edits after cutoff are flagged. Historical details may be unavailable."],
-          ["Prices","Reverse evidenced later price changes; unavailable values are explicitly marked. Not an original archived inventory snapshot."],
-          ["Limitations","Depends on completeness of retained movement and audit records. Unrecorded changes cannot be reconstructed. Negative stock or missing sale-change evidence blocks export."]
-        ])notes.addRow({item,explanation});
+        // Print the common reconstruction basis once. Exceptional products
+        // retain the exact warning and immutable product ID in this sheet.
+        for(const [item,explanation] of historicalBasisRows(period,products))notes.addRow({item,explanation});
         styleWorksheet(notes);
       }
       styleWorksheet(worksheet);
