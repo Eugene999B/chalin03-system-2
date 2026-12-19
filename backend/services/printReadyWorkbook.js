@@ -1,6 +1,7 @@
 "use strict";
 
 /** Print presentation only: no data, formulas, totals, sheet order or images are changed. */
+const {compactWidth}=require("./compactReportLayout");
 const LINE = Object.freeze({style:"thin",color:{argb:"FF8797A8"}});
 const HEAD_LINE = Object.freeze({style:"thin",color:{argb:"FF4D647B"}});
 const SIDES=["top","right","bottom","left"];
@@ -78,6 +79,19 @@ function preparePrintWorksheet(sheet,continuations=[]){
  const cover=/executive summary|dashboard|visual analysis|presentation charts/i.test(sheet.name)&&Boolean(sheet.model?.merges?.length||images.length);
  const header=chartOnly||cover?null:detectHeader(sheet);
  const headerCells=header?realCells(sheet.getRow(header)):[];
+ // Compact ordinary data registers, not image-based or custom layouts. Keep
+ // existing values, merges, colours and number formats. Widths come from
+ // meaning rather than the length of each header or an outlier description.
+ const compact=Boolean(header&&headerCells.length>=2&&!images.length&&headerCells.every(c=>!c.isMerged));
+ if(compact){
+  for(const cell of headerCells){
+   const col=sheet.getColumn(cell.col),label=textOf(cell);
+   const desired=compactWidth(label);
+   const existing=Number(col.width||12);
+   // Two-column notes and narrative tables need generous text space.
+   col.width=headerCells.length<=3?Math.min(86,Math.max(existing,desired)):Math.min(existing,desired);
+  }
+ }
  const columnCount=Math.min(MAX_PRINT_COLS,sheet.columnCount||sheet.actualColumnCount||1);
  let lastRow=0,lastCol=0;
  // Keep existing merge/chart placement and only format occupied report rows.
@@ -94,20 +108,33 @@ function preparePrintWorksheet(sheet,continuations=[]){
   }
   let required=0;
   for(const cell of cells){
-   const text=textOf(cell);if(!text)continue;
-   const size=Number(cell.font?.size||11),width=mergedWidth(sheet,cell);
-   const chars=Math.max(4,Math.floor((width-1.8)*11/Math.max(9,size)*0.92));
+   const text=textOf(cell);if(!text){
+    if(compact&&tableRow&&typeof cell.value==="number"){
+     cell.font={...cell.font,name:"Calibri",size:9.5};
+     cell.alignment={...cell.alignment,vertical:"middle",horizontal:"right",wrapText:false,shrinkToFit:true};
+     required=Math.max(required,14);
+    }
+    continue;
+   }
+   if(compact&&tableRow){
+    cell.font={...cell.font,name:"Calibri",size:rowIndex===header?9.5:9.5};
+    cell.alignment={...cell.alignment,indent:0};
+   }
+   const size=Number(cell.font?.size||10),width=mergedWidth(sheet,cell);
+   const chars=Math.max(4,Math.floor((width-1)*11/Math.max(8,size)*1.02));
    const needsWrap=cell.alignment?.wrapText||text.includes("\n")||text.length>chars;
    // Preserve explicitly shrink-to-fit designs such as dashboard KPI cards;
    // table evidence and long notes should wrap instead of clipping.
    if((tableRow||cell.alignment?.wrapText)&&needsWrap&&!cell.alignment?.shrinkToFit){
     cell.alignment={...cell.alignment,vertical:"middle",wrapText:true};
-    const measured=estimateLines(text,chars)*(size+3)+6;
+    const measured=estimateLines(text,chars)*(size+2)+3;
     required=Math.max(required,measured);
-    if(measured>409&&!sheet[CONTINUATION])continuations.push({sheet:sheet.name,cell:cell.address,text});
-   }else if(tableRow)required=Math.max(required,size+8);
+    if(measured>(compact?115:409)&&!sheet[CONTINUATION])continuations.push({sheet:sheet.name,cell:cell.address,text});
+   }else if(tableRow)required=Math.max(required,size+4);
   }
-  if(required>Number(row.height||sheet.properties?.defaultRowHeight||15))row.height=Math.min(409,Math.ceil(required));
+  if(compact&&tableRow){
+   row.height=Math.min(115,Math.max(rowIndex===header?22:15,Math.ceil(required)));
+  }else if(required>Number(row.height||sheet.properties?.defaultRowHeight||15))row.height=Math.min(409,Math.ceil(required));
  });
  // Existing image/chart and merged ranges are part of the actual print area.
  for(const image of images){const r=image.range||{};if(r.br){lastRow=Math.max(lastRow,Math.ceil(Number(r.br.row||0))+1);lastCol=Math.max(lastCol,Math.ceil(Number(r.br.col||0))+1);}}
@@ -118,12 +145,12 @@ function preparePrintWorksheet(sheet,continuations=[]){
  if(prev){lastRow=Math.max(lastRow,Number(prev[4]));lastCol=Math.max(lastCol,colNumber(prev[3]));}
  let width=0,visibleCols=0;
  for(let c=1;c<=lastCol;c++){const col=sheet.getColumn(c);if(!col.hidden){width+=Number(col.width||sheet.properties?.defaultColWidth||12);visibleCols++;}}
- const orientation=visibleCols>=7||width>100||old.orientation==="landscape"?"landscape":"portrait";
+ const orientation=cover&&old.orientation?old.orientation:visibleCols>=7||width>100||old.orientation==="landscape"?"landscape":"portrait";
  // A4 printable width ~ 145 Excel character units landscape / 100 portrait.
  // Keep very wide tables on readable horizontal pages rather than compressing
  // all columns to tiny, illegible type. Repeat source identifier on every band.
- const fitToWidth=cover||chartOnly||visibleCols<=12?1:Math.max(1,Math.ceil(width/(orientation==="landscape"?157:100)));
- const margins={left:0.32,right:0.32,top:0.55,bottom:0.55,header:0.25,footer:0.25};
+ const fitToWidth=cover||chartOnly||visibleCols<=14?1:Math.max(1,Math.ceil(width/(orientation==="landscape"?157:100)));
+ const margins={left:0.28,right:0.28,top:0.42,bottom:0.42,header:0.16,footer:0.17};
  sheet.pageSetup={...old,paperSize:9,orientation,fitToPage:true,fitToWidth,fitToHeight:0,
   margins,scale:undefined,horizontalDpi:300,verticalDpi:300,horizontalCentered:true,verticalCentered:false,showGridLines:false,blackAndWhite:false,draft:false,
   pageOrder:"downThenOver",printArea:"A1:"+sheet.getColumn(lastCol).letter+lastRow};
@@ -135,10 +162,14 @@ function preparePrintWorksheet(sheet,continuations=[]){
   if(fitToWidth>1&&visibleCols>2&&!sheet.getColumn(1).hidden)sheet.pageSetup.printTitlesColumn=old.printTitlesColumn||"A:A";
  }
  sheet.views=(sheet.views||[]).map(v=>({...v,showGridLines:false}));
+ if(cover&&/executive summary/i.test(sheet.name)){
+  const total=Array.from({length:lastRow},(_,i)=>Number(sheet.findRow(i+1)?.height||sheet.properties.defaultRowHeight||15)).reduce((a,b)=>a+b,0);
+  if(total<650)sheet.pageSetup.fitToHeight=1;
+ }
  if(!sheet.headerFooter.oddFooter)sheet.headerFooter.oddFooter="&LCHALIN03&C"+String(sheet.name).replace(/&/g,"&&").slice(0,45)+"&RPage &P of &N";
 }
 const CONTINUATION=Symbol("PRINT_TEXT_CONTINUATION");
-function splitText(text,max=300){
+function splitText(text,max=400){
  const out=[];let remaining=text;
  while(remaining.length>max){let boundary=remaining.lastIndexOf(" ",max);if(boundary<max/2)boundary=max;out.push(remaining.slice(0,boundary));remaining=remaining.slice(boundary).trimStart();}
  if(remaining)out.push(remaining);return out;

@@ -29,15 +29,12 @@ function p(value,style="Normal",options={}){
   return '<w:p><w:pPr>'+props.join("")+'</w:pPr>'+
     textRun(value,{bold:options.bold,color:options.color,size:options.size})+'</w:p>';
 }
-function pageBreak(){
-  return '<w:p><w:r><w:br w:type="page"/></w:r></w:p>';
-}
 function table(columns,records,landscape=false){
  return print.printTables(columns,records,{landscape,name:"Record detail"});
 }
 function picture(id,rId,alt){
-  const cx=6020000,cy=2528400;
-  return '<w:p><w:pPr><w:spacing w:after="150"/></w:pPr><w:r><w:drawing>'+
+  const cx=5130000,cy=2164219;
+  return '<w:p><w:pPr><w:spacing w:after="65"/><w:jc w:val="center"/></w:pPr><w:r><w:drawing>'+
     '<wp:inline distT="0" distB="0" distL="0" distR="0">'+
     '<wp:extent cx="'+cx+'" cy="'+cy+'"/>'+
     '<wp:docPr id="'+id+'" name="Source-backed chart '+id+'" descr="'+esc(alt)+'"/>'+
@@ -54,15 +51,15 @@ const STYLES='<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'+
 '<w:docDefaults><w:rPrDefault><w:rPr><w:rFonts w:ascii="Aptos" w:hAnsi="Aptos"/>'+
 '<w:sz w:val="20"/><w:color w:val="23414B"/></w:rPr></w:rPrDefault></w:docDefaults>'+
 [
-["Normal",20,"27434E",false,130],
-["ReportBrand",32,"0B6B64",true,150],
-["CoverTitle",54,"123A46",true,220],
-["CoverSubtitle",26,"557983",false,290],
-["Title",37,"123A46",true,240],
-["Heading1",27,"174450",true,200],
-["Heading2",22,"0F6C66",true,125],
-["Micro",16,"557F82",true,120],
-["BodyNote",19,"657C83",false,150]
+["Normal",19,"27434E",false,60],
+["ReportBrand",22,"0B6B64",true,50],
+["CoverTitle",36,"123A46",true,70],
+["CoverSubtitle",20,"557983",false,75],
+["Title",26,"123A46",true,80],
+["Heading1",23,"174450",true,80],
+["Heading2",20,"0F6C66",true,65],
+["Micro",16,"557F82",true,45],
+["BodyNote",18,"657C83",false,70]
 ].map(([name,sz,color,bold,space])=>
   '<w:style w:type="paragraph" w:styleId="'+name+'"><w:name w:val="'+name+'"/>'+
   '<w:basedOn w:val="Normal"/><w:rPr><w:sz w:val="'+sz+'"/>'+
@@ -118,56 +115,35 @@ async function buildManagementDocx({
 }={}){
   const landscape=Boolean(reportBasisNote)||[columns,...sections.map(s=>s.columns||[])].some(c=>c.length>5);
   const body=[];
-  body.push(p("CHALIN03", "ReportBrand"));
-  body.push(p("SPARE PARTS  /  CONTROLLED MANAGEMENT EVIDENCE","Micro"));
+  body.push(p("CHALIN03  |  SPARE PARTS", "ReportBrand"));
   body.push(p(title,"CoverTitle"));
   body.push(p(description||"A review of original store records.","CoverSubtitle"));
-  body.push(p("STORE   "+(branch||"Selected store"),"Heading2"));
-  body.push(p("PERIOD   "+(period||"Current snapshot"),"Normal"));
-  body.push(p("PREPARED   "+(generatedBy||"Authorised CHALIN03 user"),"Normal"));
-  for(const [label,value] of metadata)body.push(p(label+": "+String(value??""),"Normal"));
-  body.push(p("GENERATED   "+(generated||new Date().toISOString()),"BodyNote"));
-  body.push(p(reportBasisNote?"PHYSICAL COUNT  /  RECONCILIATION  /  INVENTORY VALUATION":"SALES    /    COLLECTIONS    /    DEBT    /    STOCK    /    AUDIT","Micro"));
-  body.push(p("CONFIDENTIAL   •   INTERNAL DECISION SUPPORT","BodyNote"));
-  body.push(pageBreak());
-
-  body.push(p("01 / EXECUTIVE REPORT","Micro"));
-  body.push(p("The business at a glance","Title"));
+  const meta=[["Store",branch||"Selected store"],["Period",period||"Current snapshot"],["Prepared by",generatedBy||"Authorised CHALIN03 user"],["Generated",generated||new Date().toISOString()],...metadata];
+  const pairs=[];for(let i=0;i<meta.length;i+=2){const a=meta[i],b=meta[i+1]||["",""];pairs.push({cells:[{value:a[0],bold:true},{value:a[1]},{value:b[0],bold:true},{value:b[1]}]});}
+  body.push(print.gridTable(pairs,{landscape,weights:[1,2,1,2],headerCount:0}));
   if(dashboardCards.length)body.push(table([
     {key:"name",label:"Management indicator"},
     {key:"value",label:"Recorded value"},
     {key:"note",label:"Accounting context"}
   ],dashboardCards.map(card=>({name:card.label,value:card.value,note:card.note||""})),landscape));
-  body.push(p("Management interpretation","Heading1"));
-  for(const [index,row] of rows.slice(0,15).entries()){
-    body.push(p(String(index+1).padStart(2,"0")+"  /  "+
-      (row.topic||row.heading||row[columns[0]?.key]||"Analysis"),"Heading2"));
-    body.push(p(row.explanation||row.text||row[columns[1]?.key]||"","Normal"));
-    if(reportBasisNote&&row.action)body.push(p("Action: "+row.action,"BodyNote"));
-  }
   body.push(p("Accounting basis","Heading1"));
   body.push(p(reportBasisNote||"Completed invoices are sale-date values. At-sale collections and later debt repayments use different events. Open debts, supplier balances and stock are current snapshots. Recorded receipts are not verified bank balances. Historical gross margin is not statutory net profit.","BodyNote"));
-  if(charts.length)body.push(pageBreak());
   const files=[];
   const imageRelationships=[];
   for(const [index,chart] of charts.slice(0,7).entries()){
     const id=index+1,relationship="rId"+(id+2);
-    body.push(p("02 / ANALYSIS CHARTS","Micro"));
-    body.push(p(chart.title,"Heading1"));
-    body.push(p(chart.note||chart.unit||"Original recorded evidence","BodyNote"));
+    if(index===0)body.push(p("Analysis charts","Heading1"));
     body.push(picture(id,relationship,chart.title));
-    body.push(p("Source note: figures shown in GHS where applicable; detailed rows follow.","BodyNote"));
-    body.push(pageBreak());
+
     files.push({name:"word/media/chart"+id+".png",data:await renderBusinessChartPng(chart)});
     imageRelationships.push('<Relationship Id="'+relationship+
       '" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image"'+
       ' Target="media/chart'+id+'.png"/>');
   }
-  body.push(p("03 / SOURCE EVIDENCE","Micro"));
-  body.push(p("Detailed records and reconciliations","Title"));
-  const all=[...(metrics.length?[{name:"Recorded financial and control indicators",columns:[{key:"label",label:"Indicator",weight:2},{key:"value",label:"Recorded value"}],rows:metrics.map(([label,value])=>({label,value}))}]:[]),{name:primarySectionName,columns,rows},...sections];
+  body.push(p("Detailed records and reconciliations","Heading1"));
+  const all=[...(metrics.length&&!sections.some(section=>section.name==="Financial and count totals")?[{name:"Recorded financial and control indicators",columns:[{key:"label",label:"Indicator",weight:2},{key:"value",label:"Recorded value"}],rows:metrics.map(([label,value])=>({label,value}))}]:[]),{name:primarySectionName,columns,rows},...sections];
   for(const section of all){
-    body.push(p(section.name+"  /  "+(section.rows||[]).length+" records","Heading1"));
+    body.push(p((section.name===primarySectionName?"Management interpretation — ":"")+section.name+"  /  "+(section.rows||[]).length+" records","Heading1"));
     if(section.columns?.length)body.push(table(section.columns,section.rows||[],landscape));
     else body.push(p("No matching source records.","BodyNote"));
   }

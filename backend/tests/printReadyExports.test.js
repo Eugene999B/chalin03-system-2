@@ -55,8 +55,8 @@ test("very wide Excel reports repeat identifying column rather than shrink all c
 });
 
 test("Word produces a true DOCX with fixed tables, printable grid, pagination and preserved report values",()=>{
- const columns=Array.from({length:12},(_,i)=>({key:"col"+i,label:"Field "+i,numericFormat:"money"}));
- const row=Object.fromEntries(columns.map((c,i)=>[c.key,i===0?"Receipt & stock":i===11?"END OF RECORD":i===1?-75.25:0]));
+ const columns=Array.from({length:15},(_,i)=>({key:"col"+i,label:"Field "+i,numericFormat:"money"}));
+ const row=Object.fromEntries(columns.map((c,i)=>[c.key,i===0?"Receipt & stock":i===14?"END OF RECORD":i===1?-75.25:0]));
  const bytes=buildPrintReportDocx({title:"Stock count test",sections:[{name:"Evidence",columns,rows:[row]}]});
  assert.equal(bytes.subarray(0,2).toString(),"PK");
  const xml=readPart(bytes);
@@ -89,4 +89,33 @@ test("PDF wraps a long cell without dropping characters and creates continuation
  doc.end();const buf=await completed;
  assert.match(buf.subarray(0,8).toString(),/%PDF/);
  assert.ok((buf.toString("latin1").match(/\/Type \/Page\b/g)||[]).length>1);
+});
+
+test("inventory summary values are quantity-weighted and unknown historical prices stay unvalued",()=>{
+ const {inventoryMetrics,bandIndexes}=require("../services/compactReportLayout");
+ const sheet={headers:["ID","Product Name","Quantity","Cost Price","Selling Price","Status"],rows:[[1,"Gear",4,10,20,"Active"],[2,"Filter",3,"Not evidenced",30,"Active"],[3,"Seal",0,11,12,"Inactive"]]};
+ const m=new Map(inventoryMetrics(sheet));
+ assert.equal(m.get("Product records"),3);
+ assert.equal(m.get("Stock units"),7);
+ assert.equal(m.get("Zero stock items"),1);
+ assert.equal(m.get("Stock at cost (GHS)"),40);
+ assert.equal(m.get("Cost valuation incomplete — items"),1);
+ assert.equal(m.get("Stock at selling price (GHS)"),170);
+ const headers=["ID","Store ID","Product Name",...Array.from({length:12},(_,i)=>"Data "+i)];
+ assert.equal(bandIndexes(headers,12).length,2);
+ assert.ok(bandIndexes(headers,12).every(b=>b.includes(0)&&b.includes(2)));
+});
+test("compact inventory register uses one page wide without wasting height on short rows",async()=>{
+ const wb=new ExcelJS.Workbook(),s=wb.addWorksheet("Products");
+ s.columns=["ID","Store ID","Product Name","Size","Category","Cost Price","Selling Price","Quantity","Low Stock Level","Barcode","Status"].map(header=>({header,width:42}));
+ s.getRow(1).font={bold:true};
+ for(let i=1;i<=120;i++)s.addRow([i,1,"Hydraulic excavator filter assembly","20T","Filters",100.25,200.5,3,2,"0000123","Active"]);
+ for(let i=2;i<=121;i++)s.getRow(i).height=38;
+ await wb.xlsx.writeBuffer();
+ assert.equal(s.pageSetup.fitToWidth,1);
+ assert.equal(s.pageSetup.fitToHeight,0);
+ assert.ok(s.getRow(2).height<=19,"one-line row should not waste paper");
+ assert.equal(s.getCell("F2").value,100.25);
+ assert.equal(s.getCell("J2").value,"0000123");
+ assert.ok(s.getColumn(3).width>=35);
 });

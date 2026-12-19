@@ -169,7 +169,7 @@ test("PDF has designed chart pages and all supporting evidence; CSV retains the 
   assert.equal(headers["content-type"],"application/pdf");
   assert.ok(buffer.length>16000);
   const pageCount=(buffer.toString("latin1").match(/\/Type \/Page\b/g)||[]).length;
-  assert.ok(pageCount>=9 && pageCount<=20, "Report should not create footer-only pages: "+pageCount);
+  assert.ok(pageCount>=4 && pageCount<=12, "Compact report must preserve charts and evidence without unnecessary pages: "+pageCount);
   const csv=(await bytes("csv")).buffer.toString();
   assert.match(csv,/SECTION: All items/);
   assert.match(csv,/"Hydraulic filter".*"-300\.75"/);

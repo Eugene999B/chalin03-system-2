@@ -1,4 +1,5 @@
 "use strict";
+const {columnWeight,bandIndexes,compactWidth}=require("./compactReportLayout");
 const ExcelJS = require("./excelJsCompat");
 const PDFDocument = require("pdfkit");
 const { renderBusinessChartPng } = require("./reportPresentationCharts");
@@ -123,7 +124,7 @@ async function sendAuditExport(res, config) {
     ];
 
     const cover = book.addWorksheet("Executive Summary", {
-      properties: { tabColor: { argb: COLOR.gold }, defaultRowHeight: 22 },
+      properties: { tabColor: { argb: COLOR.gold }, defaultRowHeight: 15 },
       views: [{ state: "frozen", ySplit: 4 }],
       pageSetup: {
         paperSize: 9, orientation: "landscape", fitToPage: true,
@@ -132,7 +133,7 @@ async function sendAuditExport(res, config) {
       }
     });
     cover.columns = Array.from({ length: 8 }, (_, i) => ({
-      key: "dashboard_" + (i + 1), width: 18
+      key: "dashboard_" + (i + 1), width: 16
     }));
     cover.headerFooter.oddFooter = "&LCHALIN03 • Controlled report&CInternal business evidence&RPage &P of &N";
     function band(row, message, background = COLOR.navy, foreground = COLOR.white) {
@@ -142,20 +143,20 @@ async function sendAuditExport(res, config) {
       cell.fill = fill(background);
       cell.font = { name: "Aptos", size: 11, bold: true, color: { argb: foreground } };
       cell.alignment = { vertical: "middle", indent: 1 };
-      cover.getRow(row).height = 29;
+      cover.getRow(row).height = 19;
     }
     band(1, "CHALIN03  /  SPARE PARTS  /  EXECUTIVE REPORT");
     cover.mergeCells("A2:H2");
     cover.getCell("A2").value = safeCell(title);
     cover.getCell("A2").font = { name: "Aptos Display", size: 17, bold: true, color: { argb: COLOR.navy } };
     cover.getCell("A2").alignment = { vertical: "middle", indent: 1, wrapText: true };
-    cover.getRow(2).height = 40;
+    cover.getRow(2).height = 26;
     cover.mergeCells("A3:H3");
     cover.getCell("A3").value = "STORE: " + clean(branch) + "   |   PERIOD: " + clean(period || "Current snapshot") + "   |   CURRENCY: GHS";
     cover.getCell("A3").font = { size: 10, color: { argb: COLOR.muted } };
     cover.getCell("A3").alignment = { vertical: "middle", indent: 1, wrapText: true };
-    cover.getRow(3).height = 29;
-    cover.getRow(4).height = 12;
+    cover.getRow(3).height = 18;
+    cover.getRow(4).height = 5;
     band(5, "01  /  PERFORMANCE AT A GLANCE", COLOR.navy2);
 
     cards.forEach((card, index) => {
@@ -170,25 +171,25 @@ async function sendAuditExport(res, config) {
       head.value = safeCell(card.label);
       head.fill = fill(COLOR.blueLight);
       head.font = { name: "Aptos", bold: true, size: 9, color: { argb: COLOR.navy2 } };
-      head.alignment = { indent: 1, vertical: "middle" };
+      head.alignment = { indent: 1, vertical: "middle", wrapText: true };
       value.value = safeCell(card.value);
       value.fill = fill(COLOR.blueLight);
-      value.font = { name: "Aptos Display", bold: true, size: 17, color: { argb: card.tone } };
+      value.font = { name: "Aptos Display", bold: true, size: 15, color: { argb: card.tone } };
       value.alignment = { indent: 1, vertical: "middle", shrinkToFit: true };
       if (typeof card.value === "number") value.numFmt = card.isMoney ? moneyFormat : countFormat;
       foot.value = safeCell(card.note);
       foot.fill = fill(COLOR.blueLight);
       foot.font = { name: "Aptos", italic: true, size: 9, color: { argb: COLOR.muted } };
       foot.alignment = { indent: 1, vertical: "middle", shrinkToFit: true };
-      cover.getRow(topRow).height = 22;
-      cover.getRow(topRow + 1).height = 37;
-      cover.getRow(topRow + 2).height = 22;
+      cover.getRow(topRow).height = 18;
+      cover.getRow(topRow + 1).height = 24;
+      cover.getRow(topRow + 2).height = 15;
+      cover.getRow(topRow+3).height=4;
     });
     const detailsBandRow = 6+Math.ceil(cards.length/4)*4;
     band(detailsBandRow, "02  /  REPORT INFORMATION", COLOR.navy2);
     let cursor = detailsBandRow + 1;
-    const metadataLabels = new Set(["Report", "Purpose", "Selected store", "Period",
-      "From Date", "To Date", "Generated", "Prepared by", "Detail records"]);
+    const metadataLabels = new Set(["Purpose", "From Date", "To Date", "Generated", "Prepared by", "Detail records"]);
     for (const [key, value] of meta.filter(([label]) => metadataLabels.has(label))) {
       cover.mergeCells(cursor, 1, cursor, 2);
       cover.mergeCells(cursor, 3, cursor, 8);
@@ -202,94 +203,57 @@ async function sendAuditExport(res, config) {
       right.fill = fill(cursor % 2 ? COLOR.white : COLOR.stripe);
       left.alignment = { indent: 1, vertical: "middle" };
       right.alignment = { indent: 1, vertical: "middle", wrapText: true };
-      cover.getRow(cursor).height = key === "Purpose" ? 42 : 25;
+      cover.getRow(cursor).height = key === "Purpose" ? 29 : 16;
       cursor += 1;
     }
-    cursor += 1;
-    band(cursor++, "03  /  FINANCIAL AND CONTROL INDICATORS", COLOR.navy2);
-    cover.mergeCells(cursor, 1, cursor, 6);
-    cover.mergeCells(cursor, 7, cursor, 8);
-    cover.getCell(cursor, 1).value = "INDICATOR / ACCOUNTING BASIS";
-    cover.getCell(cursor, 7).value = "RECORDED VALUE";
-    for (const column of [1, 7]) {
-      const cell = cover.getCell(cursor, column);
-      cell.fill = fill(COLOR.teal);
-      cell.font = { bold: true, color: { argb: COLOR.white }, size: 10 };
-      cell.alignment = { indent: 1, vertical: "middle" };
-    }
-    cover.getRow(cursor++).height = 28;
-    const firstMetricRow = cursor;
-    let previousGroup = "";
-    for (const [name, rawValue] of metrics) {
-      const label = String(name);
-      const metricGroup = !transactionReport ? "" :
-        /return|refund/i.test(label) ? "RETURNS & REFUNDS" :
-        /expense|margin bridge/i.test(label) ? "EXPENSES & MARGIN CONTEXT" :
-        /allocation|collection|paid|tender|original channel|unknown|investigation|issues/i.test(label) ? "COLLECTIONS & AUDIT CONTROLS" :
-        "SALES & RECEIPT RECONCILIATION";
-      if (metricGroup && metricGroup !== previousGroup) {
-        cover.mergeCells(cursor, 1, cursor, 8);
-        const groupCell = cover.getCell(cursor, 1);
-        groupCell.value = metricGroup;
-        groupCell.fill = fill(COLOR.tealLight);
-        groupCell.font = { name: "Aptos", bold: true, size: 9, color: { argb: COLOR.teal } };
-        groupCell.alignment = { indent: 1, vertical: "middle" };
-        cover.getRow(cursor).height = 22;
-        cursor += 1;
-        previousGroup = metricGroup;
-      }
-      cover.mergeCells(cursor, 1, cursor, 6);
-      cover.mergeCells(cursor, 7, cursor, 8);
-      const measureCell = cover.getCell(cursor, 1);
-      const valueCell = cover.getCell(cursor, 7);
-      measureCell.value = safeCell(label);
-      valueCell.value = safeCell(rawValue);
-      const alternate = (cursor - firstMetricRow) % 2 === 0;
-      const background = alternate ? COLOR.white : COLOR.stripe;
-      measureCell.fill = fill(background);
-      valueCell.fill = fill(background);
-      measureCell.font = { name: "Aptos", size: 10, color: { argb: COLOR.ink } };
-      valueCell.font = { name: "Aptos", size: 11, bold: true, color: { argb: COLOR.navy } };
-      measureCell.alignment = { indent: 1, vertical: "middle", wrapText: true };
-      valueCell.alignment = { indent: 1, vertical: "middle", horizontal: typeof rawValue === "number" ? "right" : "left" };
-      if (typeof rawValue === "number") {
-        valueCell.numFmt = /%/.test(label) ? percentFormat :
-          /\(GHS\)|amount|refunded|expenses|cash|bank|momo|profit|total|receipts in/i.test(label)
-            ? moneyFormat : countFormat;
-        if (/difference|unknown channel|issues needing investigation/i.test(label) && rawValue !== 0) {
-          valueCell.fill = fill(COLOR.redLight);
-          valueCell.font = { bold: true, color: { argb: COLOR.red } };
+    const existingMetrics=sections.find(section=>section.name==="Financial and count totals");
+    const separateMetrics=metrics.length>10&&!existingMetrics;
+    const indicatorName=existingMetrics?.name||"Financial and control metrics";
+    if(metrics.length){
+      band(cursor++, "03  /  FINANCIAL AND CONTROL INDICATORS", COLOR.navy2);
+      if(existingMetrics||separateMetrics){
+        cover.mergeCells(cursor,1,cursor,8);
+        const link=cover.getCell(cursor++,1);
+        link.value={text:"All "+metrics.length+" recorded indicators — "+indicatorName,hyperlink:"#'"+indicatorName+"'!A1"};
+        link.font={name:"Aptos",size:10,color:{argb:COLOR.teal},underline:true};
+      }else{
+        for(let i=0;i<metrics.length;i+=2){
+          for(let j=0;j<2;j++){
+            const pair=metrics[i+j];if(!pair)continue;
+            const col=1+j*4;
+            cover.mergeCells(cursor,col,cursor,col+2);
+            const a=cover.getCell(cursor,col),b=cover.getCell(cursor,col+3);
+            a.value=safeCell(pair[0]);b.value=safeCell(pair[1]);
+            a.font={size:9,color:{argb:COLOR.ink}};b.font={size:10,bold:true,color:{argb:COLOR.navy}};
+            a.alignment={wrapText:true,vertical:"middle"};b.alignment={shrinkToFit:true,vertical:"middle",horizontal:"right"};
+            a.fill=b.fill=fill(cursor%2?COLOR.white:COLOR.stripe);
+            if(typeof pair[1]==="number")b.numFmt=/GHS/.test(pair[0])?moneyFormat:countFormat;
+          }
+          cover.getRow(cursor++).height=23;
         }
       }
-      cover.getRow(cursor).height = label.length > 68 ? 34 : 25;
-      cursor += 1;
     }
     cursor += 1;
     band(cursor++, "04  /  WORKSHEET DIRECTORY", COLOR.navy2);
     const worksheetDirectory = [
       ...(charts.length ? [{ name: "Presentation Charts", count: charts.length }] : []),
-      ...(charts.length ? [{ name: "Visual Analysis", count: charts.length }] : []),
+      ...(separateMetrics ? [{name:indicatorName,count:metrics.length}] : []),
       { name: primarySectionName, count: rows.length },
       ...sections.map(s => ({ name: s.name, count: s.rows.length }))
     ];
-    worksheetDirectory.forEach(({ name, count }, index) => {
-      cover.mergeCells(cursor, 1, cursor, 6);
-      cover.mergeCells(cursor, 7, cursor, 8);
-      const a = cover.getCell(cursor, 1);
-      const b = cover.getCell(cursor, 7);
-      const target = name.slice(0, 31).replace(/'/g, "''");
-      a.value = { text: (index + 1) + ". " + name, hyperlink: "#'" + target + "'!A1" };
-      a.font = { name: "Aptos", color: { argb: COLOR.teal }, underline: true, size: 10 };
-      b.value = count;
-      b.numFmt = countFormat;
-      b.font = { name: "Aptos", color: { argb: COLOR.ink }, bold: true, size: 10 };
-      a.fill = fill(index % 2 ? COLOR.white : COLOR.stripe);
-      b.fill = fill(index % 2 ? COLOR.white : COLOR.stripe);
-      a.alignment = { indent: 1, vertical: "middle" };
-      b.alignment = { indent: 1, vertical: "middle", horizontal: "right" };
-      cover.getRow(cursor).height = 24;
-      cursor += 1;
-    });
+    for(let i=0;i<worksheetDirectory.length;i+=2){
+      for(let j=0;j<2;j++){
+        const entry=worksheetDirectory[i+j];if(!entry)continue;
+        const col=1+j*4;
+        cover.mergeCells(cursor,col,cursor,col+2);
+        const a=cover.getCell(cursor,col),b=cover.getCell(cursor,col+3),target=entry.name.slice(0,31).replace(/'/g,"''");
+        a.value={text:entry.name,hyperlink:"#'"+target+"'!A1"};b.value=entry.count;
+        a.font={name:"Aptos",color:{argb:COLOR.teal},underline:true,size:9};b.font={size:9,bold:true,color:{argb:COLOR.ink}};
+        a.alignment={wrapText:true,vertical:"middle"};b.alignment={horizontal:"right",vertical:"middle"};
+        a.fill=b.fill=fill(cursor%2?COLOR.white:COLOR.stripe);
+      }
+      cover.getRow(cursor++).height=18;
+    }
     cursor += 1;
     cover.mergeCells(cursor, 1, cursor, 8);
     const caution = cover.getCell(cursor, 1);
@@ -297,13 +261,14 @@ async function sendAuditExport(res, config) {
     caution.fill = fill(COLOR.amber);
     caution.font = { name: "Aptos", color: { argb: COLOR.navy }, size: 9, italic: true };
     caution.alignment = { indent: 1, vertical: "middle", wrapText: true };
-    cover.getRow(cursor).height = reportBasisNote ? 65 : 36;
+    cover.getRow(cursor).height = reportBasisNote ? 38 : 28;
     cover.pageSetup.printArea = "A1:H" + cursor;
 
     const amountKey = key =>
       /^(unit_price|gross|discount|net|tax|receipt_amount|unit_cost|cost|profit|subtotal|line_subtotal|subtotal_difference|pretax_sales|total|allocated_total|total_difference|paid_lifetime|debt_payments_lifetime|initial_paid_reconstructed|balance_lifetime|refund_amount|cash_refund|momo_refund|bank_refund|other_refund|original_item_gross_estimate|estimated_net_refundable|refund_vs_estimated_value|historical_unit_cost_estimate|recovered_stock_cost_estimate|amount|effective_amount|historical_sale_cost|cash_out|momo_out|bank_out|other_out|sales_total)$/.test(key);
     function columnWidth(column) {
       if(column.width)return column.width;
+      if(column.label)return compactWidth(column.label);
       const key = String(column.key);
       if (/reason|description|issue|review_status|reference/.test(key)) return 43;
       if (/item|customer|product_name/.test(key)) return 32;
@@ -429,6 +394,7 @@ async function sendAuditExport(res, config) {
     }
     function addVisualAnalysis() {
       const chartSheet = book.addWorksheet("Visual Analysis", {
+        state:"hidden",
         properties: { tabColor: { argb: COLOR.gold } },
         views: [{ state: "frozen", ySplit: 3 }]
       });
@@ -496,7 +462,7 @@ async function sendAuditExport(res, config) {
 
     async function addPresentationCharts() {
       const sheet = book.addWorksheet("Presentation Charts", {
-        properties: { tabColor: { argb: COLOR.teal }, defaultRowHeight: 20 },
+        properties: { tabColor: { argb: COLOR.teal }, defaultRowHeight: 15 },
         views: [{state:"frozen",ySplit:3}],
       });
       sheet.columns = Array.from({length:12},()=>({width:15}));
@@ -516,17 +482,18 @@ async function sendAuditExport(res, config) {
         const chart=charts[index];
         const buffer=await renderBusinessChartPng(chart);
         const imageId=book.addImage({buffer,extension:"png"});
-        sheet.addImage(imageId,{tl:{col:0.16,row:base},ext:{width:960,height:405}});
-        sheet.getRow(base+16).height=15;
+        sheet.addImage(imageId,{tl:{col:1.25,row:base},ext:{width:900,height:378}});
+        sheet.getRow(base+19).height=15;
       }
       sheet.headerFooter.oddFooter="&LCHALIN03 • Source-backed management charts&RPage &P of &N";
       sheet.pageSetup={paperSize:9,orientation:"landscape",fitToPage:true,
         fitToWidth:1,fitToHeight:0};
-      sheet.pageSetup.printArea="A1:L"+(5+Math.min(charts.length,8)*20);
+      sheet.pageSetup.printArea="A1:L"+(4+Math.min(charts.length,8)*20);
     }
 
     if (charts.length) await addPresentationCharts();
     if (charts.length) addVisualAnalysis();
+    if(separateMetrics)addTable(indicatorName,[{key:"measure",label:"Indicator",width:50},{key:"value",label:"Recorded value",width:29}],metrics.map(([measure,value])=>({measure,value})));
     addTable(primarySectionName, columns, rows);
     sections.forEach(section => addTable(section.name, section.columns, section.rows));
     const buffer = await book.xlsx.writeBuffer();
@@ -560,196 +527,42 @@ async function sendAuditExport(res, config) {
     setHeaders(res,"application/pdf",filename+".pdf");
     const doc=new PDFDocument({size:"A4",layout:"landscape",margin:36,bufferPages:true});
     doc.pipe(res);
-    const isPresentation=charts.length>0||dashboardCards.length>0;
-    if(isPresentation) {
-      const width=doc.page.width,height=doc.page.height;
-      doc.rect(0,0,width,height).fill("#082833");
-      doc.rect(width-242,0,242,height).fill("#114a4e");
-      doc.circle(width-70,170,170).lineWidth(.7).strokeColor("#4c9d98").stroke();
-      doc.circle(width-70,170,122).lineWidth(.7).strokeColor("#4c9d98").stroke();
-      doc.circle(width-70,170,76).lineWidth(.7).strokeColor("#4c9d98").stroke();
-      doc.rect(36,46,43,5).fill("#d3ad65");
-      doc.font("Helvetica-Bold").fontSize(18).fillColor("#ffffff")
-        .text("CHALIN03",36,63,{width:340});
-      doc.font("Helvetica").fontSize(9).fillColor("#b8d8d6")
-        .text("SPARE PARTS / MANAGEMENT INTELLIGENCE",36,96,{width:450});
-      doc.font("Helvetica-Bold").fontSize(33).fillColor("#fff")
-        .text(clean(title),36,145,{width:605,height:115,ellipsis:true});
-      doc.font("Helvetica").fontSize(10).fillColor("#c0d8d7")
-        .text(clean(description||"A review of original business evidence."),36,257,
-          {width:555,height:75,ellipsis:true,lineGap:3});
-      const cardsOnCover=(dashboardCards.length?dashboardCards:metrics.slice(0,4)
-        .map(([label,value])=>({label,value,note:"Recorded value"}))).slice(0,4);
-      const tileWidth=(width-72-24)/4;
-      cardsOnCover.forEach((card,index)=>{
-        const x=36+index*(tileWidth+8),y=390;
-        doc.rect(x,y,tileWidth,105).fill("#15505a");
-        doc.rect(x,y,3,105).fill(index===3?"#dfa95e":"#26a79b");
-        doc.font("Helvetica-Bold").fontSize(7.4).fillColor("#c2dfdd")
-          .text(clean(card.label||"Indicator").slice(0,28),x+12,y+13,
-            {width:tileWidth-21,height:20,ellipsis:true});
-        doc.font("Helvetica-Bold").fontSize(17).fillColor("#ffffff")
-          .text(fmtNumber(card.value),x+12,y+42,
-            {width:tileWidth-21,height:23,ellipsis:true});
-        doc.font("Helvetica").fontSize(7.3).fillColor("#c5dedc")
-          .text(clean(card.note||"").slice(0,70),x+12,y+76,
-            {width:tileWidth-21,height:22,ellipsis:true});
-      });
-      doc.font("Helvetica").fontSize(8).fillColor("#b6d6d3")
-        .text("STORE  "+clean(branch).slice(0,65),36,525,{width:350});
-      doc.text("PERIOD  "+clean(period||"Current snapshot").slice(0,65),400,525,
-        {width:width-436,align:"right"});
-      doc.fontSize(7).fillColor("#94b9b6")
-        .text("FOR INTERNAL DECISION SUPPORT  |  GENERATED "+date,36,549,{width:width-72});
-      // A dedicated editorial explanation page precedes all evidence tables.
-      doc.addPage();
-      doc.rect(0,0,width,12).fill("#0c7d74");
-      doc.font("Helvetica-Bold").fontSize(10).fillColor("#0a7d75")
-        .text("01 / MANAGEMENT INTERPRETATION",36,35,{width:width-72});
-      doc.font("Helvetica-Bold").fontSize(24).fillColor("#163a49")
-        .text("What the numbers are saying",36,60,{width:width-72});
-      doc.font("Helvetica").fontSize(9).fillColor("#627985")
-        .text(reportBasisNote?"Variance evidence and recommended management actions. Values are not posted stock adjustments.":"Read the source meaning before presenting a figure as profit, cash or a debt movement.",
-          36,101,{width:width-90});
-      const stories=rows.slice(0,6);
-      stories.forEach((row,index)=>{
-        const x=index%2===0?36:430,y=140+Math.floor(index/2)*131;
-        doc.rect(x,y,376,119).fill(index%2?"#edf5f3":"#f3f7f8");
-        doc.rect(x,y,3,119).fill(index%2?"#c8a35c":"#12877c");
-        doc.font("Helvetica-Bold").fontSize(8).fillColor("#177c75")
-          .text(String(index+1).padStart(2,"0")+" / "+
-            clean(row.topic||row.heading||row[columns?.[0]?.key]||"Analysis").slice(0,75),
-            x+13,y+12,{width:349,height:28,ellipsis:true});
-        doc.font("Helvetica").fontSize(8.8).fillColor("#304d59")
-          .text(clean(row.explanation||row.text||row[columns?.[1]?.key]||""),
-            x+13,y+43,{width:349,height:65,ellipsis:true,lineGap:2});
-      });
-      doc.font("Helvetica").fontSize(8).fillColor("#6c7d80")
-        .text(reportBasisNote?"Opening stock is the comparison baseline. Read the detailed movement and valuation evidence.":"Period activity and current balance snapshots are separate. See basis notes and original records.",
-          36,535,{width:width-72});
-      doc.addPage();
-    } else {
-      doc.fillColor("#153B37").font("Helvetica-Bold").fontSize(18).text(title);
-      doc.moveDown(.3).font("Helvetica").fontSize(9).fillColor("#536b64").text(description||"");
-      doc.moveDown(.4).fontSize(8).fillColor("#153B37");
-      meta.forEach(([a,b])=>doc.text(a+": "+fmtNumber(b),{lineGap:2}));
-      doc.moveDown(.6);
-    }
+    const {drawPrintTable}=require("./printReadyPdfTable");
+    doc.fillColor("#173B68").font("Helvetica-Bold").fontSize(10).text("CHALIN03  |  SPARE PARTS");
+    doc.fontSize(18).text(clean(title));
+    doc.font("Helvetica").fontSize(9).fillColor("#526779").text(clean(branch)+"  |  "+clean(period||"Current snapshot"));
+    if(showDateRange)doc.text("From Date: "+startLabel+"  |  To Date: "+endLabel);
+    doc.text(clean(description||""));
+    doc.fontSize(8).text("Prepared by "+clean(generatedBy||"CHALIN03 authorised staff")+" | "+date);
+    doc.moveDown(.3);
+    const summary=dashboardCards.length?dashboardCards.map(card=>[card.label,fmtNumber(card.value),card.note||""]):metrics.map(([label,value])=>[label,fmtNumber(value),""]);
+    if(summary.length)drawPrintTable(doc,{headers:["Management indicator","Recorded value","Context"],records:summary,weights:[2,1,2.8],fontSize:8.5});
+    doc.moveDown(.4);
+    if(reportBasisNote){doc.font("Helvetica").fontSize(8).fillColor("#526779").text(reportBasisNote);doc.moveDown(.35);}
     const usable=doc.page.width-72;
-    function drawPdfCharts() {
-      for(const [chartIndex,chart] of charts.slice(0,8).entries()) {
-        if(chartIndex>0) doc.addPage();
-        doc.font("Helvetica-Bold").fontSize(9).fillColor("#087F75")
-          .text("02 / BUSINESS VISUALISATIONS / "+String(chartIndex+1).padStart(2,"0"),
-            36,33,{width:usable});
-        const points=Array.isArray(chart.points)?chart.points.slice(0,24):[];
-        const isLine=chart.kind==="line";
-        const count=points.length;
-        const height=isLine?250:Math.max(175,Math.min(420,count*32+75));
-        if(doc.y+height+40>doc.page.height-43)doc.addPage();
-        const x=36,y=doc.y+6,innerX=x+15,innerWidth=usable-30;
-        doc.rect(x,y,usable,height).fill("#F4F8FA");
-        doc.font("Helvetica-Bold").fontSize(12).fillColor("#173B4F")
-          .text(clean(chart.title).slice(0,100),innerX,y+12,{width:innerWidth});
-        doc.font("Helvetica").fontSize(8).fillColor("#5D7282")
-          .text(clean(chart.note||chart.unit||"").slice(0,220),innerX,y+33,{width:innerWidth});
-        const max=Math.max(0,...points.map(p=>Number(p.value)||0),1);
-        if(count===0){
-          doc.fontSize(10).text("No source records for this chart.",innerX,y+85);
-        }else if(isLine) {
-          const chartY=y+82,plotHeight=110,plotX=innerX+18;
-          const plotWidth=innerWidth-48;
-          doc.moveTo(plotX,chartY).lineTo(plotX,chartY+plotHeight)
-            .lineTo(plotX+plotWidth,chartY+plotHeight).lineWidth(.75)
-            .strokeColor("#BFCED5").stroke();
-          points.forEach((p,i)=>{
-            const px=plotX+(count===1?plotWidth/2:(i/(count-1))*plotWidth);
-            const py=chartY+plotHeight-Math.max(0,Number(p.value)||0)/max*plotHeight;
-            if(i===0)doc.moveTo(px,py);else doc.lineTo(px,py);
-          });
-          doc.strokeColor("#087F75").lineWidth(2).stroke();
-          points.forEach((p,i)=>{
-            const px=plotX+(count===1?plotWidth/2:i/(count-1)*plotWidth);
-            const py=chartY+plotHeight-Math.max(0,Number(p.value)||0)/max*plotHeight;
-            doc.circle(px,py,2.1).fill("#E6B91E");
-            if(i===0||i===count-1||i%Math.max(1,Math.ceil(count/7))===0){
-              doc.fontSize(6.5).fillColor("#526B79").text(String(p.label).slice(0,12),
-                Math.max(innerX,px-24),chartY+plotHeight+8,{width:49,align:"center"});
-            }
-          });
-          doc.font("Helvetica").fontSize(8).fillColor("#36586B").text(
-            "Peak: "+fmtNumber(max)+" "+clean(chart.unit||""),innerX,y+height-30
-          );
-        }else{
-          const chartX=innerX,amountX=x+usable-115;
-          const graphX=innerX+Math.min(215,innerWidth*.45),graphWidth=Math.max(70,innerWidth-330);
-          points.forEach((p,i)=>{
-            const rowY=y+66+i*32;
-            const bar=Math.max(0,Number(p.value)||0)/max*graphWidth;
-            doc.font("Helvetica").fontSize(8).fillColor("#203847").text(
-              clean(p.label).slice(0,38),chartX,rowY+3,{width:graphX-chartX-11,ellipsis:true}
-            );
-            doc.rect(graphX,rowY+4,graphWidth,13).fill("#DFE9EE");
-            if(bar>0)doc.rect(graphX,rowY+4,bar,13).fill(chartColor(p.tone,i%2?"#087F75":"#173B68"));
-            doc.font("Helvetica-Bold").fontSize(8).fillColor("#203847").text(
-              fmtNumber(Number(p.value)||0),amountX,rowY+3,{width:100,align:"right"}
-            );
-          });
-        }
-        doc.y=y+height+18;
+    async function drawPdfCharts(){
+      if(!charts.length)return;
+      const imageWidth=usable*.72,imageHeight=imageWidth*405/960;
+      for(const chart of charts.slice(0,8)){
+        if(doc.y+imageHeight+25>doc.page.height-doc.page.margins.bottom-8)doc.addPage();
+        const y=doc.y+3;
+        const png=await renderBusinessChartPng(chart);
+        doc.image(png,36+(usable-imageWidth)/2,y,{width:imageWidth});
+        doc.y=y+imageHeight+9;doc.x=36;
       }
-      // A financial flow drawing explains why payments and invoices differ.
-      const movements=charts.find(c=>c.title==="Recorded receipts and refunds")?.points||[];
-      if(movements.length>=3){
-        const m=movements.map(p=>Math.max(0,Number(p.value)||0));
-        const net=m[0]+m[1]-m[2];
-        doc.addPage();
-        const pw=doc.page.width,margin=36;
-        doc.rect(0,0,pw,11).fill("#07867C");
-        doc.font("Helvetica-Bold").fontSize(10).fillColor("#0A7C73")
-          .text("03 / ACCOUNTING EXPLANATION",margin,36,{width:pw-margin*2});
-        doc.font("Helvetica-Bold").fontSize(24).fillColor("#143A47")
-          .text("How recorded customer money moves",margin,61,{width:pw-margin*2});
-        doc.font("Helvetica").fontSize(10).fillColor("#607B82")
-          .text("These entries are not proof of bank or mobile-money settlement.",
-            margin,106,{width:pw-margin*2});
-        const positions=[36,235,434,633];
-        const values=[m[0],m[1],m[2],net];
-        const labels=["AT-SALE RECEIPTS","+ LATER REPAYMENTS","- FINANCIAL REFUNDS","= RECORDED NET"];
-        values.forEach((value,i)=>{
-          const x=positions[i];
-          doc.rect(x,170,172,130).fill(i===3?"#0A5D58":"#E9F2F1");
-          doc.rect(x,170,172,5).fill(i===2?"#D6A34D":"#0C8579");
-          doc.font("Helvetica-Bold").fontSize(8.5).fillColor(i===3?"#D8F0EA":"#19756E")
-            .text(labels[i],x+12,190,{width:148});
-          doc.font("Helvetica-Bold").fontSize(19).fillColor(i===3?"#FFFFFF":"#153C49")
-            .text("GHS "+fmtNumber(value),x+12,231,{width:148,height:40,ellipsis:true});
-          if(i<3)doc.font("Helvetica-Bold").fontSize(17).fillColor("#8F9E9A")
-            .text(">",x+173,225,{width:26,align:"center"});
-        });
-        doc.rect(margin,354,pw-margin*2,106).fill("#F5F6EF");
-        doc.font("Helvetica-Bold").fontSize(11).fillColor("#143B46")
-          .text("WHY THIS MATTERS",margin+16,372,{width:pw-margin*2-32});
-        doc.font("Helvetica").fontSize(10).fillColor("#506870")
-          .text("This bridge reconciles customer money recorded at sale, repayments received later, "+
-            "and financial refunds. It does not subtract expenses or supplier outflows, "+
-            "and it cannot replace bank, MoMo or closing reconciliation.",
-            margin+16,398,{width:pw-margin*2-32,height:50,ellipsis:true});
-      }
-      if(charts.length)doc.addPage();
     }
-    drawPdfCharts();
+    await drawPdfCharts();
+    if(dashboardCards.length&&metrics.length&&!sections.some(s=>s.name==="Financial and count totals")){
+      if(doc.y>doc.page.height-85)doc.addPage();
+      doc.font("Helvetica-Bold").fontSize(11).fillColor("#173B68").text("Recorded financial and control indicators");
+      const pairs=[];for(let i=0;i<metrics.length;i+=2){const a=metrics[i],b=metrics[i+1]||["",""];pairs.push([a[0],fmtNumber(a[1]),b[0],fmtNumber(b[1])]);}
+      drawPrintTable(doc,{headers:["Indicator","Value","Indicator","Value"],records:pairs,weights:[2,1,2,1],aligns:["left","right","left","right"],fontSize:8.5});
+    }
     function renderSection(name,cols,recs) {
       // Narrow, evidence-heavy sections are split into readable groups of
       // columns. Each group repeats the first source identifier so every page
       // can still be traced to its original transaction or return.
-      const idCount=cols.length>9?2:0;
-      const idCols=cols.slice(0,idCount);
-      const remaining=cols.slice(idCount);
-      const groups=cols.length>9
-        ? Array.from({length:Math.ceil(remaining.length/7)},(_,i)=>[
-            ...idCols,...remaining.slice(i*7,(i+1)*7)])
-        : [cols];
+      const groups=bandIndexes(cols.map(col=>col.label),12).map(band=>band.map(i=>cols[i]));
       for(let g=0;g<groups.length;g++) {
         const subset=groups[g];
         if(doc.y>doc.page.height-96)doc.addPage();
@@ -760,7 +573,7 @@ async function sendAuditExport(res, config) {
         doc.moveDown(.2);
         const {drawPrintTable}=require("./printReadyPdfTable");
         drawPrintTable(doc,{headers:subset.map(col=>col.label),records:recs.map(record=>subset.map(col=>displayNumber(record[col.key],col))),
-          weights:subset.map(col=>Math.max(1,Number(col.weight||1))),left:36,width:usable,fontSize:8.5,
+          weights:subset.map(col=>col.weight||columnWeight(col.label)),left:36,width:usable,fontSize:8.5,
           sectionLabel:name+(groups.length>1?" — columns "+(g+1)+"/"+groups.length:"")});
 
       }
@@ -774,7 +587,7 @@ async function sendAuditExport(res, config) {
       // margin to prevent PDFKit from adding an otherwise empty page.
       const bottomMargin=doc.page.margins.bottom;
       doc.page.margins.bottom=0;
-      doc.font("Helvetica").fontSize(7).fillColor(k===pages.start&&isPresentation?"#94b9b6":"#6B7975").text(
+      doc.font("Helvetica").fontSize(7).fillColor("#6B7975").text(
         "CHALIN03 • "+clean(branch)+" • Page "+(k+1)+" of "+pages.count,
         36,doc.page.height-23,{width:usable,align:"right",lineBreak:false}
       );
