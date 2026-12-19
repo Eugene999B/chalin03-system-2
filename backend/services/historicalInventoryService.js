@@ -67,8 +67,23 @@ function productRows(data,period){
   }
   if(detailChanged){notes.push("Product details/status edited after cutoff; historical details unavailable");}
   if(cost===null||selling===null)notes.push("Historical master price not fully evidenced");
-  return {...p,quantity:q,opening_quantity:o,net_change:o===null?null:q-o,cost_price:cost,selling_price:selling,details_changed:detailChanged,history_note:notes.join("; ")||"No later master-detail edit identified; reconstructed from recorded movements"};
+  return {...p,quantity:q,opening_quantity:o,net_change:o===null?null:q-o,cost_price:cost,selling_price:selling,details_changed:detailChanged,history_note:notes.length?notes.join("; "):null};
  });
+}
+function historicalBasisRows(period,products){
+ const exceptions=products.filter(p=>Boolean(p.history_note));
+ return [
+  ["Closing date",period.end+" (end of day, Ghana time; today is provisional)"],
+  ["Opening",period.from?period.from+" (start of day)":"Not selected"],
+  ["Quantity","Reconstructed recorded stock at cutoff; reverses later sales, sale changes, returns, purchases, stock adjustments and transfers by product ID."],
+  ["Product inclusion","Only products created before closing cutoff; includes inactive and zero-stock records."],
+  ["Product details","Name, size, category, barcode and threshold are current identifiers/reference fields; edits after cutoff are flagged. Historical details may be unavailable."],
+  ["Prices","Reverse evidenced later price changes; unavailable values are explicitly marked. Not an original archived inventory snapshot."],
+  ["Common evidence","For products without a listed exception, no later master-detail edit or missing master-price evidence was identified; stock quantities are reconstructed from recorded movements."],
+  ["Limitations","Depends on completeness of retained movement and audit records. Unrecorded changes cannot be reconstructed. Negative stock or missing sale-change evidence blocks export."],
+  ["Items with historical exceptions",exceptions.length],
+  ...exceptions.map(p=>["Product #"+p.id+" — "+String(p.name||"Unnamed product"),p.history_note])
+ ];
 }
 async function loadHistoricalProducts(pool,branchId,period){
  const connection=await pool.getConnection();
@@ -97,4 +112,4 @@ async function loadHistoricalProducts(pool,branchId,period){
   await connection.commit();return rows;
  }catch(error){await connection.rollback();throw error;}finally{connection.release();}
 }
-module.exports={reportingPeriod,reconstruct,productRows,loadHistoricalProducts};
+module.exports={reportingPeriod,reconstruct,productRows,historicalBasisRows,loadHistoricalProducts};

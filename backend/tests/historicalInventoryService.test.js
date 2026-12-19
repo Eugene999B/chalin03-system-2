@@ -1,6 +1,6 @@
 "use strict";
 const test=require("node:test"),assert=require("node:assert/strict");
-const {reportingPeriod,productRows}=require("../services/historicalInventoryService");
+const {reportingPeriod,productRows,historicalBasisRows}=require("../services/historicalInventoryService");
 const date="2026-11-08",period=reportingPeriod(date,date,new Date("2026-11-26T12:00:00Z"));
 const prod=(id,quantity,created_at="2026-10-01T00:00:00Z")=>({id,quantity,created_at,cost_price:10,selling_price:20});
 const data=(extra={})=>({products:[prod(1,10)],movements:[],sales:[],items:[],returns:[],history:[],audit:[],costEvents:[],...extra});
@@ -31,4 +31,26 @@ test("historical master price reverses later manager changes in chronological or
   {id:3,product_id:1,created_at:"2026-11-13T12:00:00Z",action:"APPROVED_PRODUCT_MASTER_PRICE_CHANGE",metadata_json:{before:{cost_price:10,selling_price:20}}}
  ]}),period);
  assert.equal(rows[0].cost_price,9);assert.equal(rows[0].selling_price,19);
+});
+
+test("historical basis records common evidence once and preserves each genuine exception",()=>{
+ const after="2026-11-12T12:00:00Z";
+ const rows=productRows(data({products:[{...prod(1,10),name:"Filter"},{...prod(2,7),name:"Gear"},{...prod(3,5),name:"Seal"}],
+  movements:[{product_id:1,at:"2026-11-08T11:00:00Z",delta:2}],
+  audit:[{id:1,product_id:2,created_at:after,action:"UPDATE_PRODUCT_DETAILS"}],
+  costEvents:[{product_id:2,at:after,kind:"purchase"},{product_id:3,at:after,kind:"purchase"}]}),period);
+ assert.equal(rows[0].history_note,null);
+ assert.deepEqual(rows.map(r=>[r.quantity,r.opening_quantity,r.net_change]),[[10,8,2],[7,7,0],[5,5,0]]);
+ assert.equal(rows[1].details_changed,true);
+ assert.equal(rows[1].cost_price,null);
+ const basis=historicalBasisRows(period,rows);
+ assert.equal(basis.filter(([item])=>item==="Common evidence").length,1);
+ assert.equal(new Map(basis).get("Items with historical exceptions"),2);
+ assert.deepEqual(basis.filter(([item])=>item.startsWith("Product #")),[
+  ["Product #2 — Gear","Product details/status edited after cutoff; historical details unavailable; Historical master price not fully evidenced"],
+  ["Product #3 — Seal","Historical master price not fully evidenced"]
+ ]);
+ const clean=historicalBasisRows(period,rows.slice(0,1));
+ assert.equal(new Map(clean).get("Items with historical exceptions"),0);
+ assert.equal(clean.filter(([item])=>item.startsWith("Product #")).length,0);
 });
