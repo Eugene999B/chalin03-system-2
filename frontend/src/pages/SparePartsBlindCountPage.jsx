@@ -135,6 +135,25 @@ function AnalysisDesk({ analysis }) {
     <p className="blind-basis">{s.reconciliation_note}</p>
   </section>;
 }
+function CountActions({ changesCount, busy, canEdit, onSave, onFinish }) {
+  const [expanded, setExpanded] = useState(false);
+  const unsavedLabel = whole(changesCount) + (changesCount === 1 ? " unsaved change" : " unsaved changes");
+
+  return <div className={"blind-actions " + (expanded ? "is-expanded" : "is-collapsed")}>
+    <button type="button" className="blind-actions-toggle" aria-expanded={expanded} aria-controls="blind-count-action-controls"
+      onClick={() => setExpanded(value => !value)}>
+      <span className="blind-actions-chevron" aria-hidden="true">{expanded ? "⌄" : "⌃"}</span>
+      <span>{expanded ? "Hide count actions" : "Count actions"}</span>
+      {!expanded && <strong className={changesCount ? "has-changes" : ""}>{unsavedLabel}</strong>}
+    </button>
+    <div id="blind-count-action-controls" className="blind-action-controls" hidden={!expanded}>
+      <p><strong>{unsavedLabel}</strong><span>Blank ≠ zero. Submission is final.</span></p>
+      <button type="button" className="secondary" onClick={onSave} disabled={Boolean(busy)||!canEdit||!changesCount}>{busy==="save"?"Saving…":"Save progress"}</button>
+      <button type="button" className="primary" onClick={onFinish} disabled={Boolean(busy)||!canEdit}>{busy==="finish"?"Submitting…":"Finish Count & View Results"}</button>
+    </div>
+  </div>;
+}
+
 export default function SparePartsBlindCountPage() {
   const { user,branchId }=useAuth();
   return <PrivateCountWorkspace key={String(user?.id)+":"+String(branchId)}/>;
@@ -518,9 +537,8 @@ function PrivateCountWorkspace() {
             {!pageRows.length&&<div className="blind-empty">No items match the selected filters.</div>}
           </div>
           {numPages>1&&<nav className="blind-pagination" aria-label="Item pages"><button type="button" disabled={activePage===0} onClick={()=>setPage(activePage-1)}>← Previous</button><span>Page {activePage+1} of {numPages}</span><button type="button" disabled={activePage+1>=numPages} onClick={()=>setPage(activePage+1)}>Next →</button></nav>}
-          {!revealed?<div className="blind-actions"><p><strong>{whole(changes.length)} unsaved changes</strong><span>Blank ≠ zero. Submission is final.</span></p>
-            <button type="button" className="secondary" onClick={saveProgress} disabled={Boolean(busy)||!detail.session.can_edit||!changes.length}>{busy==="save"?"Saving…":"Save progress"}</button>
-            <button type="button" className="primary" onClick={finishCount} disabled={Boolean(busy)||!detail.session.can_edit}>{busy==="finish"?"Submitting…":"Finish Count & View Results"}</button></div>
+          {!revealed?<CountActions key={activeId} changesCount={changes.length} busy={busy} canEdit={detail.session.can_edit}
+            onSave={saveProgress} onFinish={finishCount}/>
           : <section className="blind-review">
             <div className="blind-block-title"><div><h3>Management approval &amp; audit trail</h3><p>Confirmation records audit evidence only; no inventory quantity is changed.</p></div><span className={"blind-tag "+detail.session.status}>{statusLabel[detail.session.status]}</span></div>
             <dl className="blind-audit-meta"><div><dt>Created by</dt><dd>{detail.session.created_by_name||"Not recorded"}</dd><small>{dateLabel(detail.session.created_at)}</small></div>
