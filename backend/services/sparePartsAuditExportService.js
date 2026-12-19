@@ -482,16 +482,16 @@ async function sendAuditExport(res, config) {
         const chart=charts[index];
         const buffer=await renderBusinessChartPng(chart);
         const imageId=book.addImage({buffer,extension:"png"});
-        sheet.addImage(imageId,{tl:{col:1.25,row:base},ext:{width:900,height:378}});
+        sheet.addImage(imageId,{tl:{col:1.25,row:base+0.3},ext:{width:900,height:378}});
         sheet.getRow(base+19).height=15;
       }
       sheet.headerFooter.oddFooter="&LCHALIN03 • Source-backed management charts&RPage &P of &N";
-      sheet.pageSetup={paperSize:9,orientation:"landscape",fitToPage:true,
-        fitToWidth:1,fitToHeight:1};
-      // Each pair has its own print area, so the printer cannot slice a
-      // rendered chart between sheets. Excel fits each area independently.
-      sheet.pageSetup.printArea=Array.from({length:Math.ceil(Math.min(charts.length,8)/2)},(_,i)=>
-        "A"+(i===0?1:6+i*40)+":L"+(5+Math.min((i+1)*2,Math.min(charts.length,8))*20)).join("&&");
+      sheet.pageSetup={paperSize:9,orientation:"landscape",fitToPage:false,scale:70};
+      // Fixed scale allows manual row breaks to stay effective in both Excel
+      // and spreadsheet renderers. Each 40-row chart pair fits on A4.
+      const chartCount=Math.min(charts.length,8);
+      sheet.pageSetup.printArea="A1:L"+(5+chartCount*20);
+      for(let i=2;i<chartCount;i+=2)sheet.getRow(5+i*20).addPageBreak();
     }
 
     if (charts.length) await addPresentationCharts();

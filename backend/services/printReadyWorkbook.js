@@ -153,8 +153,11 @@ function preparePrintWorksheet(sheet,continuations=[]){
  const margins={left:0.28,right:0.28,top:0.42,bottom:0.42,header:0.16,footer:0.17};
  sheet.pageSetup={...old,paperSize:9,orientation,fitToPage:true,fitToWidth,fitToHeight:0,
   margins,scale:undefined,horizontalDpi:300,verticalDpi:300,horizontalCentered:true,verticalCentered:false,showGridLines:false,blackAndWhite:false,draft:false,
-  pageOrder:"downThenOver",printArea:chartOnly&&String(old.printArea||"").includes("&&")?old.printArea:"A1:"+sheet.getColumn(lastCol).letter+lastRow};
- if(chartOnly&&old.fitToHeight===1)sheet.pageSetup.fitToHeight=1;
+  pageOrder:"downThenOver",printArea:"A1:"+sheet.getColumn(lastCol).letter+lastRow};
+ if(chartOnly&&old.fitToPage===false&&old.scale){
+  sheet.pageSetup.fitToPage=false;sheet.pageSetup.scale=old.scale;
+  delete sheet.pageSetup.fitToWidth;delete sheet.pageSetup.fitToHeight;
+ }
  if(cover){delete sheet.pageSetup.printTitlesRow;delete sheet.pageSetup.printTitlesColumn;}
  if(header){
   const previous=String(old.printTitlesRow||sheet.printTitlesRow||"").match(/^(\d+):(\d+)$/);
