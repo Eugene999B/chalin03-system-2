@@ -17,8 +17,19 @@ function buildPrintReportDocx({title,description="",branch="",period="",periodBa
  const body=[paragraph("CHALIN 03 COMPANY LIMITED",{bold:true,color:"173B68",size:11}),paragraph(title,{heading:1}),paragraph(description,{size:10})];
  if(periodBanner)body.push(gridTable([{header:true,cells:[{value:periodBanner}]}],{landscape}));
  const meta=[["Store",branch],["Period",period],["Prepared by",generatedBy],["Generated",generated],...metadata].filter(([,v])=>v!==undefined&&v!==null&&String(v)!=="");
- if(meta.length)body.push(gridTable(meta.map(([label,value])=>({cells:[{value:label,bold:true},{value}]})),{landscape,weights:[1,3],headerCount:0}));
- if(metrics.length){body.push(paragraph("Summary and controls",{heading:2}));body.push(gridTable([{header:true,cells:[{value:"Measure"},{value:"Recorded value"}]},...metrics.map(([label,value])=>({cells:[{value:label},{value:typeof value==="number"?value.toLocaleString("en-GH",{maximumFractionDigits:6}):String(value??""),numeric:typeof value==="number"}]}))],{landscape,weights:[2,1]}));}
+ if(meta.length){
+  const lines=[];for(let i=0;i<meta.length;i+=2){const a=meta[i],b=meta[i+1]||["",""];lines.push({cells:[{value:a[0],bold:true},{value:a[1]},{value:b[0],bold:true},{value:b[1]}]});}
+  body.push(gridTable(lines,{landscape,weights:[1,2,1,2],headerCount:0}));
+ }
+ if(metrics.length){
+  body.push(paragraph("Summary and controls",{heading:2}));
+  const pairs=[];for(let i=0;i<metrics.length;i+=2){
+   const a=metrics[i],b=metrics[i+1]||["",""];
+   const pair=([label,value])=>[{value:label},{value:typeof value==="number"?value.toLocaleString("en-GH",{minimumFractionDigits:/\(GHS\)/.test(label)?2:0,maximumFractionDigits:6}):String(value??""),numeric:typeof value==="number"}];
+   pairs.push({cells:[...pair(a),...pair(b)]});
+  }
+  body.push(gridTable([{header:true,cells:[{value:"Measure"},{value:"Recorded value"},{value:"Measure"},{value:"Recorded value"}]},...pairs],{landscape,weights:[2,1,2,1]}));
+ }
  for(const s of sections)body.push(printTables(s.columns,s.rows,{landscape,name:s.name+(s.rows?" ("+s.rows.length+" records)":""),showName:true}));
  if(note)body.push(paragraph(note,{size:9,color:"526A7D"}));
  return pack(body,landscape);

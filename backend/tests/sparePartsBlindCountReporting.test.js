@@ -131,7 +131,12 @@ test("Native Excel report preserves signed numeric cost, exact zero, blank count
   assert.equal(detail.getCell("G3").value,300.75);
   assert.match(detail.getCell("G2").numFmt,/0\.00/);
   assert.match(detail.getCell("D4").numFmt,/;0$/);
-  assert.equal(wb.getWorksheet("Presentation Charts").getImages().length,6);
+  const charts=wb.getWorksheet("Presentation Charts");
+  assert.equal(charts.getImages().length,6);
+  assert.equal(charts.pageSetup.fitToPage,false);
+  assert.equal(charts.pageSetup.scale,70);
+  assert.match(require("./printFixtureUnzip").readPart(buffer,"xl/worksheets/sheet"+charts.id+".xml"),/<rowBreaks count="2" manualBreakCount="2">/);
+  assert.equal(wb.getWorksheet("Visual Analysis").state,"hidden");
   assert.ok(wb.getWorksheet("Category analysis"));
   assert.ok(wb.getWorksheet("Not Counted"));
   assert.ok(wb.getWorksheet("Financial and count totals"));
@@ -169,7 +174,7 @@ test("PDF has designed chart pages and all supporting evidence; CSV retains the 
   assert.equal(headers["content-type"],"application/pdf");
   assert.ok(buffer.length>16000);
   const pageCount=(buffer.toString("latin1").match(/\/Type \/Page\b/g)||[]).length;
-  assert.ok(pageCount>=9 && pageCount<=20, "Report should not create footer-only pages: "+pageCount);
+  assert.ok(pageCount>=4 && pageCount<=12, "Compact report must preserve charts and evidence without unnecessary pages: "+pageCount);
   const csv=(await bytes("csv")).buffer.toString();
   assert.match(csv,/SECTION: All items/);
   assert.match(csv,/"Hydraulic filter".*"-300\.75"/);
