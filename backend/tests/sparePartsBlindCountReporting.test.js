@@ -165,7 +165,7 @@ test("Word report is genuine DOCX with charts, review evidence and financial ana
   assert.match(xml,/Signed Cost Diff/);
   assert.match(xml,/Business impact and actions/);
   assert.match(xml,/-300\.75/);
-  assert.match(xml,/Opening snapshot is the variance baseline/);
+  assert.match(xml,/save-time snapshot/);
   assert.match(xml,/w:orient="landscape"/);
 });
 test("PDF has designed chart pages and all supporting evidence; CSV retains the full ledger",async()=>{
@@ -179,4 +179,25 @@ test("PDF has designed chart pages and all supporting evidence; CSV retains the 
   assert.match(csv,/SECTION: All items/);
   assert.match(csv,/"Hydraulic filter".*"-300\.75"/);
   assert.match(csv,/"Uncounted seal".*"Not Counted"/);
+});
+
+test("Saved physical quantities follow posted net stock movement exactly once, with original evidence retained",()=>{
+ const line=analyzeLine(item(11,{expected_qty:15,counted_qty:10,system_qty_at_save:10,system_qty_at_submit:7}));
+ assert.deepEqual([line.opening_system,line.raw_physical,line.movement_since_save,line.actual,line.expected,line.variance],[15,10,-3,7,7,0]);
+ assert.equal(line.movement_tracked,true);
+ const shortage=analyzeLine(item(12,{expected_qty:15,counted_qty:8,system_qty_at_save:10,system_qty_at_submit:7}));
+ assert.deepEqual([shortage.actual,shortage.expected,shortage.variance,shortage.shortage_qty],[5,7,-2,2]);
+ const returnLine=analyzeLine(item(13,{counted_qty:8,system_qty_at_save:10,system_qty_at_submit:12}));
+ assert.deepEqual([returnLine.actual,returnLine.variance],[10,-2]);
+ const blank=analyzeLine(item(14,{counted_qty:null,system_qty_at_save:10,system_qty_at_submit:7}));
+ assert.equal(blank.actual,null);assert.equal(blank.variance,null);
+ const legacy=analyzeLine(item(15,{counted_qty:10,system_qty_at_submit:7}));
+ assert.equal(legacy.actual,10);assert.equal(legacy.movement_baseline_missing,true);
+ const negative=analyzeLine(item(16,{counted_qty:0,system_qty_at_save:10,system_qty_at_submit:7}));
+ assert.equal(negative.actual,-3);assert.equal(negative.negative_adjusted_count,true);
+ const s=analyzeLines([line,shortage].map((r,i)=>item(i+1,{expected_qty:15,counted_qty:r.raw_physical,system_qty_at_save:10,system_qty_at_submit:7}))).summary;
+ assert.equal(s.shortage_units,2);assert.equal(s.expected_units,14);assert.equal(s.counted_units,12);assert.equal(s.movement_tracked_items,2);
+ const cfg=buildCountReport(session,[item(1,{counted_qty:10,system_qty_at_save:10,system_qty_at_submit:7})],"pdf","Fixture");
+ const movement=cfg.sections.find(x=>x.name==="Count Drift Review");
+ assert.equal(movement.rows[0].raw_physical,10);assert.equal(movement.rows[0].actual,7);
 });

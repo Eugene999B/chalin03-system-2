@@ -242,3 +242,9 @@ html[data-chalin-theme="dark"] .blind-page .blind-stat.positive strong{color:var
 .blind-share-select{display:flex;align-items:center;gap:8px;min-width:0;flex-wrap:wrap}
 .blind-share-select select{flex:1;min-width:140px}
 @media(max-width:550px){.blind-privacy-head>.blind-share-action{width:100%}.blind-share-select>.blind-share-action{width:100%}.blind-privacy{padding:12px}.blind-share-person{padding:9px 10px}}
+
+/* Keep original entry visible; the live projection does not overwrite user input. */
+.blind-live-quantity{display:grid;gap:3px;margin-top:6px;padding:7px 8px;border-radius:7px;background:var(--bc-green-bg);color:var(--bc-pos);font-size:12px;overflow-wrap:anywhere}
+.blind-live-quantity.negative{background:var(--bc-red-bg);color:var(--bc-negative)}
+.blind-table .blind-live-quantity small{color:inherit;margin:0}
+.blind-recount{margin-top:5px;border:1px solid var(--bc-border);border-radius:7px;padding:6px 8px;background:var(--bc-surface);color:var(--bc-accent);font-weight:700;font-size:11px!important;text-align:left}

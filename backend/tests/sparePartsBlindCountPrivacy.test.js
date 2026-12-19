@@ -57,6 +57,8 @@ test("A count is visible only to its owner until submission and specific sharing
     itemReads++;
     return [[{product_id:1,product_name:"Test part",expected_qty:10,counted_qty:8,unit_cost:100,unit_price:150,system_qty_at_submit:10}]];
    }
+   if(sql.startsWith("SELECT id,quantity FROM products"))return [[{id:1,quantity:10}]];
+   if(sql.startsWith("INSERT INTO spare_parts_blind_count_entry_basis")){writes.push(sql);return [{affectedRows:1}];}
    if(sql.startsWith("UPDATE spare_parts_blind_count_items")){
     writes.push(sql);return [{affectedRows:1}];
    }
@@ -82,6 +84,8 @@ test("A count is visible only to its owner until submission and specific sharing
  assert.equal(r.payload.session.is_owner,true);assert.equal(r.payload.session.can_edit,true);
  assert.equal(r.payload.items[0].expected_qty,undefined);
  assert.equal(r.payload.items[0].unit_cost,undefined);
+ assert.equal(r.payload.items[0].system_qty_at_save,undefined);
+ assert.equal(r.payload.items[0].system_qty_now,undefined);
  const before=itemReads;
  for(const role of ["admin","manager","auditor"]){
    assert.equal((await call("get","/:id",{id:6,role})).code,404);
@@ -174,6 +178,7 @@ test("Private count schema is created by the guarded predeploy and never rewrite
  const fields={
    spare_parts_blind_counts:["id","branch_id","status","created_by","submitted_by","reviewed_by"],
    spare_parts_blind_count_items:["count_id","product_id","counted_qty","expected_qty"],
+   spare_parts_blind_count_entry_basis:["count_id","product_id","system_qty_at_save","captured_at"],
    spare_parts_blind_count_shares:["id","count_id","viewer_id","granted_by","granted_at","revoked_by","revoked_at"]
  };
  const columns=Object.entries(fields).flatMap(([TABLE_NAME,v])=>v.map(COLUMN_NAME=>({TABLE_NAME,COLUMN_NAME})));

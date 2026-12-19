@@ -49,5 +49,28 @@ test("disposable MySQL: real owner-scoped reads, grants, revocation and idempote
   r=await request("get","/",{id:3,role:"admin"});assert.equal(r.payload.sessions.length,0);
   const [[row]]=await db.query("SELECT status,reviewed_by FROM spare_parts_blind_counts WHERE id=?",[second.insertId]);
   assert.equal(row.status,"reviewed");assert.equal(row.reviewed_by,3);
+  // Disposable fixture: a posted sale changes products.quantity. The blind
+  // count reads that committed movement without changing the recorded stock.
+  const [product]=await db.query("INSERT INTO products(branch_id,name,quantity,cost_price,selling_price) VALUES(1,'Movement test part',10,100,150)");
+  const pid=product.insertId;
+  const [moving]=await db.query("INSERT INTO spare_parts_blind_counts(branch_id,title,status,created_by) VALUES(1,'Movement fixture','draft',2)");
+  const cid=moving.insertId;
+  await db.query("INSERT INTO spare_parts_blind_count_items(count_id,product_id,product_name,expected_qty,unit_cost,unit_price) VALUES(?,?,'Movement test part',10,100,150)",[cid,pid]);
+  const save=qty=>request("put","/:id/entries",{countId:cid,body:{entries:[{product_id:pid,counted_qty:qty}]}});
+  const read=()=>request("get","/:id",{countId:cid});
+  assert.equal((await save(10)).code,200);
+  await db.query("UPDATE products SET quantity=quantity-3 WHERE id=?",[pid]);
+  r=await read();assert.equal(r.payload.items[0].counted_qty,10);assert.equal(r.payload.items[0].adjusted_counted_qty,7);assert.equal(r.payload.items[0].recorded_movement_since_save,-3);assert.equal(r.payload.items[0].system_qty_at_save,undefined);assert.equal(r.payload.items[0].system_qty_now,undefined);
+  r=await read();assert.equal(r.payload.items[0].adjusted_counted_qty,7,"reads must never apply a sale twice");
+  await db.query("UPDATE products SET quantity=quantity+1 WHERE id=?",[pid]);
+  assert.equal((await read()).payload.items[0].adjusted_counted_qty,8);
+  assert.equal((await save(8)).code,200);
+  await db.query("UPDATE products SET quantity=quantity-2 WHERE id=?",[pid]);
+  assert.equal((await request("post","/:id/submit",{countId:cid})).code,200);
+  r=await read();assert.equal(r.payload.analysis.lines[0].raw_physical,8);assert.equal(r.payload.analysis.lines[0].actual,6);assert.equal(r.payload.analysis.lines[0].variance,0);
+  await db.query("UPDATE products SET quantity=quantity-1 WHERE id=?",[pid]);
+  r=await read();assert.equal(r.payload.analysis.lines[0].actual,6,"submitted count must stay frozen");
+  const [[current]]=await db.query("SELECT quantity FROM products WHERE id=?",[pid]);assert.equal(current.quantity,5);
+
  }finally{await db.end()}
 });
