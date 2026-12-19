@@ -1,0 +1,10 @@
+"use strict";
+const router=require("express").Router(),s=require("../services/financeStaffInvitationService");
+const {invitationFeedback}=require("../services/staffInvitationSmsService");
+router.use((req,res,next)=>s.isFinanceAdmin(req.user)?next():res.status(403).json({message:"Installment administrator access required."}));
+const route=fn=>async(req,res)=>{try{return await fn(req,res);}catch(e){if(!e.statusCode)console.error("Installment staff operation failed:",e.code||e.name);return res.status(e.statusCode||500).json({message:e.statusCode?e.message:"Staff operation could not be completed."});}};
+router.get("/",route(async(req,res)=>res.json({staff:await s.directory(req.user),role_templates:s.roles().filter(r=>s.permittedRole(req.user,r.code))})));
+router.post("/",route(async(req,res)=>res.status(201).json(await s.prepare(req.user,req.body||{}))));
+router.post("/:id/invite",route(async(req,res)=>{const result=await s.invite(req.user,Number(req.params.id));return res.json({...result,message:invitationFeedback(result)});}));
+router.patch("/:id",route(async(req,res)=>res.json(await s.update(req.user,Number(req.params.id),req.body||{}))));
+module.exports=router;

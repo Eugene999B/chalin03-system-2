@@ -255,12 +255,12 @@ function interpretArkeselReport(providerMessageId, reportEntry) {
   }
 
   const providerStatus = String(
-    entry.status ||
+    entry.delivery_status ||
+      entry.deliveryStatus ||
       entry.message_status ||
       entry.messageStatus ||
-      entry.delivery_status ||
-      entry.deliveryStatus ||
       entry.sms_status ||
+      entry.status ||
       entry.state ||
       ""
   ).trim();
@@ -284,11 +284,9 @@ function interpretArkeselReport(providerMessageId, reportEntry) {
       lookup_error: true,
       terminal_lookup_failure: terminalLookupFailure,
       provider_status: providerStatus || "error",
-      normalized_status: terminalLookupFailure
-        ? "failed"
-        : "delivery_unknown",
+      normalized_status: "delivery_unknown",
       status_reason: terminalLookupFailure
-        ? `Automatic Arkesel status check: Not sent (${
+        ? `Arkesel reference not found; submission remains unverified (${
             providerMessage || "message does not exist"
           }).`
         : `Automatic Arkesel status check could not confirm delivery: ${
@@ -565,6 +563,42 @@ function startSmsDeliveryStatusSync({
     };
   }
 
+  // Optional, read-only production troubleshooting. Never send a message here,
+  // and never write phone numbers, message content, credentials or raw reports to logs.
+  async function diagnoseConfiguredRecord(){
+    const id=Number(process.env.SMS_DIAGNOSTIC_LOG_ID||0);
+    const userId=Number(process.env.SMS_DIAGNOSTIC_USER_ID||0);
+    if(!Number.isSafeInteger(id)||id<1||!Number.isSafeInteger(userId)||userId<1)return;
+    try{
+      const db=database||getDefaultDatabase();
+      const [rows]=await db.execute("SELECT sl.id,sl.status,sl.provider,sl.provider_message_id,sl.recipient_phone,sl.segment_count,sl.sender_id,sl.branch_id,u.login_phone_normalized,u.phone,a.username actor_username,a.phone actor_phone,a.login_phone_normalized actor_login_phone,u.username target_username FROM sms_log sl JOIN users u ON u.id=? LEFT JOIN users a ON a.id=sl.sent_by WHERE sl.id=? AND sl.source_reference LIKE 'staff-account-%' LIMIT 1",[userId,id]);
+      const row=rows[0];
+      if(!row){logger.info("SMS diagnostic "+JSON.stringify({log_id:id,found:false}));return;}
+      const normalize=require("./smsService").normalizeGhanaPhone;
+      const destination=normalize(row.recipient_phone);
+      const evidence={log_id:id,stored_status:row.status,provider:row.provider,has_reference:Boolean(row.provider_message_id),matches_registered_phone:Boolean(destination&&destination===(normalize(row.login_phone_normalized)||normalize(row.phone))),expected_account_is_actor:String(row.actor_username||"").toLowerCase()===String(process.env.SMS_DIAGNOSTIC_USERNAME||"").toLowerCase(),expected_account_is_target:String(row.target_username||"").toLowerCase()===String(process.env.SMS_DIAGNOSTIC_USERNAME||"").toLowerCase(),expected_phone_is_destination:Boolean(destination&&destination===normalize(process.env.SMS_DIAGNOSTIC_PHONE)),actor_phone_matches_expected:Boolean(normalize(process.env.SMS_DIAGNOSTIC_PHONE)&&normalize(process.env.SMS_DIAGNOSTIC_PHONE)===(normalize(row.actor_login_phone)||normalize(row.actor_phone)))};
+      if(String(row.provider||"").toLowerCase()==="arkesel"&&row.provider_message_id){
+        const reports=await fetchArkeselMessageReports({messageIds:[row.provider_message_id],config:getSmsDeliverySyncConfig(),fetchImpl});
+        const report=interpretArkeselReport(row.provider_message_id,reports.data?.[row.provider_message_id]);
+        evidence.report_available=report.has_report;
+        evidence.lookup_error=report.lookup_error;
+        evidence.provider_report_status=report.normalized_status;
+      }
+      evidence.segments=Number(row.segment_count);
+      const [manual]=await db.execute("SELECT id,status,provider,provider_message_id,segment_count,sender_id FROM sms_log WHERE branch_id=? AND recipient_phone=? AND source_reference LIKE 'team-sms:%' AND id>? AND LOWER(TRIM(message))='hi' ORDER BY id DESC LIMIT 1",[row.branch_id,row.recipient_phone,id]);
+      const comparison=manual[0];
+      if(comparison){
+        evidence.manual={log_id:comparison.id,stored_status:comparison.status,segments:Number(comparison.segment_count),same_provider:comparison.provider===row.provider,same_sender:comparison.sender_id===row.sender_id,has_reference:Boolean(comparison.provider_message_id)};
+        if(String(comparison.provider||"").toLowerCase()==="arkesel"&&comparison.provider_message_id){
+          const reports=await fetchArkeselMessageReports({messageIds:[comparison.provider_message_id],config:getSmsDeliverySyncConfig(),fetchImpl});
+          const report=interpretArkeselReport(comparison.provider_message_id,reports.data?.[comparison.provider_message_id]);
+          evidence.manual.provider_report_status=report.normalized_status;
+        }
+      }
+      logger.info("SMS diagnostic "+JSON.stringify(evidence));
+    }catch(error){logger.warn("SMS diagnostic failed "+JSON.stringify({log_id:id,error:error.code||error.name}));}
+  }
+
   const runSync = () =>
     syncSmsDeliveryStatuses({
       database,
@@ -573,7 +607,7 @@ function startSmsDeliveryStatusSync({
       logger,
     });
 
-  initialTimer = setTimeout(runSync, config.deliveryPollInitialDelayMs);
+  initialTimer = setTimeout(()=>{void diagnoseConfiguredRecord();void runSync();}, config.deliveryPollInitialDelayMs);
   intervalTimer = setInterval(runSync, config.deliveryPollIntervalMs);
 
   if (typeof initialTimer.unref === "function") initialTimer.unref();
@@ -603,4 +637,5 @@ module.exports = {
   startSmsDeliveryStatusSync,
   stopSmsDeliveryStatusSync,
   syncSmsDeliveryStatuses,
+  updateAutomaticStatus,
 };

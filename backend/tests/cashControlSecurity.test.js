@@ -95,10 +95,12 @@ test("Daily Closing summary calculations support transactional reconciliation", 
 const returnsSource = read("routes/returnRoutes.js");
 const exportSource = read("routes/exportRoutes.js");
 
-test("Financial returns require exact refund channel and independent approval", () => {
+test("Financial returns require exact refund channel and protected approval", () => {
   assert.match(returnsSource, /allowedReturnTypes = new Set\(\["stock_only", "refund"\]\)/);
-  assert.match(returnsSource, /Refund approver must be an active administrator or manager/);
-  assert.match(returnsSource, /cannot approve the same financial refund/);
+  assert.match(returnsSource, /Refunds require an administrator or an authorized manager/);
+  assert.match(returnsSource, /const samePerson = Number\(approver\.id\) === Number\(currentUserId\)/);
+  assert.match(returnsSource, /samePerson && approverRole !== "admin"/);
+  assert.match(returnsSource, /Only an Administrator or a Manager with verified Approval Centre confirmation/);
   assert.match(returnsSource, /refund_reference/);
   assert.match(returnsSource, /markClosingStale/);
   assert.match(migrationSource, /refund_method.*ENUM\('none','cash','momo','bank','other'\)/s);
@@ -234,7 +236,8 @@ test("Manual boss summary uses the official saved Daily Closing snapshot", () =>
 });
 
 test("Daily Closing and new sales serialize on the selected store row", () => {
-  assert.match(dailyClosingSource, /SELECT id FROM branches WHERE id = \? LIMIT 1 FOR UPDATE/);
+  assert.match(dailyClosingSource, /await lockStoreWrite\(connection, req, "daily_closing"\)/);
+  assert.match(read("services/storeApprovalService.js"), /SELECT id FROM branches WHERE id = \? AND is_active = 1 LIMIT 1 FOR UPDATE/);
   assert.match(salesSource, /Serialize new sales against Daily Closing/);
   assert.match(salesSource, /SELECT id FROM branches WHERE id = \? LIMIT 1 FOR UPDATE/);
   assert.match(dailyClosingSource, /calculateClosingSummary\([\s\S]*cashControls,[\s\S]*connection/);

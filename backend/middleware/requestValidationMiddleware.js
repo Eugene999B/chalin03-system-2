@@ -8,6 +8,8 @@ function validateRequest(validator) {
       params: req.params,
       query: req.query,
       body: req.body,
+      // Only server-side validated operational execution middleware sets this.
+      approvalExecution: req.approvalExecution,
     });
 
     if (!result || result.ok !== true) {

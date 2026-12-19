@@ -1,0 +1,44 @@
+name: Owner Debt MySQL Integration
+on:
+  push:
+    branches: ['agent/dec12-owner-report-hotfix']
+  pull_request:
+    branches: [main, production]
+    paths:
+      - 'backend/services/ownerDebtReportService.js'
+      - 'backend/routes/ownerDebtPortfolioRoutes.js'
+      - 'backend/tests/ownerDebtReportMysql.test.js'
+permissions:
+  contents: read
+jobs:
+  owner-debt-mysql:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    services:
+      mysql:
+        image: mysql:8.4
+        env:
+          MYSQL_ROOT_PASSWORD: owner_ci_root_fixture
+          MYSQL_DATABASE: owner_ci_fixture
+          MYSQL_USER: owner_ci
+          MYSQL_PASSWORD: owner_ci_fixture
+        ports:
+          - 3306:3306
+        options: >-
+          --health-cmd="mysqladmin ping --silent"
+          --health-interval=10s
+          --health-timeout=5s
+          --health-retries=15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: backend/package-lock.json
+      - working-directory: backend
+        run: npm ci
+      - working-directory: backend
+        env:
+          OWNER_DEBT_DISPOSABLE_MYSQL: 'true'
+        run: node --test tests/ownerDebtReportMysql.test.js
