@@ -131,7 +131,11 @@ test("Native Excel report preserves signed numeric cost, exact zero, blank count
   assert.equal(detail.getCell("G3").value,300.75);
   assert.match(detail.getCell("G2").numFmt,/0\.00/);
   assert.match(detail.getCell("D4").numFmt,/;0$/);
-  assert.equal(wb.getWorksheet("Presentation Charts").getImages().length,6);
+  const charts=wb.getWorksheet("Presentation Charts");
+  assert.equal(charts.getImages().length,6);
+  assert.equal(charts.pageSetup.fitToHeight,1);
+  assert.equal(charts.pageSetup.printArea.split("&&").length,3);
+  assert.equal(wb.getWorksheet("Visual Analysis").state,"hidden");
   assert.ok(wb.getWorksheet("Category analysis"));
   assert.ok(wb.getWorksheet("Not Counted"));
   assert.ok(wb.getWorksheet("Financial and count totals"));

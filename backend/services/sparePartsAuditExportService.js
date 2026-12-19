@@ -487,8 +487,11 @@ async function sendAuditExport(res, config) {
       }
       sheet.headerFooter.oddFooter="&LCHALIN03 • Source-backed management charts&RPage &P of &N";
       sheet.pageSetup={paperSize:9,orientation:"landscape",fitToPage:true,
-        fitToWidth:1,fitToHeight:0};
-      sheet.pageSetup.printArea="A1:L"+(4+Math.min(charts.length,8)*20);
+        fitToWidth:1,fitToHeight:1};
+      // Each pair has its own print area, so the printer cannot slice a
+      // rendered chart between sheets. Excel fits each area independently.
+      sheet.pageSetup.printArea=Array.from({length:Math.ceil(Math.min(charts.length,8)/2)},(_,i)=>
+        "A"+(i===0?1:6+i*40)+":L"+(5+Math.min((i+1)*2,Math.min(charts.length,8))*20)).join("&&");
     }
 
     if (charts.length) await addPresentationCharts();
