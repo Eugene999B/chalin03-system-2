@@ -1700,10 +1700,10 @@ async function recordStockMovement(req) {
         notes,
       } = req.validated.body;
 
-      if (!["increase", "decrease", "set"].includes(adjustment_type)) {
+      if (adjustment_type !== "increase") {
         return storeResult(400, {
           status: "error",
-          message: "Adjustment type must be increase, decrease, or set.",
+          message: "Stock reductions and exact-stock adjustments are temporarily disabled. Only stock increases are permitted.",
         });
       }
 

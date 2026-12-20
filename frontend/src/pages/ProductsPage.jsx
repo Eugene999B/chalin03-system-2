@@ -1757,8 +1757,8 @@ export default function ProductsPage() {
                     }}
                   >
                     <option value="increase">Increase Stock</option>
-                    <option value="decrease">Decrease Stock</option>
-                    <option value="set">Set Exact Stock</option>
+                    
+                    
                   </select>
                 </label>
 
