@@ -1096,7 +1096,9 @@ router.post(
   requireAuth,
   requireRole("admin", "manager"),
   async (req, res) => {
-    const connection = await pool.getConnection();
+    let connection;
+    let creationLock;
+    let transactionOpen = false;
 
     try {
       const branchId = requireSelectedBranch(req, res);
@@ -1117,7 +1119,7 @@ router.post(
         image_url,
       } = req.body;
 
-      if (!name || !name.trim()) {
+      if (typeof name !== "string" || !name.trim()) {
         return res.status(400).json({
           status: "error",
           message: "Product name is required.",
@@ -1125,6 +1127,8 @@ router.post(
       }
 
       const cleanName = name.trim();
+      const cleanSize = nullIfEmpty(String(size ?? "").trim());
+      const cleanBarcode = nullIfEmpty(String(barcode ?? "").trim());
       const costPrice = toMoney(cost_price);
       const sellingPrice = toMoney(selling_price);
       const productQuantity = toNonNegativeInt(Number(quantity ?? 0));
@@ -1162,7 +1166,43 @@ router.post(
         });
       }
 
+      connection = await pool.getConnection();
+      // Serialize creates per branch, including concurrent requests from different
+      // app processes. The lock requires no schema change and protects blank barcodes.
+      creationLock = `chalin03:product-create:${branchId}`;
+      const [locks] = await connection.query("SELECT GET_LOCK(?, 5) AS acquired", [creationLock]);
+      if (Number(locks[0]?.acquired) !== 1) {
+        return res.status(503).json({
+          status: "error",
+          message: "Product creation is busy. Please try again shortly.",
+        });
+      }
+
       await connection.beginTransaction();
+      transactionOpen = true;
+
+      // Product identity is branch + name + size. Distinct nonempty barcodes can
+      // represent distinct variants; a missing barcode must not bypass this check.
+      const [existing] = await connection.query(
+        `SELECT id FROM products
+         WHERE branch_id = ? AND is_active = TRUE
+           AND LOWER(TRIM(name)) = LOWER(TRIM(?))
+           AND LOWER(TRIM(COALESCE(size, ''))) = LOWER(TRIM(COALESCE(?, '')))
+           AND (? IS NULL OR NULLIF(TRIM(barcode), '') IS NULL
+                OR LOWER(TRIM(barcode)) = LOWER(TRIM(?)))
+         ORDER BY id LIMIT 1`,
+        [branchId, cleanName, cleanSize, cleanBarcode, cleanBarcode]
+      );
+      if (existing.length) {
+        await connection.rollback();
+        transactionOpen = false;
+        return res.status(409).json({
+          status: "error",
+          code: "DUPLICATE_PRODUCT",
+          message: "An active product with this name and size already exists in this store. Use the existing product to record incoming stock or verify its barcode.",
+          existing_product_id: existing[0].id,
+        });
+      }
 
       const [result] = await connection.query(
         `INSERT INTO products (
@@ -1182,13 +1222,13 @@ router.post(
         [
           branchId,
           cleanName,
-          nullIfEmpty(size),
+          cleanSize,
           nullIfEmpty(category),
           costPrice,
           sellingPrice,
           productQuantity,
           lowStockThreshold,
-          nullIfEmpty(barcode),
+          cleanBarcode,
           nullIfEmpty(image_url),
           req.user.id,
         ]
@@ -1244,13 +1284,15 @@ router.post(
         severity: "notice",
       });
 
-      await connection.commit();
-      if(directPricing && priceFields.length)await notifyPriceChange({branchId,actorId:req.user.id,message:(req.user.full_name||req.user.username||"Administrator")+" changed "+cleanName+": "+changeSummary(priorPrice,nextPrice)});
-
-      const [products] = await pool.query(
+      // Read the new product on this connection BEFORE committing. Never perform
+      // a fallible follow-up query or price-change notification after the commit.
+      const [products] = await connection.query(
         `SELECT * FROM products WHERE id = ? AND branch_id = ? LIMIT 1`,
         [result.insertId, branchId]
       );
+      if (!products[0]) throw new Error("Created product could not be read");
+      await connection.commit();
+      transactionOpen = false;
 
       return res.status(201).json({
         status: "success",
@@ -1262,7 +1304,15 @@ router.post(
         product: products[0],
       });
     } catch (error) {
-      await connection.rollback();
+      if (transactionOpen && connection) {
+        try {
+          await connection.rollback();
+        } catch (rollbackError) {
+          console.error("Create product rollback error:", rollbackError);
+          connection.destroy();
+          connection = null;
+        }
+      }
       console.error("Create product error:", error);
 
       if (error.code === "ER_DUP_ENTRY") {
@@ -1277,7 +1327,19 @@ router.post(
         message: "Something went wrong while creating the product.",
       });
     } finally {
-      connection.release();
+      if (connection) {
+        if (creationLock) {
+          try {
+            await connection.query("SELECT RELEASE_LOCK(?)", [creationLock]);
+          } catch (lockError) {
+            console.error("Create product lock release error:", lockError);
+            // A pooled connection must not retain a session-level advisory lock.
+            connection.destroy();
+            connection = null;
+          }
+        }
+        if (connection) connection.release();
+      }
     }
   }
 );
