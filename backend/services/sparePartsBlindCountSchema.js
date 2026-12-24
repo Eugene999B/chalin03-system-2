@@ -30,6 +30,14 @@ const SCHEMA=Object.freeze([
       ") ENGINE=InnoDB DEFAULT CHARSET=utf8mb4"
   ].join(" "),
   [
+      "CREATE TABLE IF NOT EXISTS spare_parts_blind_count_entry_basis (",
+      "count_id BIGINT UNSIGNED NOT NULL,product_id INT NOT NULL,",
+      "system_qty_at_save INT NOT NULL,captured_at DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),",
+      "PRIMARY KEY (count_id,product_id),",
+      "CONSTRAINT fk_blind_entry_basis_item FOREIGN KEY (count_id,product_id) REFERENCES spare_parts_blind_count_items(count_id,product_id) ON DELETE CASCADE",
+      ") ENGINE=InnoDB DEFAULT CHARSET=utf8mb4"
+  ].join(" "),
+  [
       "CREATE TABLE IF NOT EXISTS spare_parts_blind_count_shares (",
       "id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,",
       "count_id BIGINT UNSIGNED NOT NULL,viewer_id INT NOT NULL,",
@@ -41,5 +49,5 @@ const SCHEMA=Object.freeze([
       ") ENGINE=InnoDB DEFAULT CHARSET=utf8mb4"
   ].join(" "),
 ]);
-const TABLES=Object.freeze(["spare_parts_blind_counts","spare_parts_blind_count_items","spare_parts_blind_count_shares"]);
+const TABLES=Object.freeze(["spare_parts_blind_counts","spare_parts_blind_count_items","spare_parts_blind_count_entry_basis","spare_parts_blind_count_shares"]);
 module.exports={SCHEMA,TABLES};

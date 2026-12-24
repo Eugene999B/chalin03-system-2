@@ -19,7 +19,7 @@ test("personal count workspace separates ownership and shared reports; only owne
    localStorage.setItem("chalin03_token","synthetic-private-count");
    localStorage.setItem("chalin03_user",JSON.stringify(account));
  },user);
- let granted=false,sharedRevoked=false,savedQuantity=null;
+ let granted=false,sharedRevoked=false,savedQuantity=null,movement=0;
  let entryWrites=0,submissions=0;
  const person={user_id:25,name:"Fixture Auditor",role:"auditor"};
  await page.route("http://api.test/api/**",async route=>{
@@ -55,7 +55,8 @@ test("personal count workspace separates ownership and shared reports; only owne
    return response(route,{status:"success",session:{...record,is_owner:Boolean(record.is_owner),
     can_edit:record===draft,can_manage_sharing:record===submitted,can_review:record!==draft,
     review_mode:record===submitted?"self":"independent",submitted_at:record===draft?null:at,
-    submitted_by_name:record.created_by_name},items:[{product_id:1,name:"Test part",category:"Test",counted_qty:record===draft?savedQuantity:2}]});
+    submitted_by_name:record.created_by_name},items:[{product_id:1,name:"Test part",category:"Test",counted_qty:record===draft?savedQuantity:2,
+    ...(record===draft&&savedQuantity!==null?{movement_tracked:true,adjusted_counted_qty:savedQuantity+movement,recorded_movement_since_save:movement}:{} )}]});
   }
   return response(route,{status:"success",summary:{},data:[],rows:[],notifications:[]});
  });
@@ -106,6 +107,12 @@ test("personal count workspace separates ownership and shared reports; only owne
  await expect(save).toBeDisabled();
  await toggle.click();
  await expect(toggle).toContainText("0 unsaved changes");
+ movement=-3;
+ await page.evaluate(()=>window.dispatchEvent(new Event("focus")));
+ await expect(page.getByText("Adjusted count: 4",{exact:true})).toBeVisible();
+ await expect(quantity).toHaveValue("7");
+ await expect(toggle).toContainText("0 unsaved changes");
+ expect(entryWrites).toBe(1);
  await page.getByRole("button",{name:/My submitted count/}).click();
  await expect(page.getByRole("button",{name:"Approve my stock count"})).toBeDisabled(); // approval notes required
  await page.getByRole("button",{name:"Manage access"}).click();

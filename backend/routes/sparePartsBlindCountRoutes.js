@@ -5,6 +5,7 @@ const {requireRole}=require("../middleware/roleMiddleware");
 const {requirePermission}=require("../middleware/permissionMiddleware");
 const countAccess=require("../services/sparePartsBlindCountAccess");
 const {SCHEMA}=require("../services/sparePartsBlindCountSchema");
+const {projectCount}=require("../services/sparePartsBlindCountMovement");
 const {COUNT_PERMISSION,COUNT_ROLES,ownsCount,isSubmitted,hasCountAccess}=countAccess;
 const {analyzeLines,exportCount,validInt}=require("../services/sparePartsBlindCountAnalysis");
 const {isSelfReview,canReviewBlindCount,storedReviewMode}=require("../services/sparePartsBlindCountReviewPolicy");
@@ -36,16 +37,23 @@ async function session(db,id,branch,userId,{lock=false,ownerOnly=false}={}){
  // revoke and review serialize on that same count row.
  return await hasCountAccess(db,count,userId,{ownerOnly,lock})?count:null;
 }
-async function items(db,id){
- const [rows]=await db.query("SELECT i.* FROM spare_parts_blind_count_items i WHERE i.count_id=? ORDER BY i.product_name,i.product_id",[id]);return rows;
+async function items(db,id,branch,draft=false){
+ const [rows]=await db.query("SELECT i.*,e.system_qty_at_save,e.captured_at AS movement_basis_at"+(draft?",p.quantity AS system_qty_now":"")+
+   " FROM spare_parts_blind_count_items i LEFT JOIN spare_parts_blind_count_entry_basis e ON e.count_id=i.count_id AND e.product_id=i.product_id"+
+   (draft?" LEFT JOIN products p ON p.id=i.product_id AND p.branch_id=?":"")+
+   " WHERE i.count_id=? ORDER BY i.product_name,i.product_id",draft?[branch,id]:[id]);return rows;
 }
 function view(item,reveal){
+ const projected=projectCount(item.counted_qty,item.system_qty_at_save,reveal?item.system_qty_at_submit:item.system_qty_now);
  const common={product_id:item.product_id,name:item.product_name,
    barcode:item.barcode||"",category:item.category||"",size:item.product_size||"",
-   counted_qty:item.counted_qty};
+   counted_qty:item.counted_qty,adjusted_counted_qty:projected.adjusted,recorded_movement_since_save:projected.movement,
+   movement_tracked:projected.tracked,movement_baseline_missing:projected.entered!==null&&!projected.tracked,
+   adjusted_count_negative:projected.negative};
  if(!reveal)return common;
  return {...common,expected_qty:Number(item.expected_qty),unit_cost:Number(item.unit_cost),
-   unit_price:Number(item.unit_price),system_qty_at_submit:item.system_qty_at_submit};
+   unit_price:Number(item.unit_price),system_qty_at_submit:item.system_qty_at_submit,
+   system_qty_at_save:item.system_qty_at_save,movement_basis_at:item.movement_basis_at};
 }
 router.use((req,res,next)=>{
  res.setHeader("Cache-Control","private, no-store");
@@ -99,8 +107,8 @@ router.get("/:id",async(req,res)=>{
   await ready();const id=idNum(req.params.id);if(!id)return res.status(400).json({status:"error",message:"Invalid stock-count ID."});
   const s=await session(pool,id,storeId(req),actor(req));
   if(!s)return res.status(404).json({status:"error",message:"Stock count was not found in this store."});
-  const all=await items(pool,id);
   const reveal=s.status!=="draft";
+  const all=await items(pool,id,storeId(req),!reveal);
   const owner=ownsCount(s,actor(req));
   const result={status:"success",session:{id:s.id,title:s.title,status:s.status,is_owner:owner,created_by_name:s.created_by_name,can_edit:owner&&!reveal,can_manage_sharing:owner&&reveal,created_at:s.created_at,submitted_at:s.submitted_at,reviewed_at:s.reviewed_at,review_notes:s.review_notes},items:all.map(x=>view(x,reveal)),progress:{total:all.length,counted:all.filter(x=>x.counted_qty!==null).length}};
   if(reveal){
@@ -131,10 +139,19 @@ router.put("/:id/entries",async(req,res)=>{
   const s=await session(db,id,storeId(req),actor(req),{lock:true,ownerOnly:true});
   if(!s){await db.rollback();return res.status(404).json({status:"error",message:"Stock count not found in this store."})}
   if(s.status!=="draft"){await db.rollback();return res.status(409).json({status:"error",message:"Submitted stock counts are immutable. Start a new count for revisions."})}
+  // Serialize with the same product-row locks used by posted inventory transactions.
+  // Save the raw input and its system baseline atomically; never show the baseline
+  // in a draft response. A re-count resets the basis, not the original session.
+  const productIds=list.map(row=>Number(row.product_id)).sort((a,b)=>a-b);
+  const [stocks]=await db.query("SELECT id,quantity FROM products WHERE branch_id=? AND id IN ("+productIds.map(()=>"?").join(",")+") ORDER BY id FOR UPDATE",[storeId(req),...productIds]);
+  const stockById=new Map(stocks.map(row=>[Number(row.id),row.quantity]));
   for(const row of list){
+    const product=Number(row.product_id);
+    if(row.counted_qty!==null&&!stockById.has(product))throw Object.assign(new Error("Product unavailable in this store; recount required."),{statusCode:409});
     const [result]=await db.query("UPDATE spare_parts_blind_count_items SET counted_qty=?,counted_by=?,counted_at=NOW() WHERE count_id=? AND product_id=?",
-      [row.counted_qty===null?null:Number(row.counted_qty),actor(req),id,Number(row.product_id)]);
+      [row.counted_qty===null?null:Number(row.counted_qty),actor(req),id,product]);
     if(result.affectedRows!==1)throw Object.assign(new Error("Unknown product or stale session."),{statusCode:409});
+    if(row.counted_qty!==null)await db.query("INSERT INTO spare_parts_blind_count_entry_basis (count_id,product_id,system_qty_at_save,captured_at) VALUES (?,?,?,NOW(6)) ON DUPLICATE KEY UPDATE system_qty_at_save=VALUES(system_qty_at_save),captured_at=VALUES(captured_at)",[id,product,stockById.get(product)]);
   }
   await db.commit();
   return res.json({status:"success",saved:list.length,message:"Count entries saved. System quantities are still hidden."});
@@ -248,7 +265,7 @@ router.get("/:id/export",async(req,res)=>{
   const s=await session(pool,id,storeId(req),actor(req));
   if(!s)return res.status(404).json({status:"error",message:"Stock count not found in your store."});
   if(s.status==="draft")return res.status(409).json({status:"error",message:"Submit the blind count before downloading variance details."});
-  const all=await items(pool,id);
+  const all=await items(pool,id,storeId(req));
   return await exportCount(res,s,all,req.query.format,req.user?.full_name||req.user?.username);
  }catch(e){console.error("Stock count export",e);if(res.headersSent)return;return res.status(503).json({status:"error",message:"Could not prepare the variance export."})}
 });

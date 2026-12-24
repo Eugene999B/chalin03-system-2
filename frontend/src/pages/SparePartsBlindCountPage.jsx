@@ -87,7 +87,7 @@ function AnalysisDesk({ analysis }) {
   const s = analysis?.summary;
   if (!s) return null;
   return <section className="blind-analysis">
-    <div className="blind-block-title"><div><h3>Reconciliation overview</h3><p>Physical count compared with the frozen opening inventory.</p></div><span className="blind-chip">GHS · Opening cost</span></div>
+    <div className="blind-block-title"><div><h3>Reconciliation overview</h3><p>Adjusted physical quantities compared with the applicable system snapshot.</p></div><span className="blind-chip">GHS · Opening cost</span></div>
     <div className="blind-impact">
       <div className={"blind-net " + tone(s.net_variance_cost)}>
         <span>Net inventory cost difference</span><strong>{signed(s.net_variance_cost, money)}</strong>
@@ -99,10 +99,10 @@ function AnalysisDesk({ analysis }) {
       </div>
     </div>
     <div className="blind-stats">
-      <Stat label="Opening value · counted" value={money(s.opening_counted_cost)} detail={whole(s.expected_units) + " opening units"} />
-      <Stat label="Physical value · counted" value={money(s.physical_counted_cost)} detail={whole(s.counted_units) + " units physically counted"} />
+      <Stat label="System comparison value · counted" value={money(s.comparison_counted_cost??s.opening_counted_cost)} detail={whole(s.expected_units) + " comparison units"} />
+      <Stat label="Adjusted physical value · counted" value={money(s.physical_counted_cost)} detail={whole(s.counted_units) + " units physically counted"} />
       <Stat label="Potential selling-value difference" value={signed(s.net_variance_retail, money)} detail="Not revenue, cash or profit" variant={tone(s.net_variance_retail)} />
-      <Stat label="Gross variance to opening cost" value={percent(s.absolute_variance_cost_pct)} detail="Shortage + overage; counted items only" />
+      <Stat label="Gross variance to comparison value" value={percent(s.absolute_variance_cost_pct)} detail="Shortage + overage; counted items only" />
       <Stat label="Uncounted opening value" value={money(s.uncounted_opening_cost)} detail={whole(s.uncounted) + " items excluded from variance"} variant={s.uncounted ? "warning" : "neutral"} />
       <Stat label="Movement / cost exceptions" value={whole(s.changed_during_count)} detail={whole(s.missing_submit_snapshot) + " missing submit snapshots; " + whole(s.discrepancies_without_cost) + " unvalued discrepancies"} variant="warning" />
     </div>
@@ -237,6 +237,29 @@ function PrivateCountWorkspace() {
     return ()=>{stopped=true;window.removeEventListener("focus",check);document.removeEventListener("visibilitychange",check);window.clearInterval(timer);};
   },[activeId,sharedActive,loadSessions]);
 
+  // Refresh only server-saved quantities and their movement projections.
+  // Never replace unsaved input, search, filters or the currently focused field.
+  const trackDraft=Boolean(detail?.session?.can_edit&&detail.session.status==="draft"&&activeId&&!busy);
+  useEffect(()=>{
+    if(!trackDraft)return;
+    let stopped=false,running=false;
+    async function refreshMovements(){
+      if(stopped||running||document.visibilityState!=="visible")return;
+      running=true;
+      try{
+        const next=(await axiosClient.get(API+"/"+activeId)).data;
+        if(!stopped&&next.session?.is_owner&&next.session.status==="draft"&&Array.isArray(next.items)){
+          setDetail(prev=>prev?.session.id===next.session.id&&prev.session.status==="draft"?{...prev,items:next.items}:prev);
+        }
+      }catch{/* A transient network failure must not erase the user's draft. */}
+      finally{running=false;}
+    }
+    const timer=window.setInterval(refreshMovements,10000);
+    window.addEventListener("focus",refreshMovements);
+    document.addEventListener("visibilitychange",refreshMovements);
+    return ()=>{stopped=true;window.clearInterval(timer);window.removeEventListener("focus",refreshMovements);document.removeEventListener("visibilitychange",refreshMovements);};
+  },[activeId,trackDraft]);
+
   const ownedSessions=sessions.filter(session=>Boolean(Number(session.is_owner)));
   const sharedSessions=sessions.filter(session=>!Number(session.is_owner));
   const shownSessions=sessionView==="mine"?ownedSessions:sharedSessions;
@@ -252,7 +275,7 @@ function PrivateCountWorkspace() {
   const completion = rows.length ? enteredCount / rows.length * 100 : 0;
   const changes = useMemo(() => Object.entries(draft).filter(([id, value]) => {
     const item = rowsByProduct.get(id);
-    return item && value !== String(item.counted_qty ?? "");
+    return item && (value !== String(item.counted_qty ?? "") || (value!==""&&(item.movement_baseline_missing||Number(item.recorded_movement_since_save||0)!==0)));
   }), [draft, rowsByProduct]);
   const categories = useMemo(() => [...new Set(rows.map(row => row.category || "Uncategorised"))].sort((a,b) => a.localeCompare(b)), [rows]);
   const visible = useMemo(() => {
@@ -503,25 +526,26 @@ function PrivateCountWorkspace() {
             </div>
             <AnalysisDesk analysis={detail.analysis}/>
           </>}
-          <div className="blind-block-title blind-ledger-title"><div><h3>{revealed?"Item reconciliation ledger":"Physical count register"}</h3><p>{revealed?"System quantities at opening and submission; physical quantities and signed cost differences.":"Enter the physical quantity. No system quantity or price is displayed."}</p></div></div>
+          <div className="blind-block-title blind-ledger-title"><div><h3>{revealed?"Item reconciliation ledger":"Physical count register"}</h3><p>{revealed?"System comparison, original physical entry, subsequent stock changes and signed cost differences.":"Enter and save the physical quantity. Recorded stock movements after saving update its adjusted count automatically. No system quantity or price is displayed."}</p></div></div>
           <div className="blind-toolbar">
             <label className="blind-search"><span>Find an item</span><input type="search" placeholder="Product, barcode, size or ID…" value={query} onChange={e=>{setQuery(e.target.value);setPage(0);}}/></label>
             <label><span>Category</span><select value={category} onChange={e=>{setCategory(e.target.value);setPage(0);}}><option value="all">All categories</option>{categories.map(item=><option key={item} value={item}>{item}</option>)}</select></label>
             <label><span>Status</span><select value={filter} onChange={e=>{setFilter(e.target.value);setPage(0);}}>{filters.filter(item=>revealed||["all","uncounted","counted"].includes(item.value)).map(item=><option key={item.value} value={item.value}>{item.label}</option>)}</select></label>
             {revealed&&<label><span>Sort by</span><select value={sort} onChange={e=>{setSort(e.target.value);setPage(0);}}><option value="name">Product name</option><option value="impact">Highest cost exposure</option><option value="shortage">Highest shortage cost</option><option value="overage">Highest overage cost</option></select></label>}
           </div>
-          <div className="blind-list-info"><span>{visible.length?whole(activePage*PAGE_SIZE+1)+"–"+whole(Math.min((activePage+1)*PAGE_SIZE,visible.length))+" of "+whole(visible.length):"0 matching items"}</span>{revealed&&<span>Difference = physical − opening system</span>}</div>
+          <div className="blind-list-info"><span>{visible.length?whole(activePage*PAGE_SIZE+1)+"–"+whole(Math.min((activePage+1)*PAGE_SIZE,visible.length))+" of "+whole(visible.length):"0 matching items"}</span>{revealed&&<span>Difference = adjusted physical − system comparison</span>}</div>
           <div className={"blind-table-wrap "+(revealed?"reconciled":"counting")}>
             <table className="blind-table">
-              <thead><tr><th>Spare part</th>{revealed?<><th>System<br/>opening</th><th>Physical<br/>count</th><th>Unit<br/>difference</th><th>Unit cost<br/>(GHS)</th><th>Cost difference<br/>(GHS)</th><th>System<br/>at submit</th><th>Review status</th></>:<><th>Physical quantity</th><th>Count status</th></>}</tr></thead>
+              <thead><tr><th>Spare part</th>{revealed?<><th>System<br/>comparison</th><th>Adjusted<br/>physical</th><th>Unit<br/>difference</th><th>Unit cost<br/>(GHS)</th><th>Cost difference<br/>(GHS)</th><th>System<br/>at submit</th><th>Review status</th></>:<><th>Physical quantity</th><th>Count status</th></>}</tr></thead>
               <tbody>{pageRows.map(row=>{
                 const result=reportByProduct.get(String(row.product_id));
                 const value=currentValue(row);
                 const isCounted=value!=="";
+                const editing=Object.prototype.hasOwnProperty.call(draft,String(row.product_id));
                 return <tr key={row.product_id} className={revealed?(result?.variance<0?"is-shortage":result?.variance>0?"is-excess":""):isCounted?"is-entered":""}>
                   <td data-label="Spare part"><strong>{row.name}</strong><small>#{row.product_id}{row.barcode?" · "+row.barcode:""}{row.size?" · "+row.size:""}</small><small>{row.category||"Uncategorised"}</small></td>
-                  {revealed?<><td data-label="System opening">{whole(result?.expected)}</td>
-                    <td data-label="Physical count">{whole(result?.actual)}</td>
+                  {revealed?<><td data-label="System comparison">{whole(result?.expected)}<small>{result?.movement_basis||"Opening"}</small>{result?.movement_tracked&&result.opening_system!==result.expected&&<small>Opening: {whole(result.opening_system)}</small>}</td>
+                    <td data-label="Adjusted physical">{whole(result?.actual)}{result?.movement_tracked&&<small>Entered {whole(result.raw_physical)} · {signed(result.movement_since_save)} after save</small>}</td>
                     <td data-label="Unit difference" className={"blind-value "+tone(result?.variance)}>{signed(result?.variance)}{result?.counted&&result.difference_pct!=null&&<small>{signed(result.difference_pct,percent)}</small>}</td>
                     <td data-label="Unit cost">{money(result?.unit_cost)}</td>
                     <td data-label="Cost difference" className={"blind-value "+tone(result?.net_variance_cost)}>{signed(result?.net_variance_cost,money)}</td>
@@ -529,7 +553,14 @@ function PrivateCountWorkspace() {
                     <td data-label="Review status"><span className={"blind-pill "+(result?.counted?tone(result.variance):"warning")}>{result?.status||"Not Counted"}</span>{result?.risk&&result.risk!=="Balanced"&&result.risk!=="Not Counted"&&<small>{result.risk}</small>}</td>
                   </>:<><td data-label="Physical quantity"><input type="number" inputMode="numeric" pattern="[0-9]*" min="0" max="1000000000" step="1" disabled={Boolean(busy)||!detail.session.can_edit}
                       value={value} placeholder="—" aria-label={"Physical quantity of "+row.name} onChange={e=>changeQuantity(row.product_id,e.target.value)}
-                      aria-invalid={!validateQuantity(value)} onKeyDown={e=>{if(e.key==="Enter"){e.preventDefault();e.currentTarget.closest("tr")?.nextElementSibling?.querySelector('input[type="number"]')?.focus();}}}/></td>
+                      aria-invalid={!validateQuantity(value)} onKeyDown={e=>{if(e.key==="Enter"){e.preventDefault();e.currentTarget.closest("tr")?.nextElementSibling?.querySelector('input[type="number"]')?.focus();}}}/>
+                      {!editing&&row.movement_tracked&&Number(row.recorded_movement_since_save||0)!==0&&<div className={"blind-live-quantity "+(row.adjusted_count_negative?"negative":"")}>
+                        <strong>Adjusted count: {whole(row.adjusted_counted_qty)}</strong><small>{signed(row.recorded_movement_since_save)} net units after save{row.adjusted_count_negative?" · Recount required":""}</small>
+                      </div>}
+                      {!editing&&row.movement_baseline_missing&&<small>Earlier count: recount and save to track movements.</small>}
+                      {!editing&&isCounted&&(row.movement_baseline_missing||Number(row.recorded_movement_since_save||0)!==0)&&<button type="button" className="blind-recount" disabled={Boolean(busy)||!detail.session.can_edit} onClick={()=>changeQuantity(row.product_id,value)}>Confirm entered quantity as new count</button>}
+                      {editing&&isCounted&&<small>Save to set a new movement baseline.</small>}
+                    </td>
                     <td data-label="Count status"><span className={"blind-pill "+(isCounted?"positive":"warning")}>{isCounted?"Counted":"Not counted"}</span></td></>}
                 </tr>;
               })}</tbody>

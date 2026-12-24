@@ -27,10 +27,11 @@ async function applyAndVerify(connection,database){
  try{
   for(const statement of SCHEMA)await connection.query(statement);
   const [columns]=await connection.query(
-   "SELECT TABLE_NAME,COLUMN_NAME FROM information_schema.COLUMNS WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME IN (?,?,?)",TABLES);
+   "SELECT TABLE_NAME,COLUMN_NAME FROM information_schema.COLUMNS WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME IN ("+TABLES.map(()=>"?").join(",")+")",TABLES);
   const required={
    spare_parts_blind_counts:["id","branch_id","status","created_by","submitted_by","reviewed_by"],
    spare_parts_blind_count_items:["count_id","product_id","counted_qty","expected_qty"],
+   spare_parts_blind_count_entry_basis:["count_id","product_id","system_qty_at_save","captured_at"],
    spare_parts_blind_count_shares:["id","count_id","viewer_id","granted_by","granted_at","revoked_by","revoked_at"]
   };
   const names=new Set(columns.map(row=>row.TABLE_NAME+"."+row.COLUMN_NAME));
