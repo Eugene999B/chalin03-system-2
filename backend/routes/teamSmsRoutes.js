@@ -5,9 +5,9 @@ const {requireRole}=require("../middleware/roleMiddleware");
 const {requirePermission}=require("../middleware/permissionMiddleware");
 const {getSmsConfig,sendSms}=require("../services/smsService");
 const {estimateSmsSegments}=require("../services/smsReliabilityService");
-const {listFinanceCustomers}=require("../services/equipmentFinanceCustomerPortfolioService");
+const {listFinanceSmsCustomers}=require("../services/equipmentFinanceCustomerPortfolioService");
 const {maskPhone}=require("../services/financeSmsCampaignService");
-const {MAX_BATCH,uniqueRecipients,fingerprint,chooseRecipients,messageText,classifySubmissionError,manualRecipient}=require("../services/teamSmsPolicy");
+const {MAX_BATCH,campaignBatches,uniqueRecipients,fingerprint,chooseRecipients,messageText,classifySubmissionError,manualRecipient}=require("../services/teamSmsPolicy");
 const {BOSS_NAME,hasVerifiedBossIdentity}=require("../services/saleDiscountAuthorizationService");
 const handle=fn=>(req,res,next)=>Promise.resolve(fn(req,res)).catch(next);
 const fail=(res,status,message)=>res.status(status).json({status:"error",message});
@@ -28,21 +28,19 @@ async function audience(scope,req,target){
   const pendingLinda=scope==="spare_parts"
     ?" OR (u.id=17 AND LOWER(TRIM(u.full_name))='madam linda' AND u.role='admin' AND u.is_active=0 AND EXISTS (SELECT 1 FROM group_configuration g WHERE g.setting_key=CONCAT('privileged_staff_invite.',u.id) AND g.value_text='invited'))"
     :"";
-  const [staff]=await pool.query("SELECT u.id,u.full_name AS name,u.phone,CASE WHEN u.is_active=0 THEN 'Admin - pending activation (SMS only)' ELSE u.role END AS category FROM users u WHERE (u.is_active=1"+pendingLinda+") AND u.primary_workspace_code=? AND u.category_assignment_status='assigned' "+where+" ORDER BY u.full_name,u.id LIMIT 1001",[workspace,...(scope==="spare_parts"?[branch(scope,req),branch(scope,req)]:[])]);
+  const [staff]=await pool.query("SELECT u.id,u.full_name AS name,u.phone,CASE WHEN u.is_active=0 THEN 'Admin - pending activation (SMS only)' ELSE u.role END AS category FROM users u WHERE (u.is_active=1"+pendingLinda+") AND u.primary_workspace_code=? AND u.category_assignment_status='assigned' "+where+" ORDER BY u.full_name,u.id",[workspace,...(scope==="spare_parts"?[branch(scope,req),branch(scope,req)]:[])]);
   const [owners]=await pool.query("SELECT id,full_name,role,is_active,phone FROM users WHERE LOWER(TRIM(full_name))=? AND is_active=1 LIMIT 2",[BOSS_NAME]);
   const owner=owners.length===1&&hasVerifiedBossIdentity(owners[0],owners)?owners[0]:null;
   // The verified company owner is a cross-workspace communication recipient, not a change to account access.
-  rows=staff.slice(0,1000).filter(r=>!owner||Number(r.id)!==Number(owner.id));
+  rows=staff.filter(r=>!owner||Number(r.id)!==Number(owner.id));
   if(owner)rows.unshift({id:owner.id,name:owner.full_name,phone:owner.phone,category:"Owner / CEO"});
-  truncated=staff.length>1000;
  }else if(scope==="finance"){
-  const p=await listFinanceCustomers({limit:500});
+  const p=await listFinanceSmsCustomers();
   if(!p.readiness)throw Error("Finance portfolio unavailable");
   rows=p.customers.map(r=>({id:r.customer_id||r.id,name:r.customer_name,phone:r.phone,category:r.portfolio_status}));
-  truncated=Number(p.count)>rows.length;
  }else{
-  const [customers]=await pool.query("SELECT c.id,c.name,c.phone,CASE WHEN EXISTS(SELECT 1 FROM debts d LEFT JOIN sales s ON s.id=d.sale_id AND s.branch_id=d.branch_id WHERE d.branch_id=c.branch_id AND COALESCE(s.customer_id,d.customer_id)=c.id AND d.balance>0) THEN 'owing' ELSE 'customer' END AS category FROM customers c WHERE c.branch_id=? ORDER BY c.name,c.id LIMIT 1001",[branch(scope,req)]);
-  rows=customers.slice(0,1000);truncated=customers.length>1000;
+  const [customers]=await pool.query("SELECT c.id,c.name,c.phone,CASE WHEN EXISTS(SELECT 1 FROM debts d LEFT JOIN sales s ON s.id=d.sale_id AND s.branch_id=d.branch_id WHERE d.branch_id=c.branch_id AND COALESCE(s.customer_id,d.customer_id)=c.id AND d.balance>0) THEN 'owing' ELSE 'customer' END AS category FROM customers c WHERE c.branch_id=? ORDER BY c.name,c.id",[branch(scope,req)]);
+  rows=customers;
  }
  return {...uniqueRecipients(rows),truncated};
 }
@@ -73,9 +71,9 @@ function createTeamSmsRouter(scope){
    const message=messageText(req.body.message),data=await audience(scope,req,req.body.target);
    if(req.body.mode==="all"&&data.truncated)return fail(res,409,"Directory is incomplete; select a verified subset.");
    const selected=resolveSelection(data,req.body);
-   if(!selected.length||selected.length>MAX_BATCH)return fail(res,400,"Select 1 to "+MAX_BATCH+" unique recipients.");
+   if(!selected.length)return fail(res,400,"Select at least one unique recipient.");
    const metrics=estimateSmsSegments(message);
-   res.json({status:"success",count:selected.length,segments_per_recipient:metrics.segment_count,estimated_credits:metrics.estimated_credits*selected.length,fingerprint:fingerprint(selected,message),recipients:selected.map(publicRecipient)});
+   res.json({status:"success",count:selected.length,segments_per_recipient:metrics.segment_count,estimated_credits:metrics.estimated_credits*selected.length,fingerprint:fingerprint(selected,message),campaign_batches:campaignBatches(selected,message),recipients:selected.map(publicRecipient)});
   }catch(e){return fail(res,400,req.body.target==="manual"?"Enter a valid Ghana mobile number and a message of 1 to 480 characters.":"Invalid message or recipient selection. Refresh and try again.");}
  }));
  router.get("/history",handle(async(req,res)=>{
