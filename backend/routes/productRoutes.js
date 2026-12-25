@@ -1388,9 +1388,7 @@ router.put(
 
       const existingProduct = existingProducts[0];
       const priorPrice = priceSnapshot(existingProduct);
-      const nextPrice = proposedPriceSnapshot(existingProduct, {
-        cost_price: req.body?.cost_price, selling_price: req.body?.selling_price
-      });
+      const nextPrice = proposedPriceSnapshot(existingProduct, req.body || {});
       const priceFields = changedPriceFields(priorPrice, nextPrice);
       const directPricing = await canChangeMasterPriceDirectly(req.user, connection);
       if (priceFields.length && directPricing &&
@@ -1412,8 +1410,8 @@ router.put(
       }
 
       const cleanName = name.trim();
-      const costPrice = toMoney(cost_price);
-      const sellingPrice = toMoney(selling_price);
+      const costPrice = nextPrice ? toMoney(nextPrice.cost_price) : null;
+      const sellingPrice = nextPrice ? toMoney(nextPrice.selling_price) : null;
       const lowStockThreshold = toNonNegativeInt(Number(low_stock_threshold));
 
       if (

@@ -12,6 +12,8 @@ const {
 } = require("./sparePartsBranchContextMiddleware");
 const { isOriginalSystemAdministrator } = require("../security/systemAdminIdentity");
 
+const { installProductCostPrivacy, restrictedProductCostRoute } = require("../security/productCostPrivacy");
+
 const tableColumnCache = new Map();
 
 async function hasColumn(tableName, columnName) {
@@ -191,6 +193,10 @@ async function requireAuth(req, res, next) {
       session_id: sessionState.session.session_id,
     };
     req.user.effective_permissions = await resolveEffectivePermissions(req.user);
+    installProductCostPrivacy(req, res);
+    if (restrictedProductCostRoute(req)) {
+      return res.status(403).json({ status: "error", code: "PRODUCT_COST_RESTRICTED", message: "This cost-related operation is restricted to administrators." });
+    }
 
     if (requiresExportStoreContext(req, req.user)) {
       return requireSparePartsBranchContext(req, res, next);

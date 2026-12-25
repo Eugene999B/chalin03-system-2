@@ -1371,10 +1371,10 @@ export default function DashboardPage() {
                   <span>Recorded Refunds</span>
                   <strong>{financialSummary ? `GHS ${formatMoney(financialSummary.total_refunds)}` : "Unavailable"}</strong>
                 </div>
-                <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+                {role === "admin" && (<div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
                   <span>Estimated Net Profit (After Recorded Expenses)</span>
                   <strong>{financialSummary?.net_profit != null ? `GHS ${formatMoney(financialSummary.net_profit)}` : "Unavailable"}</strong>
-                </div>
+                </div>)}
                 <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
                   <span>Report Date</span>
                   <strong>{formatDate(new Date())}</strong>
