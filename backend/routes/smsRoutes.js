@@ -203,7 +203,7 @@ async function updateSmsHistoryArchiveState({
     await connection.beginTransaction();
 
     const whereSql = archive
-      ? "branch_id = ? AND archived_at IS NULL"
+      ? "branch_id = ? AND archived_at IS NULL AND NOT (status='pending' AND COALESCE(source_reference,'') LIKE 'team-sms:%' AND COALESCE(status_reason,'') IN ('Queued for background team SMS submission.','Background team SMS submission claimed; check provider history before retrying.'))"
       : "branch_id = ? AND archived_at IS NOT NULL";
 
     const [result] = archive
