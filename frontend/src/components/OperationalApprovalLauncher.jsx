@@ -59,7 +59,7 @@ function StoreRequestDetails({ request }) {
     return <div className="approval-store-details">
       <strong>Stock to receive · {data.purchase_date}</strong>
       {(data.items || []).map(item => (
-        <p key={item.product_id}>{item.product_name} · {item.quantity} × {formatMoney(item.cost_price)} = {formatMoney(item.line_total)}</p>
+        <p key={item.product_id}>{item.product_name} · {item.quantity}{item.cost_price != null && <> × {formatMoney(item.cost_price)} = {formatMoney(item.line_total)}</>}</p>
       ))}
     </div>;
   }
@@ -875,7 +875,7 @@ export default function OperationalApprovalLauncher() {
                           {request.approval_kind === "product_price_change" && request.approval_payload ? (
                             <div className="approval-alert" style={{background:"#fff7ed",color:"#7c2d12",border:"1px solid #fdba74",marginTop:10}}>
                               <strong>Price comparison</strong>
-                              <p>Cost: {formatMoney(request.approval_payload.before?.cost_price)} → {formatMoney(request.approval_payload.after?.cost_price)}</p>
+                              {request.approval_payload.before?.cost_price != null && <p>Cost: {formatMoney(request.approval_payload.before?.cost_price)} → {formatMoney(request.approval_payload.after?.cost_price)}</p>}
                               <p>Selling: {formatMoney(request.approval_payload.before?.selling_price)} → {formatMoney(request.approval_payload.after?.selling_price)}</p>
                               <small>Only this store's live master price will change upon approval. Old receipts are not rewritten.</small>
                             </div>

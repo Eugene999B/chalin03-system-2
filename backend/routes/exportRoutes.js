@@ -1,3 +1,4 @@
+const { canViewProductCost } = require("../security/productCostPrivacy");
 const {columnWeight,compactWidth,bandIndexes,inventoryMetrics}=require("../services/compactReportLayout");
 const express = require("express");
 const ExcelJS = require("../services/excelJsCompat");
@@ -1187,7 +1188,7 @@ router.get(
         { header: "Product Name", key: "name" },
         { header: "Size", key: "size" },
         { header: "Category", key: "category" },
-        { header: "Cost Price", key: "cost_price" },
+        ...(canViewProductCost(req.user) ? [{ header: "Cost Price", key: "cost_price" }] : []),
         { header: "Selling Price", key: "selling_price" },
         { header: "Quantity", key: "quantity" },
         { header: "Low Stock Level", key: "low_stock_threshold" },
@@ -1204,7 +1205,7 @@ router.get(
           name: product.name,
           size: product.size || "",
           category: product.category || "",
-          cost_price: period&&product.cost_price==null?"Not evidenced":Number(product.cost_price || 0),
+          ...(canViewProductCost(req.user) ? { cost_price: period&&product.cost_price==null?"Not evidenced":Number(product.cost_price || 0) } : {}),
           selling_price: period&&product.selling_price==null?"Not evidenced":Number(product.selling_price || 0),
           quantity: Number(product.quantity || 0),
           low_stock_threshold: Number(product.low_stock_threshold || 0),
@@ -1227,7 +1228,9 @@ router.get(
         notes.columns=[{header:"Item",key:"item"},{header:"Explanation",key:"explanation"}];
         // Print the common reconstruction basis once. Exceptional products
         // retain the exact warning and immutable product ID in this sheet.
-        for(const [item,explanation] of historicalBasisRows(period,products))notes.addRow({item,explanation});
+        for(const [item,explanation] of historicalBasisRows(period,products)) {
+          if (canViewProductCost(req.user) || !/cost|margin|profit|valuation/i.test(item+" "+explanation)) notes.addRow({item,explanation});
+        }
         styleWorksheet(notes);
       }
       styleWorksheet(worksheet);
@@ -1295,9 +1298,9 @@ router.get(
         { header: "Low Stock Level", key: "low_stock_threshold" },
         { header: "Stock Status", key: "stock_status" },
         { header: "Suggested Buy Quantity", key: "suggested_restock_quantity" },
-        { header: "Cost Price", key: "cost_price" },
+        ...(canViewProductCost(req.user) ? [{ header: "Cost Price", key: "cost_price" }] : []),
         { header: "Selling Price", key: "selling_price" },
-        { header: "Estimated Restock Cost", key: "estimated_restock_cost" },
+        ...(canViewProductCost(req.user) ? [{ header: "Estimated Restock Cost", key: "estimated_restock_cost" }] : []),
         { header: "Barcode", key: "barcode" },
       ];
 
@@ -1317,9 +1320,9 @@ router.get(
           suggested_restock_quantity: Number(
             product.suggested_restock_quantity || 0
           ),
-          cost_price: Number(product.cost_price || 0),
+          ...(canViewProductCost(req.user) ? { cost_price: Number(product.cost_price || 0) } : {}),
           selling_price: Number(product.selling_price || 0),
-          estimated_restock_cost: Number(product.estimated_restock_cost || 0),
+          ...(canViewProductCost(req.user) ? { estimated_restock_cost: Number(product.estimated_restock_cost || 0) } : {}),
           barcode: product.barcode || "",
         });
       });
@@ -1370,7 +1373,7 @@ router.get(
         value: totalSuggestedQuantity,
       });
 
-      summaryWorksheet.addRow({
+      if (canViewProductCost(req.user)) summaryWorksheet.addRow({
         metric: "Estimated restock cost",
         value: Number(totalEstimatedRestockCost.toFixed(2)),
       });
@@ -3437,7 +3440,7 @@ router.get(
         { header: "Invoice Number", key: "invoice_number" },
         { header: "Product", key: "product_name" },
         { header: "Quantity", key: "quantity" },
-        { header: "Cost Price", key: "cost_price" },
+        ...(canViewProductCost(req.user) ? [{ header: "Cost Price", key: "cost_price" }] : []),
         { header: "Line Total", key: "line_total" },
       ];
 

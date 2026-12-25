@@ -280,6 +280,7 @@ export default function ExportsPage() {
     const query = search.trim().toLowerCase();
 
     return REPORTS.filter((report) => {
+      if (role !== "admin" && (report.deepReport || ["price-changes","transaction-history","purchases","stock-movement-ledger"].includes(report.key))) return false;
       if (report.adminOnly && !["admin", "auditor"].includes(role)) return false;
       const matchesCategory = category === "All" || report.category === category;
       const matchesSearch =

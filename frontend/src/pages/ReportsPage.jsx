@@ -208,6 +208,7 @@ function MobilePageFix() {
 
 export default function ReportsPage() {
   const { user, branchId, branchCode, branchName, branchLocation } = useAuth();
+  const canViewCost = user?.role === "admin";
 
   const currentStoreCode =
     branchCode ||
@@ -503,12 +504,12 @@ export default function ReportsPage() {
         {from&&to&&from>to&&<p role="alert">Start date is after the end date. Correct either date, or choose This month.</p>}
         {error&&<p role="alert">{error}</p>}
         <p>{validPeriod?<>Selected period: {from||"Earliest"} — {to||"Latest"}</>:"Choose a valid date range to display analysis."}</p><small>Reports update automatically when dates or product scope change.</small>
-        <label className="report-scope-switch"><input type="checkbox" checked={excludeProductScope} onChange={e=>{setError("");setExcludeProductScope(e.target.checked);setLoadedReportKey(null);}}/><span>Exclude engines and motorbikes</span></label>
+        {canViewCost && (<label className="report-scope-switch"><input type="checkbox" checked={excludeProductScope} onChange={e=>{setError("");setExcludeProductScope(e.target.checked);setLoadedReportKey(null);}}/><span>Exclude engines and motorbikes</span></label>)}
       </section>
       <style>{`.report-period-fields{display:grid;grid-template-columns:repeat(2,minmax(0,1fr)) repeat(3,auto);align-items:end;gap:10px}.report-period-fields label{display:grid;gap:6px;min-width:0}.report-period-fields input[type=date]{width:100%!important;min-width:0!important;max-width:100%!important;box-sizing:border-box;appearance:none;-webkit-appearance:none}.report-scope-switch{display:flex!important;align-items:center;gap:12px;padding:14px 0;font-weight:700}.report-scope-switch input[type=checkbox]{width:22px!important;height:22px!important;min-width:22px!important;min-height:22px!important;flex:0 0 22px;appearance:auto;-webkit-appearance:auto;padding:0!important;margin:0!important;accent-color:#1264b8}@media(max-width:650px){.report-period-fields{grid-template-columns:minmax(0,1fr)}.report-period-fields button{width:100%}}`}</style>
       {validPeriod&&excludeProductScope&&<ProductScopeReport key={reportKey} branchKey={branchId} from={from} to={to} enabled={true} refreshKey={scopeRefresh}/>}
       {validPeriod&&!excludeProductScope&&<div>
-      <ExecutiveReportingStudio context="reports" storeCode={currentStoreCode} storeKey={branchId} from={from} to={to} />
+      {canViewCost && <ExecutiveReportingStudio context="reports" storeCode={currentStoreCode} storeKey={branchId} from={from} to={to} />}
       <div style={styles.storeNotice}><strong>{currentStoreCode} — {currentStoreName}</strong>{currentStoreLocation&&<p>{currentStoreLocation}</p>}</div>
       {(loading||loadedReportKey!==reportKey)&&!error&&<p role="status">Loading report…</p>}
       <div hidden={loading||loadedReportKey!==reportKey}>
@@ -536,7 +537,7 @@ export default function ReportsPage() {
           </div>
         </section>
 
-        <section style={styles.moneyFlowPanel}>
+        {canViewCost && (<section style={styles.moneyFlowPanel}>
           <p style={styles.eyebrowDark}>Money Flow</p>
           <h2>Profit Pipeline</h2>
           <p style={{ ...styles.panelSubtitle, marginTop: 6 }}>
@@ -553,7 +554,7 @@ export default function ReportsPage() {
               </div>
             ))}
           </div>
-        </section>
+        </section>)}
       </div>
 
       <div style={styles.kpiGrid}>

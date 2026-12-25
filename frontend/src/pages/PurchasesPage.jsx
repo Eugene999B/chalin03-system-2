@@ -25,7 +25,8 @@ export default function PurchasesPage() {
   const role = String(user?.role || "").toLowerCase();
   const requestOnly = !["admin", "manager"].includes(role);
   const [submittingPurchase, setSubmittingPurchase] = useState(false);
-  const canSettleSupplier = ["admin", "manager", "auditor"].includes(role);
+  const canViewCost = role === "admin";
+  const canSettleSupplier = canViewCost;
 
   const currentStoreCode =
     branchCode ||
@@ -531,7 +532,7 @@ export default function PurchasesPage() {
       {error && <div className="error-box">{error}</div>}
 
       <div className="cards-grid purchase-summary-grid">
-        <div className="stat-card">
+        {canViewCost && (<><div className="stat-card">
           <span>{currentStoreCode} Total Purchases</span>
           <strong>{formatMoney(summary.total_purchases)}</strong>
         </div>
@@ -544,7 +545,7 @@ export default function PurchasesPage() {
         <div className="stat-card">
           <span>Purchase Balance</span>
           <strong>{formatMoney(summary.total_balance)}</strong>
-        </div>
+        </div></>)}
 
         <div className="stat-card">
           <span>{currentStoreCode} Purchase Count</span>
@@ -682,7 +683,7 @@ export default function PurchasesPage() {
                     );
 
                     if (product) {
-                      setCostPrice(product.cost_price || "");
+                      setCostPrice("");
                     }
                   }}
                 >
@@ -846,9 +847,7 @@ export default function PurchasesPage() {
                 <th>Store</th>
                 <th>Supplier</th>
                 <th>Invoice</th>
-                <th>Total</th>
-                <th>Paid</th>
-                <th>Balance</th>
+                {canViewCost && <><th>Total</th><th>Paid</th><th>Balance</th></>}
                 <th>Status</th>
                 <th>Recorded By</th>
                 <th></th>
@@ -865,9 +864,7 @@ export default function PurchasesPage() {
                     <td>{getPurchaseStoreCode(purchase)}</td>
                     <td>{purchase.supplier_name || "-"}</td>
                     <td>{purchase.invoice_number || "-"}</td>
-                    <td>{formatMoney(purchase.total_amount)}</td>
-                    <td>{formatMoney(purchase.amount_paid)}</td>
-                    <td>{formatMoney(purchase.balance)}</td>
+                    {canViewCost && <><td>{formatMoney(purchase.total_amount)}</td><td>{formatMoney(purchase.amount_paid)}</td><td>{formatMoney(purchase.balance)}</td></>}
                     <td>{formatPaymentStatus(purchase.payment_status)}</td>
                     <td>{purchase.created_by_name || "-"}</td>
                     <td>
@@ -949,7 +946,7 @@ export default function PurchasesPage() {
                   {formatDate(selectedPurchase.purchase_date)}
                 </p>
 
-                <p>
+                {canViewCost && (<><p>
                   <strong>Total Amount:</strong>{" "}
                   {formatMoney(selectedPurchase.total_amount)}
                 </p>
@@ -962,7 +959,7 @@ export default function PurchasesPage() {
                 <p>
                   <strong>Balance:</strong>{" "}
                   {formatMoney(selectedPurchase.balance)}
-                </p>
+                </p></>)}
 
                 <p>
                   <strong>Payment Status:</strong>{" "}
@@ -996,8 +993,7 @@ export default function PurchasesPage() {
                     <tr>
                       <th>Product</th>
                       <th>Qty</th>
-                      <th>Cost Price</th>
-                      <th>Line Total</th>
+                      {canViewCost && <><th>Cost Price</th><th>Line Total</th></>}
                     </tr>
                   </thead>
 
@@ -1006,15 +1002,14 @@ export default function PurchasesPage() {
                       <tr key={item.id}>
                         <td>{item.product_name}</td>
                         <td>{item.quantity}</td>
-                        <td>{formatMoney(item.cost_price)}</td>
-                        <td>{formatMoney(item.line_total)}</td>
+                        {canViewCost && <><td>{formatMoney(item.cost_price)}</td><td>{formatMoney(item.line_total)}</td></>}
                       </tr>
                     ))}
                   </tbody>
                 </table>
               )}
 
-              <h3>Payment History</h3>
+              {canViewCost && (<><h3>Payment History</h3>
 
               {selectedPurchasePayments.length === 0 ? (
                 <p>No payment history found for this purchase in {currentStoreCode}.</p>
@@ -1060,6 +1055,7 @@ export default function PurchasesPage() {
                   <strong>{formatMoney(selectedPurchase.balance)}</strong>
                 </p>
               </div>
+</>)}
             </div>
 
             <div className="modal-actions">
