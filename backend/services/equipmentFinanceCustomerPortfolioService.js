@@ -473,6 +473,13 @@ async function listFinanceCustomers({ search = "", status = "", limit = 300 } = 
   };
 }
 
+// Internal SMS directory only: use the same verified finance portfolio, without the
+// presentation endpoint's 500-row limit. No unrelated hire/spares customers are included.
+async function listFinanceSmsCustomers() {
+  const { readiness, customers } = await buildCustomerPortfolio(pool);
+  return { readiness, customers: customers.map(({ customer_id, customer_name, phone, portfolio_status }) => ({ customer_id, customer_name, phone, portfolio_status })) };
+}
+
 async function getFinanceCustomerPortfolio(customerId) {
   const id = positiveId(customerId);
   if (!id) throw appError("Invalid Finance customer ID.", 400, "INVALID_FINANCE_CUSTOMER_ID");
@@ -595,4 +602,5 @@ module.exports = {
   assertPortfolioReady,
   getFinanceCustomerPortfolio,
   listFinanceCustomers,
+  listFinanceSmsCustomers,
 };
