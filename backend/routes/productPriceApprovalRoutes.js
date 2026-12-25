@@ -60,8 +60,7 @@ async function queuePriceRequest(req, connection, product, after, reason){
     reason:cleanReason,amount:Number(after.selling_price),
     payload:{product_id:Number(product.id),product_name:product.name,before,after,price_fields:changed},
     notificationMessage:(req.user?.full_name||req.user?.username||"Employee")+
-      " requested master price change for "+product.name+" ("+changeSummary(before,after)+
-      "). Authorized administrator or manager review required."
+      " requested a master price change for "+product.name+". Review the selling price and authorized details in Approval Centre."
   });
 }
 
@@ -148,9 +147,7 @@ async function interceptUnapprovedPut(req,res,next){
       await connection.rollback();
       return errorResponse(res,404,"PRODUCT_NOT_FOUND","Product not found in this store.");
     }
-    const nextPrice=proposedPriceSnapshot(product,{
-      cost_price:req.body?.cost_price,selling_price:req.body?.selling_price
-    });
+    const nextPrice=proposedPriceSnapshot(product,req.body||{});
     if(!nextPrice){
       await connection.rollback();
       return errorResponse(res,400,"PRICE_INVALID","Enter valid prices in Ghana cedis.");
@@ -236,7 +233,7 @@ async function executeApprovedPrice({req,branchId,productId,approvalId,approvedB
       await connection.commit();return result;
     }
     if(current.cost_price!==before?.cost_price||current.selling_price!==before?.selling_price){
-      const e=new Error("Current prices are GHS "+current.cost_price+" cost and GHS "+current.selling_price+" selling. This request is outdated; reject it rather than overwrite newer prices.");
+      const e=new Error("The current master prices have changed. This request is outdated; reject it rather than overwrite newer prices.");
       e.statusCode=409;e.code="STALE_PRICE_APPROVAL";throw e;
     }
     if(normalizePrice(after?.cost_price)!==after?.cost_price||

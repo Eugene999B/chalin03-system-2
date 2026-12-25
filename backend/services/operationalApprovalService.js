@@ -537,11 +537,12 @@ async function listOperationalRequests(req, { status = "", search = "", view = "
   if (search) {
     const like = `%${search}%`;
     where += ` AND (
-      aur.requested_action LIKE ? OR aur.reason LIKE ? OR aur.approval_kind LIKE ?
+      ${role === "admin" ? "aur.requested_action LIKE ? OR aur.reason LIKE ? OR " : ""}aur.approval_kind LIKE ?
       OR requester.full_name LIKE ? OR requester.username LIKE ?
       OR b.code LIKE ? OR b.name LIKE ?
     )`;
-    params.push(like, like, like, like, like, like, like);
+    if (role === "admin") params.push(like, like);
+    params.push(like, like, like, like, like);
   }
 
   const joins = `FROM audit_unlock_requests aur
@@ -616,6 +617,13 @@ async function claimOperationalRequest({ req, requestId, password, reviewNote, a
       const error = new Error("Operational approval request not found.");
       error.statusCode = 404;
       throw error;
+    }
+
+    if (request.approval_kind === "product_price_change" && req.user?.role !== "admin") {
+      const prices = parseJson(request.approval_payload_json, {});
+      if (prices.before?.cost_price !== prices.after?.cost_price) {
+        throw Object.assign(new Error("Only administrators may approve a cost price change."), { code: "PRODUCT_COST_RESTRICTED", statusCode: 403 });
+      }
     }
 
     const selfApproval =

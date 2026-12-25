@@ -228,6 +228,7 @@ const emptyForm = {
 export default function ProductsPage() {
   const { user, branchId, branchCode, branchName, branchLocation } = useAuth();
   const role = String(user?.role || "").toLowerCase();
+  const canViewCost = role === "admin";
 
   const currentStoreCode =
     branchCode ||
@@ -572,7 +573,7 @@ export default function ProductsPage() {
       name: product.name || "",
       size: product.size || "",
       category: product.category || "",
-      cost_price: product.cost_price || "",
+      cost_price: canViewCost ? product.cost_price ?? "" : "",
       selling_price: product.selling_price || "",
       quantity: product.quantity || "",
       low_stock_threshold: product.low_stock_threshold || 5,
@@ -654,6 +655,7 @@ export default function ProductsPage() {
       productData.quantity = Number(form.quantity || 0);
     } else {
       delete productData.quantity;
+      if (!canViewCost) delete productData.cost_price;
     }
 
     try {
@@ -691,7 +693,7 @@ export default function ProductsPage() {
     setRestockQuantity("");
     setRestockSource("");
     setRestockReference("");
-    setRestockUnitCost(product.cost_price || "");
+    setRestockUnitCost(canViewCost ? product.cost_price ?? "" : "");
     setRestockDate(new Date().toISOString().slice(0, 10));
     setRestockNotes("");
     setRestockUpdateCost(false);
@@ -747,7 +749,7 @@ export default function ProductsPage() {
             restockUnitCost === "" ? null : Number(restockUnitCost),
           movement_date: restockDate,
           notes: restockNotes.trim(),
-          update_cost_price: restockUpdateCost,
+          update_cost_price: canViewCost && restockUpdateCost,
         }
       );
 
@@ -1120,13 +1122,13 @@ export default function ProductsPage() {
           icon="💰"
           tone="green"
         />
-        <SummaryCard
+        {canViewCost && (<SummaryCard
           title="Expected Margin"
           value={formatMoney(productSummary.expectedMargin)}
           note="Selling value minus cost value"
           icon="📈"
           tone="gold"
-        />
+        />)}
         <SummaryCard
           title="Low Stock"
           value={formatNumber(productSummary.lowStockCount)}
@@ -1197,7 +1199,7 @@ export default function ProductsPage() {
             </label>
 
             <div style={styles.formGridTwo}>
-              <label>
+              {(!isEditing || canViewCost) && (<label>
                 Cost Price
                 <input
                   name="cost_price"
@@ -1208,7 +1210,7 @@ export default function ProductsPage() {
                   onChange={handleChange}
                   required
                 />
-              </label>
+              </label>)}
 
               <label>
                 Selling Price
@@ -1349,10 +1351,10 @@ export default function ProductsPage() {
             </div>
 
             <div style={styles.healthList}>
-              <MiniInsight
+              {canViewCost && (<MiniInsight
                 label="Cost Value"
                 value={formatMoney(productSummary.stockCostValue)}
-              />
+              />)}
               <MiniInsight
                 label="Selling Value"
                 value={formatMoney(productSummary.stockSellingValue)}
@@ -1438,6 +1440,7 @@ export default function ProductsPage() {
                 product={product}
                 canRequestStock={canRequestStock}
                 canAddOrEdit={canAddOrEdit}
+                    canViewCost={canViewCost}
                 canDelete={canDelete}
                 canRequestPrice={!canChangePriceDirectly}
                 directManager={role === "manager"}
@@ -1457,7 +1460,7 @@ export default function ProductsPage() {
       </section>
 
       {priceRequestProduct && (
-        <ProductPriceRequestModal product={priceRequestProduct} directManager={role === "manager"}
+        <ProductPriceRequestModal canViewCost={canViewCost} product={priceRequestProduct} directManager={role === "manager"}
           onClose={()=>setPriceRequestProduct(null)}
           onSubmitted={data=>{if(data.pending_approval===false&&data.new_prices){setProducts(current=>current.map(item=>Number(item.id)===Number(data.product_id)?{...item,...data.new_prices}:item));}setMessage(data.message||"Price change submitted.");}} />
       )}
@@ -1588,10 +1591,10 @@ export default function ProductsPage() {
                   <strong>New Stock:</strong>{" "}
                   {Number(restockProduct.quantity || 0) + Number(restockQuantity || 0)}
                 </p>
-                <p>
+                {canViewCost && (<p>
                   <strong>Current Cost:</strong>{" "}
                   {formatMoney(restockProduct.cost_price)}
-                </p>
+                </p>)}
                 <p>
                   <strong>Category:</strong> {restockProduct.category || "-"}
                 </p>
@@ -1655,7 +1658,7 @@ export default function ProductsPage() {
                 />
               </label>
 
-              <label style={{ display: "flex", alignItems: "center", gap: "10px" }}>
+              {canViewCost && (<label style={{ display: "flex", alignItems: "center", gap: "10px" }}>
                 <input
                   className="restock-cost-checkbox"
                   type="checkbox"
@@ -1663,7 +1666,7 @@ export default function ProductsPage() {
                   onChange={(event) => setRestockUpdateCost(event.target.checked)}
                 />
                 Update the product cost price to this received unit cost
-              </label>
+              </label>)}
 
               <label>
                 Notes
@@ -2123,6 +2126,7 @@ function ProductCard({
   product,
   canRequestStock,
   canAddOrEdit,
+  canViewCost,
   canDelete,
   canRequestPrice,
   directManager,
@@ -2171,7 +2175,7 @@ function ProductCard({
       <div style={styles.productStatsGrid}>
         <ProductMiniStat label="Stock" value={formatNumberSafe(product.quantity)} />
         <ProductMiniStat label="Low Level" value={formatNumberSafe(product.low_stock_threshold)} />
-        <ProductMiniStat label="Cost" value={formatMoney(product.cost_price)} />
+        {canViewCost && <ProductMiniStat label="Cost" value={formatMoney(product.cost_price)} />}
         <ProductMiniStat label="Selling" value={formatMoney(product.selling_price)} />
       </div>
 
@@ -2180,10 +2184,10 @@ function ProductCard({
           <span>Stock Value</span>
           <strong>{formatMoney(stockValue)}</strong>
         </div>
-        <div>
+        {canViewCost && (<div>
           <span>Margin</span>
           <strong>{getProfitMarginPercent(product)}%</strong>
-        </div>
+        </div>)}
       </div>
 
       {(canRequestStock || canAddOrEdit || canDelete || canRequestPrice) && (
