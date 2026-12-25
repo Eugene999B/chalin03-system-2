@@ -2,6 +2,8 @@
 const crypto=require("node:crypto");
 const {validMobile,maskPhone}=require("./financeSmsCampaignService");
 const MAX_BATCH=100;
+// Keep actual provider submissions small enough for the HTTP request and retain per-batch idempotency.
+const REVIEW_BATCH=25;
 function uniqueRecipients(rows){
  const seen=new Set(),recipients=[];let invalid=0,duplicates=0;
  for(const row of rows){
@@ -13,6 +15,14 @@ function uniqueRecipients(rows){
  return {recipients,invalid,duplicates};
 }
 function fingerprint(recipients,message){return crypto.createHash("sha256").update(JSON.stringify([recipients.map(r=>[r.id,r.phone]).sort((a,b)=>a[0]-b[0]),message])).digest("hex");}
+function campaignBatches(recipients,message){
+ const batches=[];
+ for(let start=0;start<recipients.length;start+=REVIEW_BATCH){
+  const batch=recipients.slice(start,start+REVIEW_BATCH);
+  batches.push({ids:batch.map(r=>r.id),count:batch.length,fingerprint:fingerprint(batch,message)});
+ }
+ return batches;
+}
 function chooseRecipients(audience,mode,ids){
  if(mode==="all")return audience;
  if(mode!=="selected"||!Array.isArray(ids)||!ids.length||ids.some(id=>!Number.isSafeInteger(id)||id<=0))throw Error("Choose all or selected recipients");
@@ -34,4 +44,4 @@ function classifySubmissionError(error){
  const reason=rejected?(known[code]||"Provider rejected the submission (HTTP "+code+")."):"Provider outcome is uncertain. Check delivery history before retrying.";
  return {status:rejected?"failed":"delivery_unknown",reason,providerMessageId:error?.providerMessageId||null,providerStatus:rejected?String(code):null};
 }
-module.exports={MAX_BATCH,uniqueRecipients,fingerprint,chooseRecipients,messageText,classifySubmissionError,manualRecipient};
+module.exports={MAX_BATCH,campaignBatches,uniqueRecipients,fingerprint,chooseRecipients,messageText,classifySubmissionError,manualRecipient};
