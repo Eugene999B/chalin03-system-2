@@ -1,18 +1,18 @@
 "use strict";
-const express=require("express"),crypto=require("node:crypto");
+const express=require("express");
 const {pool}=require("../config/db");
 const {requireRole}=require("../middleware/roleMiddleware");
 const {requirePermission}=require("../middleware/permissionMiddleware");
-const {getSmsConfig,sendSms}=require("../services/smsService");
+const {getSmsConfig}=require("../services/smsService");
+const {liveSms,validCampaignId,enqueueCampaign,readCampaign,listCampaigns,wakeTeamSmsQueue}=require("../services/teamSmsQueueService");
 const {estimateSmsSegments}=require("../services/smsReliabilityService");
 const {listFinanceSmsCustomers}=require("../services/equipmentFinanceCustomerPortfolioService");
 const {maskPhone}=require("../services/financeSmsCampaignService");
-const {MAX_BATCH,campaignBatches,uniqueRecipients,fingerprint,chooseRecipients,messageText,classifySubmissionError,manualRecipient}=require("../services/teamSmsPolicy");
+const {MAX_BATCH,campaignBatches,uniqueRecipients,fingerprint,chooseRecipients,messageText,manualRecipient}=require("../services/teamSmsPolicy");
 const {BOSS_NAME,hasVerifiedBossIdentity}=require("../services/saleDiscountAuthorizationService");
 const handle=fn=>(req,res,next)=>Promise.resolve(fn(req,res)).catch(next);
 const fail=(res,status,message)=>res.status(status).json({status:"error",message});
 // Allow routine management reporting series without disabling bulk-SMS safeguards.
-function live(c){return c.enabled&&Boolean(c.senderId)&&((c.provider==="arkesel"&&Boolean(c.arkeselApiKey))||(c.provider==="hubtel"&&Boolean(c.hubtelClientId&&c.hubtelClientSecret)));}
 function branch(scope,req){return scope==="spare_parts"?Number(req.user.branch_id):null;}
 function prefix(scope,req){return "team-sms:"+scope+":"+(branch(scope,req)||"company")+":";}
 async function audience(scope,req,target){
@@ -64,7 +64,7 @@ function createTeamSmsRouter(scope){
  router.get("/recipients",handle(async(req,res)=>{
   let data;try{data=await audience(scope,req,req.query.target||"staff");}catch(e){return fail(res,503,"Recipient directory is unavailable; check the selected workspace.");}
   const config=getSmsConfig();
-  res.json({status:"success",recipients:data.recipients.map(publicRecipient),invalid:data.invalid,duplicates:data.duplicates,truncated:data.truncated,max_batch:MAX_BATCH,live_sending:live(config),provider:config.provider});
+  res.json({status:"success",recipients:data.recipients.map(publicRecipient),invalid:data.invalid,duplicates:data.duplicates,truncated:data.truncated,max_batch:MAX_BATCH,live_sending:liveSms(config),background_campaigns:true,provider:config.provider});
  }));
  router.post("/preview",handle(async(req,res)=>{
   try{
@@ -80,43 +80,54 @@ function createTeamSmsRouter(scope){
   const [rows]=await pool.query("SELECT id,recipient_phone,message,status,provider_message_id,created_at,status_reason,source_reference FROM sms_log WHERE source_reference LIKE ? AND archived_at IS NULL ORDER BY id DESC LIMIT 150",[prefix(scope,req)+"%"]);
   res.json({status:"success",messages:rows.map(r=>({...r,recipient_phone:maskPhone(r.recipient_phone)}))});
  }));
- router.post("/send",handle(async(req,res)=>{
+ router.get("/campaigns",handle(async(req,res)=>{
+  res.json({status:"success",campaigns:await listCampaigns(prefix(scope,req)),live_sending:liveSms(getSmsConfig())});
+ }));
+ router.get("/campaigns/:id",handle(async(req,res)=>{
+  const campaign=await readCampaign(prefix(scope,req),req.params.id);
+  if(!campaign)return fail(res,404,"Reviewed campaign not found in this workspace.");
+  res.json({status:"success",campaign});
+ }));
+ async function queueReviewed(req,res,legacy){
   if(req.body.confirmation!=="SEND MESSAGES"||req.body.contact_eligible!==true)return fail(res,400,"Confirm recipient eligibility and type SEND MESSAGES.");
-  const batch=String(req.body.batch_id||"");
-  if(!/^[a-f0-9-]{36}$/i.test(batch))return fail(res,400,"Invalid submission identifier.");
-  const config=getSmsConfig();if(!live(config))return fail(res,409,"Live SMS provider is not enabled.");
+  const id=String(req.body.batch_id||"");
+  if(!validCampaignId(id))return fail(res,400,"Invalid submission identifier.");
+  // A retry after a lost HTTP response can look up the same confirmed campaign
+  // before re-reading a directory that may have changed.
+  if(!legacy){
+   try{
+    const existing=await readCampaign(prefix(scope,req),id,pool,String(req.body.fingerprint||"invalid"));
+    if(existing){
+     if(existing.message!==String(req.body.message||"").trim())return fail(res,409,"This submission identifier was used for a different campaign.");
+     return res.status(202).json({status:"queued",campaign:existing,already_queued:true,message:"This campaign is already recorded. Check its progress."});
+    }
+   }catch(e){if(e.statusCode===409)return fail(res,409,e.message);throw e;}
+  }
+  const config=getSmsConfig();if(!liveSms(config))return fail(res,409,"Live SMS provider is not enabled.");
   let selected,message;
-  try{message=messageText(req.body.message);const data=await audience(scope,req,req.body.target);
+  try{
+   message=messageText(req.body.message);const data=await audience(scope,req,req.body.target);
    if(req.body.mode==="all"&&data.truncated)return fail(res,409,"Directory is incomplete; select a verified subset.");
    selected=resolveSelection(data,req.body);
-   if(!selected.length||selected.length>MAX_BATCH||fingerprint(selected,message)!==req.body.fingerprint)return fail(res,409,"Recipient or message preview has changed. Review again.");
+   if(!selected.length||(legacy&&selected.length>MAX_BATCH)||fingerprint(selected,message)!==req.body.fingerprint)return fail(res,409,"Recipient or message preview has changed. Review again.");
   }catch(e){return fail(res,400,"Invalid message or recipient selection.");}
-  const lock="team-sms:"+crypto.createHash("sha256").update(prefix(scope,req)+batch).digest("hex").slice(0,48);
-  const conn=await pool.getConnection();let held=false;
   try{
-   const [[row]]=await conn.query("SELECT GET_LOCK(?,0) AS acquired",[lock]);held=Number(row.acquired)===1;
-   if(!held)return fail(res,409,"This campaign is being processed. Check delivery history.");
-   const results=[],metrics=estimateSmsSegments(message);
-   const batchPrefix=prefix(scope,req)+batch+":";
-   const [priorBatch]=await conn.query("SELECT message,source_reference FROM sms_log WHERE source_reference LIKE ? LIMIT 1",[batchPrefix+"%"]);
-   if(priorBatch.length&&(priorBatch[0].message!==message||!priorBatch[0].source_reference.startsWith(batchPrefix+req.body.fingerprint+":")))return fail(res,409,"This submission identifier was used for a different campaign.");
-   for(const r of selected){
-    const ref=batchPrefix+req.body.fingerprint+":"+crypto.createHash("sha256").update(r.phone).digest("hex").slice(0,24);
-    const [prior]=await conn.query("SELECT id,status,status_reason FROM sms_log WHERE source_reference=? LIMIT 1",[ref]);
-    if(prior.length){results.push({id:r.id,name:r.name,masked_phone:r.masked_phone,status:prior[0].status,status_reason:prior[0].status_reason,log_id:prior[0].id,already_processed:true});continue;}
-    const [claim]=await conn.query("INSERT INTO sms_log (branch_id,recipient_phone,message,sms_type,status,provider,sender_id,segment_count,estimated_credits,source_reference,sent_by,status_reason) VALUES (?,?,?,'other','pending',?,?,?,?,?,?,?)",[branch(scope,req),r.phone,message,config.provider,config.senderId,metrics.segment_count,metrics.estimated_credits,ref,req.user.id,"Provider submission claimed; check delivery history before retrying."]);
-    let result,status,reason,providerMessageId=null,providerStatus=null;
-    try{result=await sendSms({to:r.phone,message});status=["accepted","delivered","undelivered","expired","failed","delivery_unknown"].includes(result.status)?result.status:"delivery_unknown";providerMessageId=result.providerMessageId||null;providerStatus=result.providerStatus||null;reason=status==="accepted"?"Provider accepted; delivery not confirmed.":status==="delivered"?"Provider confirmed delivery.":status==="failed"||status==="undelivered"||status==="expired"?"Provider reported "+status+".":"Provider outcome not confirmed.";}
-    catch(e){const failure=classifySubmissionError(e);status=failure.status;reason=failure.reason;providerMessageId=failure.providerMessageId;providerStatus=failure.providerStatus;console.warn("Team SMS submission outcome:",status,"HTTP:",Number(e?.statusCode)||"unknown");}
-    try{await conn.query("UPDATE sms_log SET status=?,provider_message_id=?,provider_status=?,status_reason=?,submitted_at=NOW(),last_status_at=NOW(),delivery_confirmed_at=IF(?='delivered',NOW(),NULL) WHERE id=?",[status,providerMessageId,providerStatus,reason,status,claim.insertId]);}
-    catch(e){status="delivery_unknown";reason="Could not save provider outcome. Check delivery history before retrying.";console.warn("Team SMS log update failed:",e?.code||"unknown");}
-    results.push({id:r.id,name:r.name,masked_phone:r.masked_phone,status,status_reason:reason,log_id:claim.insertId});
+   const result=await enqueueCampaign({prefix:prefix(scope,req),id,digest:req.body.fingerprint,recipients:selected,message,branchId:branch(scope,req),userId:req.user.id,config,legacy});
+   wakeTeamSmsQueue();
+   if(legacy){
+    // Older clients can keep their existing workflow, but no longer wait on the SMS provider.
+    const counts={};for(const row of result.results)counts[row.status]=(counts[row.status]||0)+1;
+    return res.status(202).json({status:"processed",counts,results:result.results,message:"Recorded "+result.results.length+" recipients for background processing. Check delivery history for confirmed outcomes."});
    }
-   const counts={};for(const row of results)counts[row.status]=(counts[row.status]||0)+1;
-   const delivered=counts.delivered||0,accepted=counts.accepted||0,failed=(counts.failed||0)+(counts.undelivered||0)+(counts.expired||0),unknown=results.length-delivered-accepted-failed;
-   res.status(202).json({status:"processed",counts,results,message:"Processed "+results.length+": "+delivered+" delivered, "+accepted+" accepted by provider, "+failed+" failed or undelivered, "+unknown+" unverified."});
-  }finally{if(held)await conn.query("SELECT RELEASE_LOCK(?)",[lock]).catch(()=>{});conn.release();}
- }));
+   res.status(202).json({status:"queued",campaign:result.campaign,already_queued:result.already_queued,message:result.already_queued?"This reviewed campaign is already recorded. Check its progress.":"Campaign queued for background processing."});
+  }catch(e){
+   if(e.statusCode===409)return fail(res,409,e.message);
+   console.warn("Team SMS enqueue unavailable:",e?.code||e?.name||"unknown");
+   return fail(res,503,"Campaign enqueue could not be verified. Check campaign progress and retry the same submission if necessary.");
+  }
+ }
+ router.post("/campaigns",handle((req,res)=>queueReviewed(req,res,false)));
+ router.post("/send",handle((req,res)=>queueReviewed(req,res,true)));
  return router;
 }
 module.exports={createTeamSmsRouter};

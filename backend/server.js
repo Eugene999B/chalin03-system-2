@@ -518,6 +518,7 @@ async function startServer() {
       console.log(`Environment: ${process.env.NODE_ENV || "development"}`);
       console.log(`Allowed frontend origins: ${allowedOrigins.join(", ")}`);
       startSmsDeliveryStatusSync();
+      require("./services/teamSmsQueueService").startTeamSmsQueue();
       startInstallmentReminderScheduler();
       startDebtReminderScheduler();
       // Nonblocking, one-time internal staff notice. SMS provider logs each
