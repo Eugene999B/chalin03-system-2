@@ -55,7 +55,7 @@ test("personal count workspace separates ownership and shared reports; only owne
    return response(route,{status:"success",session:{...record,is_owner:Boolean(record.is_owner),
     can_edit:record===draft,can_manage_sharing:record===submitted,can_review:record!==draft,
     review_mode:record===submitted?"self":"independent",submitted_at:record===draft?null:at,
-    submitted_by_name:record.created_by_name},items:[{product_id:1,name:"Test part",category:"Test",counted_qty:record===draft?savedQuantity:2}]});
+    submitted_by_name:record.created_by_name},quantity_analysis:record===draft?undefined:{summary:{products:1,counted:1,balanced:0,shortage_units:1,excess_units:0,uncounted:0,unregistered_units:0},categories:[],lines:[]},items:[{product_id:1,name:"Test part",category:"Test",counted_qty:record===draft?savedQuantity:2}]});
   }
   return response(route,{status:"success",summary:{},data:[],rows:[],notifications:[]});
  });
@@ -127,9 +127,11 @@ test("personal count workspace separates ownership and shared reports; only owne
  await expect(page.getByRole("heading",{name:"Shared access",exact:true})).toBeVisible();
  await expect(page.getByRole("button",{name:"Manage access"})).toHaveCount(0);
  await expect(page.getByRole("button",{name:/Finish Count/})).toHaveCount(0);
- await expect(page.getByRole("button",{name:/PDF Executive report/})).toBeVisible();
+ await expect(page.getByRole("button",{name:/Download quantity reconciliation CSV/})).toBeVisible();
+ await expect(page.getByRole("button",{name:/PDF Executive report/})).toHaveCount(0);
  sharedRevoked=true;
  await page.evaluate(()=>window.dispatchEvent(new Event("focus")));
  await expect(page.getByText("You no longer have access to this stock count.")).toBeVisible();
  await expect(page.getByRole("heading",{name:"Your own counting workspace"})).toBeVisible();
 });
+

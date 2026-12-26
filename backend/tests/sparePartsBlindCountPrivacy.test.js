@@ -53,6 +53,7 @@ test("A count is visible only to its owner until submission and specific sharing
    if(sql.startsWith("UPDATE spare_parts_blind_count_shares")){
     const grant=active(args[1],args[2]);if(grant)grant.revoked=true;return [{affectedRows:grant?1:0}];
    }
+   if(sql.includes("FROM spare_parts_blind_count_evidence WHERE")||sql.includes("FROM spare_parts_blind_count_context WHERE"))return [[]];
    if(sql.startsWith("SELECT i.*")){
     itemReads++;
     return [[{product_id:1,product_name:"Test part",expected_qty:10,counted_qty:8,unit_cost:100,unit_price:150,system_qty_at_submit:10}]];
@@ -121,8 +122,9 @@ test("A count is visible only to its owner until submission and specific sharing
  assert.equal((await call("get","/:id/access",{id:6})).code,404);
  assert.equal((await call("put","/:id/access/:userId",{id:6,viewerId:7})).code,404);
  assert.equal((await call("delete","/:id/access/:userId",{id:6,viewerId:7})).code,404);
- r=await call("get","/:id/export",{id:6});
- assert.equal(r.code,200);assert.ok(r.bytes.length>100);
+ assert.equal((await call("get","/:id/export",{id:6,format:"csv"})).code,403);
+ r=await call("get","/:id/export",{id:6,format:"quantity-csv"});
+ assert.equal(r.code,200);assert.ok(r.bytes.length>100);assert.doesNotMatch(r.bytes.toString(),/unit cost|profit|margin/i);
  assert.equal((await call("post","/:id/review",{id:6,role:"auditor",body:{notes:"Verified evidence"}})).code,403);
  // A selected manager can approve, but sharing can still be revoked and cannot change approval history.
  assert.equal((await call("post","/:id/review",{id:6,body:{notes:"Verified count evidence."}})).code,200);
@@ -174,7 +176,9 @@ test("Private count schema is created by the guarded predeploy and never rewrite
  const fields={
    spare_parts_blind_counts:["id","branch_id","status","created_by","submitted_by","reviewed_by"],
    spare_parts_blind_count_items:["count_id","product_id","counted_qty","expected_qty"],
-   spare_parts_blind_count_shares:["id","count_id","viewer_id","granted_by","granted_at","revoked_by","revoked_at"]
+   spare_parts_blind_count_shares:["id","count_id","viewer_id","granted_by","granted_at","revoked_by","revoked_at"],
+   spare_parts_blind_count_context:["count_id","stock_date","source_kind","fingerprint","later_products_json"],
+   spare_parts_blind_count_evidence:["id","count_id","product_id","source","page","evidence_position","status","printed_qty","counted_qty"]
  };
  const columns=Object.entries(fields).flatMap(([TABLE_NAME,v])=>v.map(COLUMN_NAME=>({TABLE_NAME,COLUMN_NAME})));
  const connection={query:async(sql,args)=>{
@@ -191,3 +195,4 @@ test("Private count schema is created by the guarded predeploy and never rewrite
  assert.ok(writes.every(sql=>/^CREATE TABLE IF NOT EXISTS/.test(sql)&&!/(INSERT INTO|UPDATE spare_parts|DELETE FROM|DROP TABLE|TRUNCATE)/.test(sql)));
  await assert.rejects(()=>applyAndVerify(connection,"wrong_inventory"),/identity mismatch/);
 });
+
