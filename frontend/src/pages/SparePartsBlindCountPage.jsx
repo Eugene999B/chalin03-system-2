@@ -160,10 +160,14 @@ export default function SparePartsBlindCountPage() {
 }
 function PrivateCountWorkspace() {
   const { user,branchId, branchName, branchCode } = useAuth();
-  const canViewCost = user?.role === "admin";
+  const isAdmin = user?.role === "admin";
   const [sessions, setSessions] = useState([]);
   const [activeId, setActiveId] = useState(null);
   const [detail, setDetail] = useState(null);
+  const canViewCost = isAdmin && !detail?.context;
+  const [importText,setImportText]=useState("");
+  const [stockDate,setStockDate]=useState("");
+  const [extra,setExtra]=useState({name:"",size:"",category:"",counted_qty:"",notes:""});
   const [draft, setDraft] = useState({});
   const [query, setQuery] = useState("");
   const [filter, setFilter] = useState("all");
@@ -243,7 +247,7 @@ function PrivateCountWorkspace() {
   const shownSessions=sessionView==="mine"?ownedSessions:sharedSessions;
   const rows = detail?.items || EMPTY;
   const revealed = Boolean(detail && detail.session.status !== "draft");
-  const reportRows = detail?.analysis?.lines || EMPTY;
+  const reportRows = detail?.analysis?.lines || detail?.quantity_analysis?.lines || EMPTY;
   const reportByProduct = useMemo(() => new Map(reportRows.map(item => [String(item.product_id), item])), [reportRows]);
   const rowsByProduct = useMemo(() => new Map(rows.map(item => [String(item.product_id), item])), [rows]);
   const currentValue = row => Object.prototype.hasOwnProperty.call(draft, String(row.product_id))
@@ -301,6 +305,33 @@ function PrivateCountWorkspace() {
       setNotice("Your private count is ready. No one else can view or edit it while you count.");
     } catch (err) { setError(await errorText(err)); }
     finally { setBusy(""); }
+  }
+  async function importHistorical(){
+    if(!canLeave())return;
+    let payload;try{payload=JSON.parse(importText);if(Array.isArray(payload))payload={evidence:payload};if(!Array.isArray(payload.evidence))throw new Error("Missing evidence array.");}catch{setError("Choose a valid audit evidence JSON file or paste its contents.");return;}
+    const date=stockDate||payload.stock_date;
+    if(!date){setError("Choose the stock comparison date.");return;}
+    if(!window.confirm("Import "+payload.evidence.length+" evidence rows against the recorded closing stock on "+date+"? The submitted report will be shared with eligible administrators and auditors. Live stock will not change."))return;
+    setBusy("import");setError("");setNotice("");
+    try{
+      const result=(await axiosClient.post(API+"/historical-import",{title:newTitle.trim()||payload.title||"Historical stock audit "+date,stock_date:date,evidence:payload.evidence})).data;
+      await loadSessions();await openCount(result.count_id);resetView();setImportText("");setStockDate("");setNotice(result.message);
+    }catch(err){setError(await errorText(err));}finally{setBusy("");}
+  }
+  async function addExtra(){
+    if(!extra.name.trim()||extra.counted_qty===""||!validateQuantity(extra.counted_qty)){setError("Enter an item name and a non-negative whole physical quantity.");return;}
+    setBusy("unregistered");setError("");
+    try{
+      if(changes.length)await persistEntries(changedEntries());
+      const result=(await axiosClient.post(API+"/"+activeId+"/unregistered",{...extra,counted_qty:Number(extra.counted_qty)})).data;
+      await openCount(activeId);setExtra({name:"",size:"",category:"",counted_qty:"",notes:""});setNotice(result.message);
+    }catch(err){setError(await errorText(err));}finally{setBusy("");}
+  }
+  async function removeExtra(item){
+    if(!window.confirm("Remove this entry from the draft only?"))return;
+    setBusy("unregistered");setError("");
+    try{if(changes.length)await persistEntries(changedEntries());await axiosClient.delete(API+"/"+activeId+"/unregistered/"+item.id);await openCount(activeId);}
+    catch(err){setError(await errorText(err));}finally{setBusy("");}
   }
   async function chooseCount(id) {
     if (Number(activeId)===Number(id) || !canLeave() || shareBusy) return;
@@ -397,7 +428,7 @@ function PrivateCountWorkspace() {
     setBusy(format); setError(""); setNotice("");
     try {
       const response = await axiosClient.get(API + "/" + activeId + "/export", { params: { format }, responseType: "blob" });
-      downloadBlob(response.data, "chalin03-blind-count-" + activeId + "." + format);
+      downloadBlob(response.data, "chalin03-blind-count-" + activeId + "." + (format==="quantity-csv"?"csv":format));
       setNotice(format.toUpperCase() + " reconciliation report downloaded.");
     } catch (err) { setError(await errorText(err)); }
     finally { setBusy(""); }
@@ -421,6 +452,12 @@ function PrivateCountWorkspace() {
           <label htmlFor="blind-name">New count name <small>Optional</small></label>
           <input id="blind-name" value={newTitle} onChange={e=>setNewTitle(e.target.value)} maxLength={150} placeholder="e.g. December warehouse audit" disabled={Boolean(busy)} />
           <button type="button" disabled={Boolean(busy)||shareBusy} onClick={startCount}>{busy==="new"?"Creating…":"+ Start private count"}</button>
+          {["admin","auditor"].includes(user?.role)&&<details className="blind-expand"><summary>Import dated audit evidence</summary>
+          <p>Compare an auditor’s JSON file with the historical closing balance. The original physical quantities and exceptions are preserved.</p>
+          <label htmlFor="historical-date">Stock comparison date</label><input id="historical-date" type="date" value={stockDate} onChange={e=>setStockDate(e.target.value)}/>
+          <label htmlFor="historical-file">Evidence file (JSON)</label><input id="historical-file" type="file" accept=".json,application/json" onChange={async e=>{const f=e.target.files?.[0];if(!f)return;if(f.size>4*1024*1024){setError("Use an evidence file under 4 MB.");return;}try{const value=await f.text();const payload=JSON.parse(value);setImportText(value);if(payload.stock_date)setStockDate(payload.stock_date);if(payload.title)setNewTitle(payload.title);}catch{setError("Invalid JSON evidence file.");}}}/>
+          <label htmlFor="historical-text">Or paste evidence JSON</label><textarea id="historical-text" rows={4} value={importText} onChange={e=>setImportText(e.target.value)}/>
+          <button type="button" disabled={Boolean(busy)||!importText.trim()} onClick={importHistorical}>{busy==="import"?"Reconstructing stock…":"Import and reconcile"}</button></details>}
         </div>
         <div className="blind-session-tabs" aria-label="Count visibility">
           <button type="button" aria-pressed={sessionView==="mine"} onClick={()=>setSessionView("mine")}>My counts <span>{whole(ownedSessions.length)}</span></button>
@@ -434,7 +471,7 @@ function PrivateCountWorkspace() {
             return <button key={session.id} type="button" className={"blind-session " + (Number(activeId) === Number(session.id) ? "active" : "")}
               disabled={Boolean(busy)||shareBusy} onClick={()=>chooseCount(session.id)}>
               <span className="blind-session-meta"><small>#{session.id} · {new Date(session.created_at).toLocaleDateString("en-GH",{timeZone:"Africa/Accra"})}</small><span className={"blind-tag "+session.status}>{statusLabel[session.status] || session.status}</span></span>
-              <strong>{session.title}</strong>
+              <strong>{session.title}</strong>{session.stock_date&&<small>Stock date: {session.stock_date}</small>}
               <small>{Number(session.is_owner)?"Your count":"Shared by "+(session.created_by_name||"the owner")}</small>
               <span className="blind-session-progress"><span style={{width:completion+"%"}} /></span>
               <small>{whole(session.completed_items)} / {whole(session.total_items)} counted</small>
@@ -498,13 +535,32 @@ function PrivateCountWorkspace() {
             </div>
             <div className="blind-saved"><strong>{changes.length?whole(changes.length)+" unsaved":"All entries saved"}</strong><span>{changes.length?"Save before changing sessions":"Stock is still hidden"}</span></div>
           </div> : <>
+            {detail.quantity_analysis&&<section className="blind-analysis"><h3>Quantity reconciliation</h3>
+              {detail.context&&<p>Historical closing balance: <strong>{detail.context.stock_date}</strong>. Ledger reconstruction, not today’s stock. Historical imports contain no verified financial valuation.</p>}
+              <div className="blind-stats">{[["Products","products"],["Counted","counted"],["Matched","balanced"],["Shortage units","shortage_units"],["Excess units","excess_units"],["Not counted","uncounted"],["Unregistered units","unregistered_units"],["Not in documents","not_in_documents"],["Unreported positive stock","not_in_documents_positive"],["Unconfirmed system units","uncounted_opening_units"],["Unmatched source IDs","unmatched_id_rows"],["Changed from printed balance","source_balance_changes"]].filter(([,key])=>detail.quantity_analysis.summary[key]!=null).map(([label,key])=><Stat key={key} label={label} value={whole(detail.quantity_analysis.summary[key])}/>)}</div>
+              <button type="button" className="blind-share-action" disabled={Boolean(busy)} onClick={()=>exportReport("quantity-csv")}>Download quantity reconciliation CSV</button>
+              <details className="blind-expand"><summary>Category quantity breakdown</summary><div className="blind-table-wrap"><table className="blind-table"><thead><tr><th>Category</th><th>Counted</th><th>Not counted</th><th>Shortage units</th><th>Excess units</th></tr></thead><tbody>{detail.quantity_analysis.categories.map(x=><tr key={x.category}><td>{x.category}</td><td>{whole(x.counted)}</td><td>{whole(x.uncounted)}</td><td>{whole(x.shortage_units)}</td><td>{whole(x.excess_units)}</td></tr>)}</tbody></table></div></details>
+              {detail.context&&<details className="blind-expand"><summary>New system records created after stock date ({whole(detail.context.later_products?.length||0)})</summary><p>These are later records, not part of the historical closing balance. Quantities are recorded at import, not physical counts. Inspect repeated names before creating more products.</p><div className="blind-table-wrap"><table className="blind-table"><thead><tr><th>Product ID</th><th>Product</th><th>Current recorded quantity</th></tr></thead><tbody>{(detail.context.later_products||[]).map(x=><tr key={x.product_id}><td>#{x.product_id}</td><td>{x.name} · {x.size}</td><td>{whole(x.quantity)}</td></tr>)}</tbody></table></div></details>}
+              {detail.context&&<details className="blind-expand"><summary>Unreported products and unresolved source IDs</summary><div className="blind-table-wrap"><table className="blind-table"><thead><tr><th>Item</th><th>System quantity</th><th>Status</th></tr></thead><tbody>{detail.quantity_analysis.lines.filter(x=>x.evidence_status==="Not in documents").map(x=><tr key={x.product_id}><td>#{x.product_id} {x.name}</td><td>{whole(x.expected)}</td><td>Not in documents</td></tr>)}{detail.quantity_analysis.outside.filter(x=>x.product_id!=null).map(x=><tr key={x.id}><td>#{x.product_id} {x.name}</td><td>—</td><td>Not found at cutoff</td></tr>)}</tbody></table></div></details>}
+            </section>}
             {canViewCost && (<><div className="blind-report-toolbar">
               <div><h3>Download reconciliation report</h3><p>Executive charts, detailed differences, financial totals, category analysis and approval evidence.</p></div>
               <div className="blind-download-buttons">{reportFormats.map(([format,label,description])=><button key={format} type="button" disabled={Boolean(busy)||shareBusy} onClick={()=>exportReport(format)}><strong>{busy===format?"Preparing…":label}</strong><small>{description}</small></button>)}</div>
             </div>
             <AnalysisDesk analysis={detail.analysis}/></>)}
           </>}
-          <div className="blind-block-title blind-ledger-title"><div><h3>{revealed?"Item reconciliation ledger":"Physical count register"}</h3><p>{revealed?"System quantities at opening and submission; physical quantities and signed cost differences.":"Enter the physical quantity. No system quantity or price is displayed."}</p></div></div>
+          <section className="blind-analysis"><h3>Items found outside the product register</h3><p>These are audit observations only; adding or removing one does not create, delete or adjust a live product.</p>
+            {!revealed&&detail.session.can_edit&&<div className="blind-toolbar">
+              <label><span>Product name</span><input value={extra.name} maxLength={250} onChange={e=>setExtra({...extra,name:e.target.value})}/></label>
+              <label><span>Size / brand</span><input value={extra.size} maxLength={160} onChange={e=>setExtra({...extra,size:e.target.value})}/></label>
+              <label><span>Category</span><input value={extra.category} maxLength={160} onChange={e=>setExtra({...extra,category:e.target.value})}/></label>
+              <label><span>Quantity</span><input type="number" min="0" value={extra.counted_qty} onChange={e=>setExtra({...extra,counted_qty:e.target.value})}/></label>
+              <button className="blind-share-action" type="button" disabled={Boolean(busy)} onClick={addExtra}>Add unregistered item</button>
+            </div>}
+            {(detail.evidence||[]).filter(x=>x.status==="unregistered").map(x=><div key={x.id} className="blind-share-person"><div><strong>{x.name}</strong><small>{x.size} · {x.category} · {whole(x.counted_qty)} units</small></div>{!revealed&&<button className="blind-revoke" type="button" disabled={Boolean(busy)} onClick={()=>removeExtra(x)}>Remove</button>}</div>)}
+            {detail.context&&<details className="blind-expand"><summary>Original evidence ({whole(detail.evidence?.length)})</summary><div className="blind-table-wrap"><table className="blind-table"><thead><tr><th>Source / page / position</th><th>Item</th><th>Printed quantity</th><th>Physical quantity</th><th>Status</th><th>Notes</th></tr></thead><tbody>{(detail.evidence||[]).map(x=><tr key={x.id}><td>{x.source} · p{x.page} · {x.row}</td><td>{x.product_id?"#"+x.product_id+" "+(rowsByProduct.get(String(x.product_id))?.name||""):x.name}</td><td>{whole(x.printed_qty)}</td><td>{whole(x.counted_qty)}</td><td>{x.status}</td><td>{x.notes}</td></tr>)}</tbody></table></div></details>}
+          </section>
+          <div className="blind-block-title blind-ledger-title"><div><h3>{revealed?"Item reconciliation ledger":"Physical count register"}</h3><p>{revealed?"System quantities, physical quantities and signed differences.":"Enter the physical quantity. No system quantity or price is displayed."}</p></div></div>
           <div className="blind-toolbar">
             <label className="blind-search"><span>Find an item</span><input type="search" placeholder="Product, barcode, size or ID…" value={query} onChange={e=>{setQuery(e.target.value);setPage(0);}}/></label>
             <label><span>Category</span><select value={category} onChange={e=>{setCategory(e.target.value);setPage(0);}}><option value="all">All categories</option>{categories.map(item=><option key={item} value={item}>{item}</option>)}</select></label>
@@ -514,7 +570,7 @@ function PrivateCountWorkspace() {
           <div className="blind-list-info"><span>{visible.length?whole(activePage*PAGE_SIZE+1)+"–"+whole(Math.min((activePage+1)*PAGE_SIZE,visible.length))+" of "+whole(visible.length):"0 matching items"}</span>{revealed&&<span>Difference = physical − opening system</span>}</div>
           <div className={"blind-table-wrap "+(revealed?"reconciled":"counting")}>
             <table className="blind-table">
-              <thead><tr><th>Spare part</th>{revealed?<><th>System<br/>opening</th><th>Physical<br/>count</th><th>Unit<br/>difference</th>{canViewCost&&<><th>Unit cost<br/>(GHS)</th><th>Cost difference<br/>(GHS)</th></>}<th>System<br/>at submit</th><th>Review status</th></>:<><th>Physical quantity</th><th>Count status</th></>}</tr></thead>
+              <thead><tr><th>Spare part</th>{revealed?<><th>System<br/>{detail.context?"at stock date":"opening"}</th><th>Physical<br/>count</th><th>Unit<br/>difference</th>{canViewCost&&<><th>Unit cost<br/>(GHS)</th><th>Cost difference<br/>(GHS)</th></>}{!detail.context&&<th>System<br/>at submit</th>}<th>Review status</th></>:<><th>Physical quantity</th><th>Count status</th></>}</tr></thead>
               <tbody>{pageRows.map(row=>{
                 const result=reportByProduct.get(String(row.product_id));
                 const value=currentValue(row);
@@ -526,7 +582,7 @@ function PrivateCountWorkspace() {
                     <td data-label="Unit difference" className={"blind-value "+tone(result?.variance)}>{signed(result?.variance)}{result?.counted&&result.difference_pct!=null&&<small>{signed(result.difference_pct,percent)}</small>}</td>
                     {canViewCost&&<><td data-label="Unit cost">{money(result?.unit_cost)}</td>
                     <td data-label="Cost difference" className={"blind-value "+tone(result?.net_variance_cost)}>{signed(result?.net_variance_cost,money)}</td></>}
-                    <td data-label="System at submit">{whole(result?.system_at_submit)}{result?.movement_flag&&<small>Movement {signed(result.stock_movement_during_count)}</small>}</td>
+                    {!detail.context&&<td data-label="System at submit">{whole(result?.system_at_submit)}{result?.movement_flag&&<small>Movement {signed(result.stock_movement_during_count)}</small>}</td>}
                     <td data-label="Review status"><span className={"blind-pill "+(result?.counted?tone(result.variance):"warning")}>{result?.status||"Not Counted"}</span>{result?.risk&&result.risk!=="Balanced"&&result.risk!=="Not Counted"&&<small>{result.risk}</small>}</td>
                   </>:<><td data-label="Physical quantity"><input type="number" inputMode="numeric" pattern="[0-9]*" min="0" max="1000000000" step="1" disabled={Boolean(busy)||!detail.session.can_edit}
                       value={value} placeholder="—" aria-label={"Physical quantity of "+row.name} onChange={e=>changeQuantity(row.product_id,e.target.value)}
@@ -554,3 +610,4 @@ function PrivateCountWorkspace() {
     </section>
   </main>;
 }
+
