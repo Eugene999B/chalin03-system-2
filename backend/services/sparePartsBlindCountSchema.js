@@ -49,7 +49,7 @@ const SCHEMA=Object.freeze([
   `CREATE TABLE IF NOT EXISTS spare_parts_blind_count_evidence (
      id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY, count_id BIGINT UNSIGNED NOT NULL,
      product_id INT NULL,name VARCHAR(250) NOT NULL,size VARCHAR(160) NOT NULL,category VARCHAR(160) NOT NULL,
-     source VARCHAR(200) NOT NULL,page INT NOT NULL,row_number INT NOT NULL,
+     source VARCHAR(200) NOT NULL,page INT NOT NULL,evidence_position INT NOT NULL,
      status VARCHAR(32) NOT NULL,printed_qty INT NULL,counted_qty INT NULL,notes VARCHAR(600) NOT NULL,
      INDEX idx_blind_evidence (count_id,product_id),
      CONSTRAINT fk_blind_evidence_count FOREIGN KEY (count_id) REFERENCES spare_parts_blind_counts(id) ON DELETE CASCADE
