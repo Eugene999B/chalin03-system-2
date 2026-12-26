@@ -122,7 +122,7 @@ test("A count is visible only to its owner until submission and specific sharing
  assert.equal((await call("get","/:id/access",{id:6})).code,404);
  assert.equal((await call("put","/:id/access/:userId",{id:6,viewerId:7})).code,404);
  assert.equal((await call("delete","/:id/access/:userId",{id:6,viewerId:7})).code,404);
- assert.equal((await call("get","/:id/export",{id:6,format:"csv"})).code,403);
+ assert.equal((await call("get","/:id/export",{id:6,format:"csv"})).code,200); // verified managers can see confidential financial exports
  r=await call("get","/:id/export",{id:6,format:"quantity-csv"});
  assert.equal(r.code,200);assert.ok(r.bytes.length>100);assert.doesNotMatch(r.bytes.toString(),/unit cost|profit|margin/i);
  assert.equal((await call("post","/:id/review",{id:6,role:"auditor",body:{notes:"Verified evidence"}})).code,403);

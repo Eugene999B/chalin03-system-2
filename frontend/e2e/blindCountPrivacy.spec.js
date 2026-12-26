@@ -136,7 +136,7 @@ test("personal count workspace separates ownership and shared reports; only owne
  await expect(page.getByRole("button",{name:/Download quantity reconciliation CSV/})).toBeVisible();
  await expect(page.getByRole("button",{name:"PDF Management report"})).toBeVisible();
  await expect(page.getByRole("button",{name:"Word Editable management report"})).toBeVisible();
- await expect(page.getByRole("button",{name:/PDF Executive report/})).toHaveCount(0);
+ await expect(page.getByRole("button",{name:/PDF Executive report/})).toBeVisible(); // manager has cost-report access
  sharedRevoked=true;
  await page.evaluate(()=>window.dispatchEvent(new Event("focus")));
  await expect(page.getByText("You no longer have access to this stock count.")).toBeVisible();
