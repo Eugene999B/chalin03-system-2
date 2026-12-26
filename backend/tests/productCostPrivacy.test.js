@@ -35,13 +35,14 @@ test("new creation accepts cost, existing edits reject it; selling edits remain 
   assert.equal(restrictedProductCostRoute(req("/api/products/1","PUT",{cost_price:123},admin)),false);
   assert.equal(restrictedProductCostRoute(req("/api/products/1","PUT",{cost_price:123},manager)),true);
   assert.equal(restrictedProductCostRoute(req("/api/products/1","GET",{},manager)),false);
+  assert.equal(restrictedProductCostRoute(req("/api/purchases/1/pay","POST",{},manager)),true);
 });
 test("safe exports retain selling price; alternate cost-bearing reports are restricted",()=>{
   for(const path of ["/api/exports/products?format=pdf","/api/exports/low-stock","/api/exports/sales"]) assert.equal(restrictedProductCostRoute(req(path)),false);
   for(const path of ["/api/exports/PRICE-CHANGES?format=xlsx","/api/exports/purchases","/api/exports/stock-ledger","/api/exports/business-intelligence/preview","/api/spare-parts/stock-counts/2/export","/api/reports/product-scope","/api/accounting-intelligence","/api/exports/unknown"]) {
     assert.equal(restrictedProductCostRoute(req(path)),true,path);
     assert.equal(restrictedProductCostRoute(req(path,"GET",{},admin)),false,path);
-    assert.equal(restrictedProductCostRoute(req(path,"GET",{},manager)),false,path);
+    assert.equal(restrictedProductCostRoute(req(path,"GET",{},manager)),!path.startsWith("/api/spare-parts/stock-counts/"),path);
   }
 });
 test("authenticated response wrapper is idempotent, private and role-specific",()=>{
