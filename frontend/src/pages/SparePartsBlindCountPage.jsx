@@ -183,11 +183,11 @@ export default function SparePartsBlindCountPage() {
 }
 function PrivateCountWorkspace() {
   const { user,branchId, branchName, branchCode } = useAuth();
-  const isAdmin = user?.role === "admin";
+  const canSeeCostRole = ["admin","manager"].includes(user?.role);
   const [sessions, setSessions] = useState([]);
   const [activeId, setActiveId] = useState(null);
   const [detail, setDetail] = useState(null);
-  const canViewCost = isAdmin && !detail?.context;
+  const canViewCost = canSeeCostRole && !detail?.context;
   const [importText,setImportText]=useState("");
   const [stockDate,setStockDate]=useState("");
   const [extra,setExtra]=useState({name:"",size:"",category:"",counted_qty:"",notes:""});
@@ -567,7 +567,7 @@ function PrivateCountWorkspace() {
             {reportTab==="reports"&&<div className="blind-report-toolbar">
               <div><h3>Download reconciliation report</h3><p>Management summary, charts, findings, exceptions and evidence. Excel and CSV include the complete product register.</p></div>
               <div className="blind-download-buttons">{[["quantity-pdf","PDF","Management report"],["quantity-docx","Word","Editable management report"],["quantity-xlsx","Excel","Full reconciliation workbook"],["quantity-csv","CSV","Download quantity reconciliation CSV"]].map(([format,label,description])=><button key={format} type="button" disabled={Boolean(busy)||shareBusy} onClick={()=>exportReport(format)}><strong>{busy===format?"Preparing…":label}</strong><small>{description}</small></button>)}</div>
-              {canViewCost&&<><h3>Restricted financial reports</h3><p>Includes opening acquisition values; administrators only.</p><div className="blind-download-buttons">{reportFormats.map(([format,label,description])=><button key={format} type="button" disabled={Boolean(busy)||shareBusy} onClick={()=>exportReport(format)}><strong>{busy===format?"Preparing…":label}</strong><small>{description}</small></button>)}</div></>}
+              {canViewCost&&<><h3>Restricted financial reports</h3><p>Includes opening acquisition values; administrators and managers only.</p><div className="blind-download-buttons">{reportFormats.map(([format,label,description])=><button key={format} type="button" disabled={Boolean(busy)||shareBusy} onClick={()=>exportReport(format)}><strong>{busy===format?"Preparing…":label}</strong><small>{description}</small></button>)}</div></>}
             </div>}
             {reportTab==="financials"&&canViewCost&&<AnalysisDesk analysis={detail.analysis}/>}
             {reportTab==="exceptions"&&detail.context&&<section className="blind-analysis"><h3>Historical exceptions</h3>
