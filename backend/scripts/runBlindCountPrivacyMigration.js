@@ -27,11 +27,13 @@ async function applyAndVerify(connection,database){
  try{
   for(const statement of SCHEMA)await connection.query(statement);
   const [columns]=await connection.query(
-   "SELECT TABLE_NAME,COLUMN_NAME FROM information_schema.COLUMNS WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME IN (?,?,?)",TABLES);
+   "SELECT TABLE_NAME,COLUMN_NAME FROM information_schema.COLUMNS WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME IN ("+TABLES.map(()=>"?").join(",")+")",TABLES);
   const required={
    spare_parts_blind_counts:["id","branch_id","status","created_by","submitted_by","reviewed_by"],
    spare_parts_blind_count_items:["count_id","product_id","counted_qty","expected_qty"],
-   spare_parts_blind_count_shares:["id","count_id","viewer_id","granted_by","granted_at","revoked_by","revoked_at"]
+   spare_parts_blind_count_shares:["id","count_id","viewer_id","granted_by","granted_at","revoked_by","revoked_at"],
+   spare_parts_blind_count_context:["count_id","stock_date","source_kind","fingerprint","later_products_json"],
+   spare_parts_blind_count_evidence:["id","count_id","product_id","source","page","evidence_position","status","printed_qty","counted_qty"]
   };
   const names=new Set(columns.map(row=>row.TABLE_NAME+"."+row.COLUMN_NAME));
   for(const [table,fields] of Object.entries(required)){
@@ -50,3 +52,4 @@ async function run(){
 }
 if(require.main===module)run().catch(error=>{console.error("Private stock count predeploy failed:",error.message);process.exitCode=1;});
 module.exports={applyAndVerify,assertBackup,configuration};
+
