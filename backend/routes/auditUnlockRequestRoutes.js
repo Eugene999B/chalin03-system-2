@@ -453,7 +453,9 @@ router.get("/", requireAuth, requireAdminOrManager, async (req, res) => {
     const search = cleanText(req.query.search);
 
     const params = [branchId];
-    let whereClause = "WHERE aur.branch_id = ?";
+    // Operational decisions are made only in the Approval Centre. An audit
+    // unlock is a separate action and must never display a second approve button.
+    let whereClause = "WHERE aur.branch_id = ? AND aur.approval_kind IS NULL";
 
     if (status) {
       whereClause += " AND aur.status = ?";
@@ -556,14 +558,14 @@ router.get("/", requireAuth, requireAdminOrManager, async (req, res) => {
         COUNT(CASE WHEN request_area IN ('audit_signoff', 'audit_reapproval') THEN 1 END) AS audit_related_count,
         COUNT(CASE WHEN request_area IN ('report', 'export') THEN 1 END) AS report_export_related_count
        FROM audit_unlock_requests
-       WHERE branch_id = ?`,
+       WHERE branch_id = ? AND approval_kind IS NULL`,
       [branchId]
     );
 
     const [areaSummaryRows] = await pool.query(
       `SELECT request_area, COUNT(*) AS total_count
        FROM audit_unlock_requests
-       WHERE branch_id = ?
+       WHERE branch_id = ? AND approval_kind IS NULL
        GROUP BY request_area
        ORDER BY total_count DESC, request_area ASC`,
       [branchId]
@@ -626,7 +628,7 @@ router.get("/mine", requireAuth, async (req, res) => {
         created_at,
         updated_at
        FROM audit_unlock_requests
-       WHERE branch_id = ?
+       WHERE branch_id = ? AND approval_kind IS NULL
        AND requested_by = ?
        ORDER BY created_at DESC
        LIMIT 100`,
@@ -713,6 +715,7 @@ router.patch(
       }
 
       const request = requests[0];
+      if(getUserRole(req)==="manager"&&(!Number(request.requested_by)||Number(request.requested_by)===Number(reviewerId))){await connection.rollback();return res.status(403).json({status:"error",code:"SELF_APPROVAL_FORBIDDEN",message:"Ask another manager or administrator to review your request."});}
 
       if (request.status !== "pending") {
         await connection.rollback();

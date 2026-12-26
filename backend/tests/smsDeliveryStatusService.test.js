@@ -85,8 +85,8 @@ test("Arkesel report statuses are normalized without false delivery claims", () 
 
   assert.equal(missingReport.lookup_error, true);
   assert.equal(missingReport.terminal_lookup_failure, true);
-  assert.equal(missingReport.normalized_status, "failed");
-  assert.match(missingReport.status_reason, /Not sent/i);
+  assert.equal(missingReport.normalized_status, "delivery_unknown");
+  assert.match(missingReport.status_reason, /unverified/i);
 });
 
 test("live Arkesel message_status values are normalized correctly", () => {
@@ -120,3 +120,5 @@ test("automatic polling is ready without requiring staff confirmation", () => {
     true
   );
 });
+
+test("explicit delivery status overrides envelope success",()=>assert.equal(interpretArkeselReport("x",{status:"success",delivery_status:"NOT_DELIVERED"}).normalized_status,"undelivered"));

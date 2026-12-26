@@ -26,7 +26,14 @@ const statementWorkspace = fs.readFileSync(
   "utf8"
 );
 const debtsPage = fs.readFileSync(
-  path.resolve(__dirname, "../../frontend/src/pages/DebtsPage.jsx"),
+  path.resolve(__dirname, "../../frontend/src/pages/LegacyDebtsPage.jsx"),
+  "utf8"
+);
+const consolidationPanel = fs.readFileSync(
+  path.resolve(
+    __dirname,
+    "../../frontend/src/components/CustomerDebtConsolidationPanel.jsx"
+  ),
   "utf8"
 );
 const printPanel = fs.readFileSync(
@@ -52,14 +59,14 @@ test("filter API supports date ranges, optional customer and all export formats"
   assert.match(workspaceRoute, /appendDateFilter/);
   assert.match(workspaceRoute, /appendCustomerFilter/);
   assert.match(workspaceRoute, /\["pdf", "print", "word", "excel"\]/);
-  assert.match(workspaceRoute, /application\/msword/);
+  assert.match(workspaceRoute, /buildLegacyReportDocx,sendDocx/);
   assert.match(workspaceRoute, /ExcelJS\.Workbook/);
   assert.match(workspaceRoute, /writeAuditEvent/);
   assert.match(serverSource, /customerStatementWorkspaceRoutes/);
   assert.match(serverSource, /\/api\/customer-statement-workspace/);
 });
 
-test("filtered export controls are available from statements and debts", () => {
+test("filtered exports remain available from statements and the preserved identity tools", () => {
   assert.match(statementWorkspace, /Customer Name or Phone/);
   assert.match(statementWorkspace, /Leave blank for all customers/);
   assert.match(statementWorkspace, /Apply Filters/);
@@ -73,6 +80,9 @@ test("filtered export controls are available from statements and debts", () => {
   assert.match(printPanel, /createReport\("print"\)/);
   assert.match(printPanel, /createReport\("word"\)/);
   assert.match(printPanel, /createReport\("excel"\)/);
-  assert.match(debtsPage, /<CustomerDebtPrintPanel/);
-  assert.match(debtsPage, /reportType="debt"/);
+  assert.match(debtsPage, /CustomerDebtConsolidationPanel/);
+  assert.match(debtsPage, /Customer identity and debt controls/);
+  assert.match(debtsPage, /exports and\s+receipt-level audit/);
+  assert.match(consolidationPanel, /<CustomerDebtPrintPanel/);
+  assert.match(consolidationPanel, /reportType="debt"/);
 });

@@ -1,3 +1,4 @@
+const { protectedActionHash } = require("../services/protectedActionHash");
 ﻿const express = require("express");
 const crypto = require("crypto");
 const bcrypt = require("bcryptjs");
@@ -105,10 +106,23 @@ function randomToken() {
     .toString("hex");
 }
 
-function sha256(value) {
+// Audit-chain integrity is not password storage.
+function hashLedgerEvent(value) {
   return crypto
     .createHash("sha256")
     .update(String(value || ""))
+    .digest("hex");
+}
+
+// Only high-entropy, 256-bit random capability tokens use this digest.
+// Passwords continue to use bcrypt with 12 rounds.
+function hashRandomOwnerToken(value) {
+  if (typeof value !== "string" || !/^[a-f0-9]{64}$/.test(value)) {
+    throw new Error("Invalid random owner capability token");
+  }
+  return crypto
+    .createHash("sha256")
+    .update(value)
     .digest("hex");
 }
 
@@ -264,7 +278,7 @@ async function appendLedger({
         payload: cleanPayload,
       });
 
-    const eventHash = sha256(
+    const eventHash = hashLedgerEvent(
       `${previousHash || ""}\n${hashPayload}`
     );
 
@@ -354,7 +368,7 @@ async function protectedActionRecord(req) {
     200
   );
 
-  if (!rawToken) {
+  if (!rawToken || !req.user?.session_id) {
     return null;
   }
 
@@ -371,7 +385,7 @@ async function protectedActionRecord(req) {
        AND expires_at > NOW()
      LIMIT 1`,
     [
-      sha256(rawToken),
+      protectedActionHash(rawToken, req.user),
       req.user.id,
     ]
   );
@@ -463,7 +477,7 @@ async function ownerSessionRecord(req) {
     200
   );
 
-  if (!rawToken) {
+  if (!/^[a-f0-9]{64}$/.test(rawToken)) {
     return null;
   }
 
@@ -483,7 +497,7 @@ async function ownerSessionRecord(req) {
        AND ors.expires_at > NOW()
        AND oba.is_active = TRUE
      LIMIT 1`,
-    [sha256(rawToken)]
+    [hashRandomOwnerToken(rawToken)]
   );
 
   return rows[0] || null;
@@ -1248,7 +1262,7 @@ router.post(
            )`,
           [
             owner.id,
-            sha256(
+            hashRandomOwnerToken(
               enrollmentToken
             ),
             encrypted.ciphertext,
@@ -1332,7 +1346,7 @@ router.post(
         );
 
       if (
-        !enrollmentToken ||
+        !/^[a-f0-9]{64}$/.test(enrollmentToken) ||
         !code
       ) {
         return res
@@ -1370,7 +1384,7 @@ router.post(
              LIMIT 1
              FOR UPDATE`,
             [
-              sha256(
+              hashRandomOwnerToken(
                 enrollmentToken
               ),
             ]
@@ -2049,7 +2063,7 @@ router.post(
            )`,
           [
             owner.id,
-            sha256(
+            hashRandomOwnerToken(
               sessionToken
             ),
             requestIp(req) ||

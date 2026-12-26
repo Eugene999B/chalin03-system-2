@@ -268,7 +268,7 @@ export default function CustomerStatementWorkspacePage() {
         }
         window.setTimeout(() => window.URL.revokeObjectURL(url), 120000);
       } else {
-        const extension = format === "word" ? "doc" : format === "excel" ? "xlsx" : "pdf";
+        const extension = format === "word" ? "docx" : format === "excel" ? "xlsx" : "pdf";
         downloadBlob(
           response,
           `chalin03-${currentStoreCode.toLowerCase()}-customer-statement.${extension}`

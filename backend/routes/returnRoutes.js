@@ -1,13 +1,20 @@
 const express = require("express");
 const bcrypt = require("bcryptjs");
+const crypto = require("node:crypto");
 
 const { pool } = require("../config/db");
 const { requireAuth } = require("../middleware/authMiddleware");
 const { requireRole } = require("../middleware/roleMiddleware");
+const {restoreOperationalExecutionActor}=require("../middleware/operationalApprovalExecutionMiddleware");
 const { writeAuditEvent } = require("../services/auditTrailService");
 const { markClosingStale } = require("../services/dailyClosingSecurityService");
+const { listActiveReturnReservations, lockOperationalRequest, hashPayload, userCanAccessBranch } = require("../services/operationalApprovalService");
 const { validateRequest } = require("../middleware/requestValidationMiddleware");
 const { validateReturnCreateRequest } = require("../validation/financialRequestValidators");
+const { managerCanReviewRequest } = require("../services/operationalReviewerPolicy");
+const { calculateReturnLimit } = require("../services/sparePartsReturnLimitService");
+const { applyReturnToDebts } = require("../middleware/creditReturnDebtReconciliationMiddleware");
+const {recordManagerRefundAlerts,notifyRefundChange}=require("../services/priceChangeStakeholderSms");
 
 const router = express.Router();
 
@@ -32,17 +39,17 @@ function cleanText(value) {
 
 async function verifyIndependentReturnApprover(
   connection,
-  { currentUserId, branchId, approverUsername, approverPassword }
+  { currentUserId, branchId, approverUsername, approverPassword, approvalExecution }
 ) {
   const username = cleanText(approverUsername);
   const password = String(approverPassword || "");
 
-  if (!username || !password) {
-    return { error: "Independent manager username and password are required for a financial refund." };
+  if (!username || (!password&&!approvalExecution)) {
+    return { error: "Authorized reviewer credentials are required for a financial refund." };
   }
 
   const [rows] = await connection.query(
-    `SELECT id, full_name, username, role, password_hash, is_active,
+    `SELECT id, full_name, username, role, password_hash, is_active, is_login_locked,
             default_branch_id, can_access_all_branches
      FROM users
      WHERE username = ?
@@ -52,14 +59,24 @@ async function verifyIndependentReturnApprover(
   );
   const approver = rows[0];
 
-  if (!approver || Number(approver.is_active) !== 1) {
+  if (!approver || Number(approver.is_active) !== 1 || Number(approver.is_login_locked)) {
     return { error: "Independent refund approver was not found or is inactive." };
   }
-  if (!["admin", "manager"].includes(String(approver.role || "").toLowerCase())) {
-    return { error: "Refund approver must be an active administrator or manager." };
+  const approverRole = String(approver.role || "").toLowerCase();
+  const managerConfirmation = approverRole === "manager" &&
+    approvalExecution?.approval_kind === "return_refund" &&
+    Number(approvalExecution.approved_by)===Number(approver.id) &&
+    Number(approvalExecution.requested_by)===Number(currentUserId) &&
+    (Number(approver.id)===Number(currentUserId)||["cashier","staff"].includes(approvalExecution.requester_role));
+  if (approverRole !== "admin" && !managerConfirmation) {
+    return { error: "Refunds require an administrator or an authorized manager reviewing a lower-level request or confirming their own refund through the Approval Centre." };
   }
-  if (Number(approver.id) === Number(currentUserId)) {
-    return { error: "The person recording the return cannot approve the same financial refund." };
+
+  const samePerson = Number(approver.id) === Number(currentUserId);
+  if (samePerson && approverRole !== "admin" && !managerConfirmation) {
+    return {
+      error: "Only an Administrator or a Manager with verified Approval Centre confirmation can approve their own financial refund.",
+    };
   }
 
   if (
@@ -78,7 +95,8 @@ async function verifyIndependentReturnApprover(
     }
   }
 
-  const passwordMatches = await bcrypt.compare(password, approver.password_hash);
+  const verifiedExecution=approvalExecution&&Number(approvalExecution.approved_by)===Number(approver.id)&&Number(approvalExecution.requested_by)===Number(currentUserId);
+  const passwordMatches = approvalExecution?Boolean(verifiedExecution):await bcrypt.compare(password, approver.password_hash);
   if (!passwordMatches) {
     return { error: "Independent refund approver password is incorrect." };
   }
@@ -104,7 +122,7 @@ async function logActivity(userId, branchId, action, details) {
 router.get(
   "/sales",
   requireAuth,
-  requireRole("admin", "manager"),
+  requireRole("admin", "manager", "cashier", "staff", "auditor"),
   async (req, res) => {
     try {
       const branchId = getBranchId(req);
@@ -179,7 +197,7 @@ router.get(
 router.get(
   "/sales/:saleId/items",
   requireAuth,
-  requireRole("admin", "manager"),
+  requireRole("admin", "manager", "cashier", "staff", "auditor"),
   async (req, res) => {
     try {
       const branchId = getBranchId(req);
@@ -190,7 +208,13 @@ router.get(
           s.id,
           s.branch_id,
           s.receipt_number,
+          s.subtotal,
+          s.discount_amount,
+          s.tax_amount,
           s.total,
+          s.amount_paid,
+          s.sale_status,
+          s.is_voided,
           s.payment_type,
           s.created_at,
           COALESCE(s.customer_name, c.name) AS customer_name,
@@ -215,9 +239,10 @@ router.get(
       const [items] = await pool.query(
         `SELECT
           si.product_id,
-          si.product_name,
+          MAX(si.product_name) AS product_name,
           SUM(si.quantity) AS quantity_sold,
-          MAX(si.unit_price) AS unit_price,
+          SUM(si.line_total) AS historical_item_gross,
+          ROUND(SUM(si.line_total) / NULLIF(SUM(si.quantity), 0), 2) AS unit_price,
           SUM(si.line_total) AS line_total,
           COALESCE((
             SELECT SUM(r.quantity)
@@ -230,14 +255,33 @@ router.get(
          INNER JOIN sales s ON si.sale_id = s.id
          WHERE si.sale_id = ?
          AND s.branch_id = ?
-         GROUP BY si.sale_id, si.product_id, si.product_name
-         ORDER BY si.product_name ASC`,
+         GROUP BY si.sale_id, si.product_id
+         ORDER BY product_name ASC`,
         [branchId, saleId, branchId]
       );
+
+      const activeReservations = await listActiveReturnReservations(pool, {
+        branchId,
+        saleId: Number(saleId),
+      });
+      const reservationsByProduct = new Map();
+      for (const reservation of activeReservations) {
+        const key = Number(reservation.product_id);
+        const current = reservationsByProduct.get(key) || [];
+        current.push(reservation);
+        reservationsByProduct.set(key, current);
+      }
 
       const cleanItems = items.map((item) => {
         const quantitySold = Number(item.quantity_sold || 0);
         const returnedQuantity = Number(item.returned_quantity || 0);
+        const reservations = reservationsByProduct.get(Number(item.product_id)) || [];
+        const pendingQuantity = reservations.reduce(
+          (sum, reservation) => sum + Number(reservation.quantity || 0),
+          0
+        );
+        const physicalRemaining = Math.max(0, quantitySold - returnedQuantity);
+        const availableQuantity = Math.max(0, physicalRemaining - pendingQuantity);
 
         return {
           product_id: item.product_id,
@@ -246,7 +290,11 @@ router.get(
           unit_price: Number(item.unit_price || 0),
           line_total: Number(item.line_total || 0),
           returned_quantity: returnedQuantity,
-          remaining_quantity: quantitySold - returnedQuantity,
+          pending_return_quantity: pendingQuantity,
+          active_refund_request_count: reservations.length,
+          active_refund_request_codes: reservations.map((reservation) => reservation.request_code),
+          physical_remaining_quantity: physicalRemaining,
+          remaining_quantity: availableQuantity,
         };
       });
 
@@ -262,6 +310,137 @@ router.get(
       return res.status(500).json({
         status: "error",
         message: "Something went wrong while fetching sale items.",
+      });
+    }
+  }
+);
+
+
+// GET /api/returns/sales/:saleId/refund-quote
+// This is a read-only estimate. Submission and approval recalculate the limit.
+router.get(
+  "/sales/:saleId/refund-quote",
+  requireAuth,
+  requireRole("admin", "manager", "cashier", "staff", "auditor"),
+  async (req, res) => {
+    try {
+      const branchId = getBranchId(req);
+      const saleId = Number(req.params.saleId);
+      const productId = Number(req.query.product_id);
+      const quantity = Number(req.query.quantity);
+      if (![saleId, productId, quantity].every((value) =>
+        Number.isSafeInteger(value) && value > 0
+      )) {
+        return res.status(400).json({
+          status: "error",
+          message: "Receipt, product and quantity must be positive whole numbers.",
+        });
+      }
+
+      const [sales] = await pool.query(
+        `SELECT id, branch_id, sale_status, is_voided,
+                subtotal, discount_amount, tax_amount, total, amount_paid
+         FROM sales WHERE id = ? AND branch_id = ? LIMIT 1`,
+        [saleId, branchId]
+      );
+      const sale = sales[0];
+      if (!sale || sale.sale_status !== "completed" || Number(sale.is_voided || 0) === 1) {
+        return res.status(404).json({
+          status: "error",
+          message: "Active completed receipt not found in the selected store.",
+        });
+      }
+
+      const [items] = await pool.query(
+        `SELECT si.product_id, SUM(si.quantity) AS quantity_sold,
+                SUM(si.line_total) AS historical_item_gross
+         FROM sale_items si
+         INNER JOIN sales s ON s.id = si.sale_id
+         WHERE si.sale_id = ? AND si.product_id = ? AND s.branch_id = ?
+         GROUP BY si.product_id`,
+        [saleId, productId, branchId]
+      );
+      if (!items.length) {
+        return res.status(404).json({
+          status: "error",
+          message: "Product not found on this receipt.",
+        });
+      }
+
+      const [previous] = await pool.query(
+        `SELECT COALESCE(SUM(quantity), 0) AS returned_quantity,
+                COALESCE(SUM(CASE WHEN return_type = 'refund'
+                   THEN refund_amount ELSE 0 END), 0) AS previously_refunded
+         FROM returns
+         WHERE branch_id = ? AND sale_id = ? AND product_id = ?`,
+        [branchId, saleId, productId]
+      );
+      const reservations = await listActiveReturnReservations(pool, { branchId, saleId });
+      const activeForProduct = reservations.filter(
+        (reservation) => Number(reservation.product_id) === productId
+      );
+      const quantitySold = Number(items[0].quantity_sold || 0);
+      const remaining = quantitySold - Number(previous[0].returned_quantity || 0);
+      if (activeForProduct.length || quantity > remaining) {
+        return res.status(409).json({
+          status: "error",
+          code: "RETURN_QUANTITY_UNAVAILABLE",
+          message: activeForProduct.length
+            ? "This product already has an active return request."
+            : "Only " + Math.max(0, remaining) + " unit(s) remain available for return.",
+        });
+      }
+
+      let limit;
+      try {
+        limit = calculateReturnLimit({
+          saleSubtotal: sale.subtotal,
+          saleDiscount: sale.discount_amount,
+          saleTax: sale.tax_amount,
+          saleTotal: sale.total,
+          historicalItemGross: items[0].historical_item_gross,
+          soldQuantity: quantitySold,
+          returnQuantity: quantity,
+          previouslyRefundedForItem: previous[0].previously_refunded,
+        });
+      } catch {
+        return res.status(409).json({
+          status: "error",
+          code: "ORIGINAL_RECEIPT_RECONCILIATION_REQUIRED",
+          message: "The original receipt requires reconciliation before a refund can be quoted.",
+        });
+      }
+
+      const [previousReceiptRefunds] = await pool.query(
+        `SELECT COALESCE(SUM(refund_amount), 0) AS refunded_total
+         FROM returns WHERE branch_id = ? AND sale_id = ? AND return_type = 'refund'`,
+        [branchId, saleId]
+      );
+      const reservedRefunds = reservations.reduce(
+        (sum, reservation) => sum + Number(reservation.refund_amount || 0), 0
+      );
+      const collectedRemaining = Math.max(0, Math.round(
+        (Number(sale.amount_paid || 0) -
+          Number(previousReceiptRefunds[0].refunded_total || 0) -
+          reservedRefunds) * 100
+      ) / 100);
+      return res.json({
+        status: "success",
+        product_id: productId,
+        quantity,
+        remaining_quantity: remaining,
+        unit_value_estimate: limit.unit_value_estimate,
+        estimated_return_amount: limit.estimated_return_amount,
+        estimated_refund_amount: limit.estimated_return_amount,
+        maximum_refund: Math.min(limit.maximum_refund, collectedRemaining),
+        amount_collected_available: collectedRemaining,
+        historical_item_customer_value: limit.original_item_customer_value,
+      });
+    } catch (error) {
+      console.error("Get sale refund quote error:", error);
+      return res.status(500).json({
+        status: "error",
+        message: "Unable to calculate the historical receipt refund estimate.",
       });
     }
   }
@@ -361,7 +540,7 @@ router.get(
         `SELECT
           COUNT(*) AS return_count,
           COALESCE(SUM(r.quantity), 0) AS total_quantity_returned,
-          COALESCE(SUM(r.refund_amount), 0) AS total_refunded
+          COALESCE(SUM(CASE WHEN r.return_type = 'refund' THEN r.refund_amount ELSE 0 END), 0) AS total_refunded
          FROM returns r
          LEFT JOIN sales s
           ON r.sale_id = s.id
@@ -404,9 +583,14 @@ router.get(
 router.post(
   "/",
   requireAuth,
+  restoreOperationalExecutionActor,
   requireRole("admin", "manager"),
+  (req,res,next)=>["admin","manager"].includes(String(req.user?.role||"").toLowerCase())?next():res.status(403).json({status:"error",message:"This account can submit a refund request but cannot execute returns."}),
   validateRequest(validateReturnCreateRequest),
-  async (req, res) => {
+  recordReturn
+);
+
+async function recordReturn(req, res) {
     const connection = await pool.getConnection();
 
     try {
@@ -487,6 +671,11 @@ router.post(
           receipt_number,
           sale_status,
           is_voided,
+          amount_paid,
+          subtotal,
+          discount_amount,
+          tax_amount,
+          total,
           created_at
          FROM sales
          WHERE id = ?
@@ -495,6 +684,34 @@ router.post(
          FOR UPDATE`,
         [cleanSaleId, branchId]
       );
+
+      if (req.returnClaim) {
+        const claimed = req.returnClaim;
+        const locked = await lockOperationalRequest(connection, claimed.request.id);
+        const tokenHash = crypto.createHash("sha256").update(claimed.executionToken).digest("hex");
+        if (!locked || locked.approval_kind !== "return_refund" || locked.execution_status !== "executing" ||
+            locked.status !== "approved" || Number(locked.branch_id) !== branchId ||
+            Number(locked.entity_id) !== cleanSaleId || Number(locked.requested_by) !== Number(req.user.id) ||
+            Number(locked.reviewed_by) !== Number(claimed.reviewer.id) ||
+            locked.execution_token_hash !== tokenHash ||
+            hashPayload(locked.approval_payload) !== locked.approval_payload_hash ||
+            hashPayload(claimed.request.approval_payload) !== locked.approval_payload_hash) {
+          throw Object.assign(new Error("Return approval is invalid or no longer active."), { statusCode: 409 });
+        }
+        const [requesters] = await connection.query(
+          "SELECT id, role, is_active, is_login_locked, default_branch_id, can_access_all_branches FROM users WHERE id = ? FOR UPDATE",
+          [locked.requested_by]
+        );
+        const requester = requesters[0];
+        if (!requester || Number(requester.is_active) !== 1 || Number(requester.is_login_locked) ||
+            !["admin", "manager", "staff", "cashier", "auditor"].includes(requester.role) ||
+            !managerCanReviewRequest(claimed.reviewer.role, claimed.reviewer.id, { ...locked, requested_by_role: requester.role }) ||
+            !await userCanAccessBranch(connection, requester, branchId)) {
+          throw Object.assign(new Error("The requester no longer has access to this store."), { statusCode: 403 });
+        }
+        req.approvalExecution.requester_role = requester.role;
+        req.user.role = requester.role;
+      }
 
       if (sales.length === 0) {
         await connection.rollback();
@@ -520,15 +737,15 @@ router.post(
       const [saleItems] = await connection.query(
         `SELECT
           si.product_id,
-          si.product_name,
+          MAX(si.product_name) AS product_name,
           SUM(si.quantity) AS quantity_sold,
-          MAX(si.unit_price) AS unit_price
+          SUM(si.line_total) AS historical_item_gross
          FROM sale_items si
          INNER JOIN sales s ON si.sale_id = s.id
          WHERE si.sale_id = ?
          AND s.branch_id = ?
          AND si.product_id = ?
-         GROUP BY si.product_id, si.product_name
+         GROUP BY si.product_id
          LIMIT 1`,
         [cleanSaleId, branchId, cleanProductId]
       );
@@ -564,8 +781,29 @@ router.post(
 
       const saleItem = saleItems[0];
 
+      const activeReservations = await listActiveReturnReservations(connection, {
+          branchId,
+          saleId: cleanSaleId,
+          excludeRequestId: req.approvalExecution?.request_id,
+          forUpdate: true,
+        });
+        const activeForProduct = activeReservations.filter(
+          (reservation) => Number(reservation.product_id) === Number(cleanProductId)
+        );
+        if (activeForProduct.length > 0) {
+          await connection.rollback();
+          return res.status(409).json({
+            status: "error",
+            code: "ACTIVE_RETURN_REQUEST_EXISTS",
+            message: `This item already has an active financial return request (${activeForProduct
+              .map((reservation) => reservation.request_code)
+              .join(", ")}). Resolve that request before recording another return for this item.`,
+          });
+        }
+
       const [previousReturns] = await connection.query(
-        `SELECT COALESCE(SUM(quantity), 0) AS returned_quantity
+        `SELECT COALESCE(SUM(quantity), 0) AS returned_quantity,
+                COALESCE(SUM(CASE WHEN return_type = 'refund' THEN refund_amount ELSE 0 END),0) AS previously_refunded
          FROM returns
          WHERE branch_id = ?
          AND sale_id = ?
@@ -588,7 +826,32 @@ router.post(
         });
       }
 
-      const estimatedReturnAmount = Number(saleItem.unit_price || 0) * cleanQuantity;
+      let refundLimit;
+      try {
+        refundLimit = calculateReturnLimit({
+          saleSubtotal: sales[0].subtotal,
+          saleDiscount: sales[0].discount_amount,
+          saleTax: sales[0].tax_amount,
+          saleTotal: sales[0].total,
+          historicalItemGross: saleItem.historical_item_gross,
+          soldQuantity: quantitySold,
+          returnQuantity: cleanQuantity,
+          previouslyRefundedForItem: previousReturns[0].previously_refunded,
+        });
+      } catch (valuationError) {
+        if (cleanReturnType === "refund") {
+          await connection.rollback();
+          return res.status(409).json({
+            status: "error",
+            code: "ORIGINAL_RECEIPT_RECONCILIATION_REQUIRED",
+            message: "The original item price, discount or tax requires reconciliation before paying out a refund.",
+          });
+        }
+        // Unreconciled legacy prices must not prevent physically returning stock.
+        // A stock-only return can never authorise a cash payout.
+        refundLimit = null;
+      }
+      const estimatedReturnAmount = Number(refundLimit?.estimated_return_amount || 0);
       const finalRefundAmount = cleanReturnType === "refund"
         ? Number(cleanRefundAmount.toFixed(2))
         : 0;
@@ -596,21 +859,44 @@ router.post(
         ? requestedRefundMethod
         : "none";
 
-      if (finalRefundAmount - estimatedReturnAmount > 0.009) {
+      if (cleanReturnType === "refund" &&
+          finalRefundAmount - Number(refundLimit?.maximum_refund || 0) > 0.009) {
         await connection.rollback();
         return res.status(400).json({
           status: "error",
-          message: `Refund amount cannot exceed the returned item value of GHS ${estimatedReturnAmount.toFixed(2)}.`,
+          message: `Refund amount cannot exceed the returned item value of GHS ${Number(refundLimit?.maximum_refund || 0).toFixed(2)}.`,
         });
       }
 
-      let approver = null;
       if (cleanReturnType === "refund") {
+        const [priorRefundRows] = await connection.query(
+          `SELECT COALESCE(SUM(refund_amount), 0) AS refunded_total
+           FROM returns
+           WHERE branch_id = ? AND sale_id = ? AND return_type = 'refund'`,
+          [branchId, cleanSaleId]
+        );
+        const collectedAvailable = Math.max(
+          0,
+          Number(sales[0].amount_paid || 0) - Number(priorRefundRows[0]?.refunded_total || 0) - activeReservations.reduce((sum, r) => sum + Number(r.refund_amount || 0), 0)
+        );
+        if (finalRefundAmount - collectedAvailable > 0.009) {
+          await connection.rollback();
+          return res.status(409).json({
+            status: "error",
+            code: "REFUND_EXCEEDS_COLLECTED_MONEY",
+            message: `Only GHS ${collectedAvailable.toFixed(2)} of collected customer money remains available to refund on this sale.`,
+          });
+        }
+      }
+
+      let approver = null;
+      if (cleanReturnType === "refund" || req.approvalExecution) {
         const approvalResult = await verifyIndependentReturnApprover(connection, {
           currentUserId: req.user.id,
           branchId,
-          approverUsername: approver_username,
+          approverUsername: req.approvalExecution?.reviewer_username || approver_username,
           approverPassword: approver_password,
+          approvalExecution: req.approvalExecution,
         });
         if (approvalResult.error) {
           await connection.rollback();
@@ -661,17 +947,40 @@ router.post(
       );
 
       const returnAmount = estimatedReturnAmount;
+      // Post returned receipt value to outstanding debt in the SAME transaction as stock and approval.
+      const debtAdjustment = await applyReturnToDebts(connection, {
+        id: returnResult.insertId, branch_id: branchId, sale_id: cleanSaleId,
+        quantity: cleanQuantity, return_type: cleanReturnType, refund_amount: finalRefundAmount,
+        returned_by: req.user.id, receipt_number: sales[0].receipt_number,
+      }, refundLimit ? estimatedReturnAmount : null);
 
-      await connection.query(
-        `INSERT INTO activity_log (branch_id, user_id, action, details)
-         VALUES (?, ?, ?, ?)`,
-        [
-          branchId,
-          req.user.id,
-          "CREATE_RETURN",
-          `Returned ${cleanQuantity} x ${saleItem.product_name} from receipt ${sales[0].receipt_number}. Type: ${cleanReturnType}. Refund: GHS ${finalRefundAmount.toFixed(2)} by ${finalRefundMethod}${approver ? ` approved by ${approver.full_name}` : ""}`,
-        ]
-      );
+      await writeAuditEvent({
+        connection,
+        req,
+        branchId,
+        userId: req.user.id,
+        action: "CREATE_RETURN",
+        details: `Returned ${cleanQuantity} x ${saleItem.product_name} from receipt ${sales[0].receipt_number}. Type: ${cleanReturnType}. Refund: GHS ${finalRefundAmount.toFixed(2)} by ${finalRefundMethod}${approver ? ` approved by ${approver.full_name}` : ""}`,
+        workspaceCode: "spare_parts",
+        entityType: "return",
+        entityId: returnResult.insertId,
+        actionType: cleanReturnType === "refund" ? "return_refund_executed" : "stock_return_executed",
+        outcome: "success",
+        severity: cleanReturnType === "refund" ? "high" : "notice",
+        metadata: {
+          approval_request_id: req.approvalExecution?.request_id || null,
+          approval_request_code: req.approvalExecution?.request_code || null,
+          sale_id: cleanSaleId,
+          product_id: cleanProductId,
+          quantity: cleanQuantity,
+          estimated_return_amount: refundLimit ? estimatedReturnAmount : null,
+          debt_reduction: debtAdjustment.debtReduction,
+          refund_amount: finalRefundAmount,
+          refund_method: finalRefundMethod,
+          refund_reference: cleanRefundReference || null,
+          approved_by: approver?.id || null,
+        },
+      });
 
       const affectedClosing = await markClosingStale(connection, {
         branchId,
@@ -683,11 +992,54 @@ router.post(
         approvedBy: approver?.id || null,
       });
 
+      let managerRefundAlert=null;
+      if(cleanReturnType==="refund"&&String(approver?.role||"").toLowerCase()==="manager"){
+        const actor=approver.full_name||approver.username||"Manager "+approver.id;
+        const store=req.user?.branch_name||"Store "+branchId;
+        managerRefundAlert={
+          branchId,actorId:approver.id,reference:"manager-refund-"+returnResult.insertId,title:"Manager processed customer refund",
+          message:actor+" processed GHS "+finalRefundAmount.toFixed(2)+" refund by "+finalRefundMethod.toUpperCase()+" for receipt "+sales[0].receipt_number+" at "+store+"; "+cleanQuantity+" x "+saleItem.product_name+". Reason: "+cleanReason+(Number(approver.id)!==Number(req.user.id)?"; requested by "+(req.user.full_name||req.user.username||"#"+req.user.id):""),
+          metadata:{return_id:returnResult.insertId,sale_id:cleanSaleId,product_id:cleanProductId,refund_amount:finalRefundAmount,refund_method:finalRefundMethod,reason:cleanReason,manager_id:approver.id,requested_by:req.user.id,approval_request_id:req.approvalExecution?.request_id||null}
+        };
+        await recordManagerRefundAlerts(connection,managerRefundAlert);
+      }
+
+      if (req.approvalExecution?.request_id) {
+        const durableExecutionResult = {
+          return_id: returnResult.insertId,
+          sale_id: cleanSaleId,
+          product_id: cleanProductId,
+          quantity: cleanQuantity,
+          refund_amount: finalRefundAmount,
+          refund_method: finalRefundMethod,
+          affected_closing_id: affectedClosing?.id || null,
+        };
+        const [approvalUpdate] = await connection.query(
+          `UPDATE audit_unlock_requests
+           SET execution_status = 'executed', executed_at = NOW(),
+               execution_result_json = ?, execution_error = NULL,
+               execution_token_hash = NULL
+           WHERE id = ?
+             AND approval_kind = 'return_refund'
+             AND execution_status = 'executing'`,
+          [JSON.stringify(durableExecutionResult), req.approvalExecution.request_id]
+        );
+        if (Number(approvalUpdate.affectedRows || 0) !== 1) {
+          const error = new Error(
+            "The approval request could not be finalized atomically with the return."
+          );
+          error.code = "RETURN_APPROVAL_FINALIZATION_FAILED";
+          throw error;
+        }
+      }
+
       await connection.commit();
+      const notification=managerRefundAlert?await notifyRefundChange(managerRefundAlert):null;
 
       return res.status(201).json({
         status: "success",
-        message: "Return recorded successfully. Stock has been increased.",
+        notification,
+        message: managerRefundAlert?"Refund recorded. Boss, administrator and auditor alerts recorded; stakeholder SMS status: "+notification.status+".":"Return recorded successfully. Stock has been increased.",
         return_record: {
           branch_id: branchId,
           sale_id: cleanSaleId,
@@ -696,17 +1048,20 @@ router.post(
           quantity: cleanQuantity,
           reason: cleanReason,
           return_type: cleanReturnType,
-          estimated_return_amount: returnAmount,
+          estimated_return_amount: refundLimit ? returnAmount : null,
+          debt_reduction: debtAdjustment.debtReduction,
           refund_amount: finalRefundAmount,
           refund_method: finalRefundMethod,
           refund_reference: cleanRefundReference || null,
           approved_by: approver?.full_name || null,
+          approval_request_id: req.approvalExecution?.request_id || null,
         },
         affected_closing: affectedClosing,
       });
     } catch (error) {
       await connection.rollback();
 
+      if(error.statusCode)return res.status(error.statusCode).json({status:"error",code:error.code,message:error.message});
       console.error("Create return error:", error);
 
       return res.status(500).json({
@@ -716,7 +1071,36 @@ router.post(
     } finally {
       connection.release();
     }
+}
+
+async function executeApprovedReturn(claim) {
+  const { request, reviewer } = claim;
+  const execution = {
+    request_id: request.id, request_code: request.request_code,
+    approval_kind: request.approval_kind, requested_by: request.requested_by,
+    approved_by: reviewer.id, reviewer_username: reviewer.username,
+    requester_role: request.requested_by_role,
+  };
+  const body = { ...request.approval_payload };
+  if (body.return_type === "refund") body.approver_username = reviewer.username;
+  const validation = validateReturnCreateRequest({ body, approvalExecution: execution });
+  if (!validation.ok) throw Object.assign(new Error(validation.errors[0]?.message || "Invalid approved return."), { statusCode: 400 });
+  const req = {
+    user: { id: request.requested_by, role: request.requested_by_role,
+      username: request.requested_by_username, full_name: request.requested_by_name,
+      branch_id: request.branch_id, branch_name: request.branch_name },
+    validated: validation.value, approvalExecution: execution, returnClaim: claim,
+  };
+  let status = 200, result;
+  await recordReturn(req, {
+    status(code) { status = code; return this; },
+    json(value) { result = value; return value; },
+  });
+  if (status >= 400 || !result) {
+    throw Object.assign(new Error(result?.message || "Approved return could not be saved."), { statusCode: status >= 400 ? status : 500, code: result?.code });
   }
-);
+  return result;
+}
 
 module.exports = router;
+module.exports.executeApprovedReturn = executeApprovedReturn;
