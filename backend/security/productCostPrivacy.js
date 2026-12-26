@@ -75,7 +75,7 @@ function restrictedProductCostRoute(req) {
     if (!safeExports.has(slug)) return true;
   }
   if (/^\/api\/(?:reports\/product-scope|accounting-intelligence)(?:\/|$)/.test(path) ||
-      /^\/api\/spare-parts\/stock-counts\/[^/]+\/export(?:\/|$)/.test(path) && req.query?.format !== "quantity-csv" ||
+      /^\/api\/spare-parts\/stock-counts\/[^/]+\/export(?:\/|$)/.test(path) && !["quantity-csv","quantity-pdf","quantity-docx","quantity-xlsx"].includes(req.query?.format) ||
       (/^\/api\/backups(?:\/|$)/.test(path) && /download|export|restore|stream/.test(path))) return true;
   // New product creation accepts cost input. Existing product edits preserve
   // the original cost unless an administrator explicitly changes it.
@@ -110,4 +110,5 @@ function installProductCostPrivacy(req, res) {
   };
 }
 module.exports = { canViewProductCost, redactProductCost, restrictedProductCostRoute, installProductCostPrivacy, hiddenMessage };
+
 
