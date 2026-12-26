@@ -9,6 +9,7 @@ const {COUNT_PERMISSION,COUNT_ROLES,ownsCount,isSubmitted,hasCountAccess}=countA
 const {analyzeLines,exportCount,validInt}=require("../services/sparePartsBlindCountAnalysis");
 const {isSelfReview,canReviewBlindCount,storedReviewMode}=require("../services/sparePartsBlindCountReviewPolicy");
 const {reportingPeriod,loadHistoricalProducts}=require("../services/historicalInventoryService");
+const {buildQuantityReport,quantityReportFormat}=require("../services/sparePartsBlindCountQuantityReport");
 const evidenceService=require("../services/sparePartsBlindCountEvidence");
 const {canViewProductCost}=require("../security/productCostPrivacy");
 const router=express.Router();
@@ -42,13 +43,13 @@ async function session(db,id,branch,userId,{lock=false,ownerOnly=false}={}){
 async function items(db,id){
  const [rows]=await db.query("SELECT i.* FROM spare_parts_blind_count_items i WHERE i.count_id=? ORDER BY i.product_name,i.product_id",[id]);return rows;
 }
-function view(item,reveal){
+function view(item,reveal,canSeeCost=false,historical=false){
  const common={product_id:item.product_id,name:item.product_name,
    barcode:item.barcode||"",category:item.category||"",size:item.product_size||"",
    counted_qty:item.counted_qty};
  if(!reveal)return common;
- return {...common,expected_qty:Number(item.expected_qty),unit_cost:Number(item.unit_cost),
-   unit_price:Number(item.unit_price),system_qty_at_submit:item.system_qty_at_submit};
+ return {...common,expected_qty:Number(item.expected_qty),...(canSeeCost&&!historical?{unit_cost:Number(item.unit_cost)}:{}),
+   unit_price:historical?null:Number(item.unit_price),system_qty_at_submit:item.system_qty_at_submit};
 }
 router.use((req,res,next)=>{
  res.setHeader("Cache-Control","private, no-store");
@@ -167,7 +168,7 @@ router.get("/:id",async(req,res)=>{
   const reveal=s.status!=="draft";
   const evidence=await evidenceService.getEvidence(pool,id),context=await evidenceService.getContext(pool,id);
   const owner=ownsCount(s,actor(req));
-  const result={status:"success",session:{id:s.id,title:s.title,status:s.status,is_owner:owner,created_by_name:s.created_by_name,can_edit:owner&&!reveal,can_manage_sharing:owner&&reveal,created_at:s.created_at,submitted_at:s.submitted_at,reviewed_at:s.reviewed_at,review_notes:s.review_notes},items:all.map(x=>context?{...view(x,reveal),unit_cost:null,unit_price:null}:view(x,reveal)),context,evidence,progress:{total:all.length,counted:all.filter(x=>x.counted_qty!==null).length}};
+  const result={status:"success",session:{id:s.id,title:s.title,status:s.status,is_owner:owner,created_by_name:s.created_by_name,can_edit:owner&&!reveal,can_manage_sharing:owner&&reveal,created_at:s.created_at,submitted_at:s.submitted_at,reviewed_at:s.reviewed_at,review_notes:s.review_notes},items:all.map(x=>view(x,reveal,canViewProductCost(req.user),Boolean(context))),context,evidence,progress:{total:all.length,counted:all.filter(x=>x.counted_qty!==null).length}};
   if(reveal){
     const canReview=canReviewBlindCount(s,req.user?.role,actor(req));
     Object.assign(result.session,{
@@ -324,9 +325,15 @@ router.get("/:id/export",async(req,res)=>{
    [],["Source evidence (all entries)"],...evidence.map(x=>[x.product_id,x.name,x.category,x.size,null,x.counted_qty,null,x.status,x.printed_qty,null,x.source,x.page,x.row]),[],["Products created after cutoff — current recorded quantity (not historical)"],...(context?.later_products||[]).map(x=>[x.product_id,x.name,x.category,x.size,x.quantity,null,null,"Created after cutoff"])];
    res.setHeader("Content-Type","text/csv; charset=utf-8");res.setHeader("Content-Disposition",'attachment; filename="chalin03-stock-quantity-'+id+'.csv"');return res.send("\ufeff"+rows.map(row=>row.map(escapeCell).join(",")).join("\r\n"));
   }
-  if(context||!canViewProductCost(req.user))return res.status(403).json({status:"error",message:"Use the quantity-only CSV report. Historical imports do not contain verified valuation data."});
+  const quantityFormat=quantityReportFormat(req.query.format);
+  if(quantityFormat){
+   const {sendAuditExport}=require("../services/sparePartsAuditExportService");
+   return await sendAuditExport(res,buildQuantityReport(s,all,evidence,context,quantityFormat,req.user?.full_name||req.user?.username));
+  }
+  if(context||!canViewProductCost(req.user))return res.status(403).json({status:"error",message:"Use the reconciliation PDF, Word, Excel or CSV. Restricted valuation reports require permission and verified opening prices."});
   return await exportCount(res,s,all,req.query.format,req.user?.full_name||req.user?.username);
  }catch(e){console.error("Stock count export",e);if(res.headersSent)return;return res.status(503).json({status:"error",message:"Could not prepare the variance export."})}
 });
 module.exports=router;
+
 
