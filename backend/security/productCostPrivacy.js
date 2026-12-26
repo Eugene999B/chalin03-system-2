@@ -73,13 +73,16 @@ function restrictedProductCostRoute(req) {
   // Managers can view reports, not change an existing acquisition price.
   const path = requestPath(req);
   const method = String(req.method || "GET").toUpperCase();
-  if (!managerCanRead && /^\/api\/exports(?:\/|$)/.test(path)) {
+  if (/^\/api\/exports(?:\/|$)/.test(path)) {
     const slug = path.slice("/api/exports/".length);
     if (!safeExports.has(slug)) return true;
   }
-  if (!managerCanRead && (/^\/api\/(?:reports\/product-scope|accounting-intelligence)(?:\/|$)/.test(path) ||
-      /^\/api\/spare-parts\/stock-counts\/[^/]+\/export(?:\/|$)/.test(path) && !["quantity-csv","quantity-pdf","quantity-docx","quantity-xlsx"].includes(req.query?.format) ||
-      (/^\/api\/backups(?:\/|$)/.test(path) && /download|export|restore|stream/.test(path)))) return true;
+  // Allow managers to download the blind-count financial report, but keep
+  // unrelated administrative exports and backups administrator-only.
+  if (/^\/api\/(?:reports\/product-scope|accounting-intelligence)(?:\/|$)/.test(path) ||
+      (!managerCanRead && /^\/api\/spare-parts\/stock-counts\/[^/]+\/export(?:\/|$)/.test(path) &&
+        !["quantity-csv","quantity-pdf","quantity-docx","quantity-xlsx"].includes(req.query?.format)) ||
+      (/^\/api\/backups(?:\/|$)/.test(path) && /download|export|restore|stream/.test(path))) return true;
   // New product creation accepts cost input. Existing product edits preserve
   // the original cost unless an administrator explicitly changes it.
   if (/^\/api\/products\/[^/]+(?:\/price-change-request)?$/.test(path) &&
