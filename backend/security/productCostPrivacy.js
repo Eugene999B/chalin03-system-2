@@ -1,11 +1,12 @@
 "use strict";
 
-// Only the authenticated, database-verified global admin role (including the
-// verified Boss account) can read product acquisition prices. Workspace roles,
-// delegated permissions and client-supplied flags must never grant this access.
+// Verified global administrators and managers may read product acquisition prices.
+// Delegated workspace roles and client-supplied flags never grant this access.
+// Editing an existing acquisition price remains administrator-only.
 const installed = Symbol("productCostPrivacy");
 const hiddenMessage = "Confidential product cost information is restricted to administrators.";
-const canViewProductCost = user => user?.role === "admin";
+const canViewProductCost = user => ["admin","manager"].includes(user?.role);
+const canEditProductCost = user => user?.role === "admin";
 const normalized = key => String(key).replace(/[^a-z0-9]/gi, "").toLowerCase();
 const sensitive = key => /cost|profit|margin|markup|cogs|purchaseprice|acquisitionprice|inventoryvalue|stockvalue|grossexposure/i.test(normalized(key)) &&
   !/^(?:sellingstockvalue|stocksellingvalue|retailstockvalue|sellinginventoryvalue)$/.test(normalized(key));
@@ -67,15 +68,20 @@ function requestPath(req) {
 }
 const safeExports = new Set(["products","low-stock","stock-adjustments","debt-payments","daily-closings","customer-statement","discount-audit","sales","debts","expenses","returns","stock-transfers"]);
 function restrictedProductCostRoute(req) {
-  if (canViewProductCost(req.user)) return false;
+  if (canEditProductCost(req.user)) return false;
+  const managerCanRead=canViewProductCost(req.user);
+  // Managers can view reports, not change an existing acquisition price.
   const path = requestPath(req);
   const method = String(req.method || "GET").toUpperCase();
   if (/^\/api\/exports(?:\/|$)/.test(path)) {
     const slug = path.slice("/api/exports/".length);
     if (!safeExports.has(slug)) return true;
   }
+  // Allow managers to download the blind-count financial report, but keep
+  // unrelated administrative exports and backups administrator-only.
   if (/^\/api\/(?:reports\/product-scope|accounting-intelligence)(?:\/|$)/.test(path) ||
-      /^\/api\/spare-parts\/stock-counts\/[^/]+\/export(?:\/|$)/.test(path) && !["quantity-csv","quantity-pdf","quantity-docx","quantity-xlsx"].includes(req.query?.format) ||
+      (!managerCanRead && /^\/api\/spare-parts\/stock-counts\/[^/]+\/export(?:\/|$)/.test(path) &&
+        !["quantity-csv","quantity-pdf","quantity-docx","quantity-xlsx"].includes(req.query?.format)) ||
       (/^\/api\/backups(?:\/|$)/.test(path) && /download|export|restore|stream/.test(path))) return true;
   // New product creation accepts cost input. Existing product edits preserve
   // the original cost unless an administrator explicitly changes it.

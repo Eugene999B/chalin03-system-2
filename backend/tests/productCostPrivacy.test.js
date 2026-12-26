@@ -2,12 +2,14 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const {canViewProductCost,redactProductCost,restrictedProductCostRoute,installProductCostPrivacy}=require("../security/productCostPrivacy");
-const staff={role:"manager",workspace_role:"admin",workspace_code:"spare_parts"};
+const staff={role:"staff",workspace_role:"admin",workspace_code:"spare_parts"};
+const manager={role:"manager",workspace_code:"spare_parts"};
 const admin={role:"admin",workspace_code:"spare_parts"};
 const req=(path,method="GET",body={},user=staff)=>({originalUrl:path,method,body,user});
 test("access is based only on verified global role",()=>{
   assert.equal(canViewProductCost(admin),true);
-  for(const role of ["manager","auditor","staff","cashier"]) assert.equal(canViewProductCost({role,workspace_role:"admin",is_original_system_administrator:true}),false);
+  assert.equal(canViewProductCost(manager),true);
+  for(const role of ["auditor","staff","cashier"]) assert.equal(canViewProductCost({role,workspace_role:"admin",is_original_system_administrator:true}),false);
 });
 test("products and nested sales cannot reveal cost or derived margin",()=>{
   const source={product:{id:1,quantity:12,cost_price:"123",selling_price:"456",margin:333},summary:{total_cost:123,net_profit:333,stockCostValue:123},rows:[{cost_price_at_sale:123,unitCost:123,line_total:456}]};
@@ -31,23 +33,29 @@ test("new creation accepts cost, existing edits reject it; selling edits remain 
   assert.equal(restrictedProductCostRoute(req("/api/products/1/price-change-request","POST",{cost_price:123})),true);
   assert.equal(restrictedProductCostRoute(req("/api/products/1/restock","POST",{update_cost_price:true})),true);
   assert.equal(restrictedProductCostRoute(req("/api/products/1","PUT",{cost_price:123},admin)),false);
+  assert.equal(restrictedProductCostRoute(req("/api/products/1","PUT",{cost_price:123},manager)),true);
+  assert.equal(restrictedProductCostRoute(req("/api/products/1","GET",{},manager)),false);
+  assert.equal(restrictedProductCostRoute(req("/api/purchases/1/pay","POST",{},manager)),true);
 });
 test("safe exports retain selling price; alternate cost-bearing reports are restricted",()=>{
   for(const path of ["/api/exports/products?format=pdf","/api/exports/low-stock","/api/exports/sales"]) assert.equal(restrictedProductCostRoute(req(path)),false);
   for(const path of ["/api/exports/PRICE-CHANGES?format=xlsx","/api/exports/purchases","/api/exports/stock-ledger","/api/exports/business-intelligence/preview","/api/spare-parts/stock-counts/2/export","/api/reports/product-scope","/api/accounting-intelligence","/api/exports/unknown"]) {
     assert.equal(restrictedProductCostRoute(req(path)),true,path);
     assert.equal(restrictedProductCostRoute(req(path,"GET",{},admin)),false,path);
+    assert.equal(restrictedProductCostRoute(req(path,"GET",{},manager)),!path.startsWith("/api/spare-parts/stock-counts/"),path);
   }
 });
 test("authenticated response wrapper is idempotent, private and role-specific",()=>{
   const response=()=>({headers:{},setHeader(k,v){this.headers[k]=v;},json(body){return body;}});
   const data={cost_price:100,selling_price:200};
-  const a=response(),b=response();
+  const a=response(),b=response(),c=response();
   installProductCostPrivacy(req("/api/products/1"),a);
   installProductCostPrivacy(req("/api/products/1"),a);
   installProductCostPrivacy(req("/api/products/1","GET",{},admin),b);
+  installProductCostPrivacy(req("/api/products/1","GET",{},manager),c);
   assert.deepEqual(a.json(data),{selling_price:200});
   assert.deepEqual(b.json(data),data);
+  assert.deepEqual(c.json(data),data);
   assert.equal(a.headers["Cache-Control"],"private, no-store");
   assert.equal(b.headers["Cache-Control"],"private, no-store");
 });
