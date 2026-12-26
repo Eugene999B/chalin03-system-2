@@ -242,3 +242,28 @@ html[data-chalin-theme="dark"] .blind-page .blind-stat.positive strong{color:var
 .blind-share-select{display:flex;align-items:center;gap:8px;min-width:0;flex-wrap:wrap}
 .blind-share-select select{flex:1;min-width:140px}
 @media(max-width:550px){.blind-privacy-head>.blind-share-action{width:100%}.blind-share-select>.blind-share-action{width:100%}.blind-privacy{padding:12px}.blind-share-person{padding:9px 10px}}
+
+
+/* A count opens into its own mobile workspace; switch sections without scrolling
+   through hundreds of items. Draft entry controls retain their existing layout. */
+.blind-back{display:none}
+.blind-report-tabs{display:flex;flex-wrap:wrap;gap:6px;padding:8px 0 12px;border-bottom:1px solid #d4dce8;margin-bottom:14px}
+.blind-report-tabs button,.blind-stat-links button,.blind-back{background:#fff;color:#193752;border:1px solid #bacbda;border-radius:9px;padding:10px 14px;font-weight:700;cursor:pointer}
+.blind-report-tabs button[aria-pressed="true"]{background:#174b74;border-color:#174b74;color:#fff}
+.blind-stat-links{display:flex;gap:8px;flex-wrap:wrap;margin:0 0 14px}
+.blind-stat-links button:first-child{background:#174b74;color:white;border-color:#174b74}
+.blind-priority-list{display:grid;gap:6px;margin:8px 0 16px}
+.blind-priority-list button{display:flex;align-items:center;justify-content:space-between;gap:12px;text-align:left;padding:12px;border:1px solid #d4dce8;border-radius:9px;background:#fff;color:#20354c}
+.blind-priority-list small{display:block;margin-top:4px;color:#53667b}
+.blind-priority-list b{font-size:18px;white-space:nowrap}
+.blind-core-stats .blind-stat{min-width:0;overflow-wrap:anywhere}
+@media(max-width:900px){
+ .blind-workspace.has-detail{display:block}
+ .blind-workspace.has-detail>.blind-aside{display:none}
+ .blind-back{display:block;margin:0 0 12px;padding:8px 12px}
+ .blind-workspace.has-detail>.blind-content{width:100%;min-width:0}
+ .blind-report-tabs{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}
+ .blind-report-tabs button{padding:10px 5px;min-height:42px;font-size:13px;white-space:normal}
+ .blind-core-stats{grid-template-columns:repeat(2,minmax(0,1fr))}
+ .blind-core-stats .blind-stat strong{font-size:clamp(17px,4.8vw,24px)}
+}

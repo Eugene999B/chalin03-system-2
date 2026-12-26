@@ -61,6 +61,8 @@ test("personal count workspace separates ownership and shared reports; only owne
  });
  await page.goto("/stock-count");
  await expect(page.getByRole("heading",{name:"My blind stock count"})).toBeVisible();
+ await expect(page.getByRole("button",{name:/Report from another manager/})).toBeVisible();
+ await page.getByRole("button",{name:/My counts/}).click();
  await expect(page.getByRole("button",{name:/My private draft/})).toBeVisible();
  await expect(page.getByRole("button",{name:/Report from another manager/})).toHaveCount(0);
  await page.getByRole("button",{name:/My private draft/}).click();
@@ -106,7 +108,9 @@ test("personal count workspace separates ownership and shared reports; only owne
  await expect(save).toBeDisabled();
  await toggle.click();
  await expect(toggle).toContainText("0 unsaved changes");
+ await page.getByRole("button",{name:"← Count sessions"}).click();
  await page.getByRole("button",{name:/My submitted count/}).click();
+ await page.getByRole("button",{name:"Approval",exact:true}).click();
  await expect(page.getByRole("button",{name:"Approve my stock count"})).toBeDisabled(); // approval notes required
  await page.getByRole("button",{name:"Manage access"}).click();
  await expect(page.getByText("Only you",{exact:true})).toBeVisible();
@@ -122,16 +126,21 @@ test("personal count workspace separates ownership and shared reports; only owne
  page.once("dialog",dialog=>dialog.accept());
  await page.getByRole("button",{name:"Remove",exact:true}).click();
  await expect(page.getByText("Only you",{exact:true})).toBeVisible();
+ await page.getByRole("button",{name:"← Count sessions"}).click();
  await page.getByRole("button",{name:/Shared with me/}).click();
  await page.getByRole("button",{name:/Report from another manager/}).click();
  await expect(page.getByRole("heading",{name:"Shared access",exact:true})).toBeVisible();
  await expect(page.getByRole("button",{name:"Manage access"})).toHaveCount(0);
  await expect(page.getByRole("button",{name:/Finish Count/})).toHaveCount(0);
+ await page.getByRole("button",{name:"Reports",exact:true}).click();
  await expect(page.getByRole("button",{name:/Download quantity reconciliation CSV/})).toBeVisible();
+ await expect(page.getByRole("button",{name:"PDF Management report"})).toBeVisible();
+ await expect(page.getByRole("button",{name:"Word Editable management report"})).toBeVisible();
  await expect(page.getByRole("button",{name:/PDF Executive report/})).toHaveCount(0);
  sharedRevoked=true;
  await page.evaluate(()=>window.dispatchEvent(new Event("focus")));
  await expect(page.getByText("You no longer have access to this stock count.")).toBeVisible();
  await expect(page.getByRole("heading",{name:"Your own counting workspace"})).toBeVisible();
 });
+
 
