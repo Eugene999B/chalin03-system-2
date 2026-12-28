@@ -47,7 +47,7 @@
 .rpt-date-pair {display:flex;gap:9px;flex-wrap:wrap;}
 .rpt-date-pair label {display:grid;gap:5px;color:#4f6975;font-weight:760;font-size:11px;min-width:130px;}
 .rpt-date-pair input {
-  width:100%;min-height:44px;border:1px solid #c9d9dc;border-radius:8px;
+  width:100%;min-width:0;max-width:100%;min-height:44px;box-sizing:border-box;appearance:none;-webkit-appearance:none;border:1px solid #c9d9dc;border-radius:8px;
   padding:9px 10px;background:#f9fcfc;color:#163746;font-size:13px;outline-offset:2px;
 }
 .rpt-period-shortcuts {display:flex;gap:5px;flex-wrap:wrap;}
@@ -154,6 +154,7 @@
   .rpt-controls{align-items:stretch;gap:12px;padding:15px;}
   .rpt-period-title{width:100%;}
   .rpt-date-pair{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));width:100%;}
+  .rpt-date-pair label{min-width:0;}
   .rpt-period-shortcuts{width:100%;}
   .rpt-period-shortcuts button{flex:1;}
   .rpt-run{width:100%;}
@@ -199,3 +200,4 @@
   .rpt-audit-operational-actions>div {display:grid;grid-template-columns:1fr;gap:8px;}
   .rpt-audit-operational-actions button {width:100%;}
 }
+

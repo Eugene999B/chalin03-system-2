@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import axiosClient from "../api/axiosClient";
 import StaffPlanningPeriods from "../components/StaffPlanningPeriods";
 import ProductScopeReport from "../components/ProductScopeReport";
-import ExecutiveReportingStudio from "../components/ExecutiveReportingStudio";
+import { Link } from "react-router";
 import { useAuth } from "../context/AuthContext";
 
 function MobilePageFix() {
@@ -492,7 +492,10 @@ export default function ReportsPage() {
       <MobilePageFix />
       <StaffPlanningPeriods user={user} branchKey={branchId}/>
       <section className="report-shared-period" style={styles.filterPanel}>
-        <h2 style={styles.panelTitle}>Report analysis</h2>
+        <div className="report-page-heading">
+          <h2 style={styles.panelTitle}>Report analysis</h2>
+          {canViewCost && <Link className="report-business-link" to={{pathname:"/reports/business",search:new URLSearchParams({from,to}).toString()}}>Business Reports →</Link>}
+        </div>
         <p>{currentStoreCode} — {currentStoreName}</p>
         <form onSubmit={e=>{e.preventDefault();applyPeriod();}} className="report-period-fields">
           <label>From date<input type="date" value={from} max={to||undefined} onChange={e=>setFrom(e.target.value)}/></label>
@@ -506,10 +509,9 @@ export default function ReportsPage() {
         <p>{validPeriod?<>Selected period: {from||"Earliest"} — {to||"Latest"}</>:"Choose a valid date range to display analysis."}</p><small>Reports update automatically when dates or product scope change.</small>
         {canViewCost && (<label className="report-scope-switch"><input type="checkbox" checked={excludeProductScope} onChange={e=>{setError("");setExcludeProductScope(e.target.checked);setLoadedReportKey(null);}}/><span>Exclude engines and motorbikes</span></label>)}
       </section>
-      <style>{`.report-period-fields{display:grid;grid-template-columns:repeat(2,minmax(0,1fr)) repeat(3,auto);align-items:end;gap:10px}.report-period-fields label{display:grid;gap:6px;min-width:0}.report-period-fields input[type=date]{width:100%!important;min-width:0!important;max-width:100%!important;box-sizing:border-box;appearance:none;-webkit-appearance:none}.report-scope-switch{display:flex!important;align-items:center;gap:12px;padding:14px 0;font-weight:700}.report-scope-switch input[type=checkbox]{width:22px!important;height:22px!important;min-width:22px!important;min-height:22px!important;flex:0 0 22px;appearance:auto;-webkit-appearance:auto;padding:0!important;margin:0!important;accent-color:#1264b8}@media(max-width:650px){.report-period-fields{grid-template-columns:minmax(0,1fr)}.report-period-fields button{width:100%}}`}</style>
+      <style>{`.report-page-heading{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:12px}.report-business-link{display:inline-flex;align-items:center;min-height:44px;padding:9px 15px;border:1px solid #b0c5df;border-radius:10px;color:#174879;background:#f3f7fc;font-weight:700;text-decoration:none}.report-business-link:focus-visible{outline:3px solid #1264b8;outline-offset:3px}.report-period-fields{display:grid;grid-template-columns:repeat(2,minmax(0,1fr)) repeat(3,auto);align-items:end;gap:10px}.report-period-fields label{display:grid;gap:6px;min-width:0}.report-period-fields input[type=date]{width:100%!important;min-width:0!important;max-width:100%!important;box-sizing:border-box;appearance:none;-webkit-appearance:none}.report-scope-switch{display:flex!important;align-items:center;gap:12px;padding:14px 0;font-weight:700}.report-scope-switch input[type=checkbox]{width:22px!important;height:22px!important;min-width:22px!important;min-height:22px!important;flex:0 0 22px;appearance:auto;-webkit-appearance:auto;padding:0!important;margin:0!important;accent-color:#1264b8}@media(max-width:650px){.report-period-fields{grid-template-columns:minmax(0,1fr)}.report-period-fields button{width:100%}}`}</style>
       {validPeriod&&excludeProductScope&&<ProductScopeReport key={reportKey} branchKey={branchId} from={from} to={to} enabled={true} refreshKey={scopeRefresh}/>}
       {validPeriod&&!excludeProductScope&&<div>
-      {canViewCost && <ExecutiveReportingStudio context="reports" storeCode={currentStoreCode} storeKey={branchId} from={from} to={to} />}
       <div style={styles.storeNotice}><strong>{currentStoreCode} — {currentStoreName}</strong>{currentStoreLocation&&<p>{currentStoreLocation}</p>}</div>
       {(loading||loadedReportKey!==reportKey)&&!error&&<p role="status">Loading report…</p>}
       <div hidden={loading||loadedReportKey!==reportKey}>
@@ -1324,3 +1326,4 @@ const styles = {
     textAlign: "center",
   },
 };
+
