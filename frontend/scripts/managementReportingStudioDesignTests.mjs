@@ -11,7 +11,13 @@ const audit=source("src/pages/AuditAccountingPage.jsx");
 const accounting=source("src/pages/AdvancedAccountingIntelligencePage.jsx");
 const downloads=source("src/pages/ExportsPage.jsx");
 const downloadsCss=source("src/pages/ExportsPage.css");
-for(const page of [reports,audit,accounting]){
+const businessReports=source("src/pages/BusinessReportsPage.jsx");
+const app=source("src/App.jsx");
+assert.doesNotMatch(reports, /ExecutiveReportingStudio/);
+assert.match(reports, /<Link[^>]*report-business-link[^>]*reports\/business/);
+assert.match(app, /path="reports\/business" element=\{rolePage\(adminOnlyRoles, <BusinessReportsPage \/>\)\}/);
+assert.match(studio, /Back to Reports/);
+for(const page of [businessReports,audit,accounting]){
   assert.match(page,/ExecutiveReportingStudio/);
   assert.match(page,/context="/);
 }
@@ -55,3 +61,4 @@ assert.match(scoped, /params:\{from,to,exclude_engines_motorbikes:"1",format\}/)
 assert.match(scoped, /controller\.abort\(\)/);
 assert.match(scoped, /String\(r\.data\.from\|\|""\)!==from/);
 console.log("Report date selection and export scope share one source of truth");
+

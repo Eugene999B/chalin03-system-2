@@ -11,6 +11,8 @@ const require=createRequire(import.meta.url);
 const backend=require("../../backend/security/sparePartsPageCatalog.js");
 assert.deepEqual(SPARE_PARTS_PAGES,backend.SPARE_PARTS_PAGES,"Frontend and backend page catalogs must match exactly");
 assert.equal(getSparePartsPageByPath("/reports/")?.id,"reports");
+assert.equal(getSparePartsPageByPath("/reports/business")?.permission,"page.spare_parts.reports.view");
+assert.equal(getSparePartsPageByPath("/reports/business/")?.id,"reports");
 assert.equal(getSparePartsPageByPath("/activity-log")?.id,"activity_log");
 assert.equal(getSparePartsPageByPath("/missing"),null);
 assert.equal(getSparePartsPageByPath("/change-password"),null);
@@ -35,3 +37,4 @@ assert.match(matrix,/onReset\(page.permission\)/);
 assert.match(css,/@media\(max-width:620px\)/);
 assert.match(css,/min-height:44px/);
 console.log("Spare Parts page access catalog, role gates, responsive UI and navigation checks passed.");
+

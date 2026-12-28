@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { Link } from "react-router";
 import axiosClient from "../api/axiosClient";
 import "./ExecutiveReportingStudio.css";
 
@@ -124,7 +125,7 @@ export default function ExecutiveReportingStudio({context="reports",storeCode=""
         <h1>{heading}<span>.</span></h1>
         <p>{subheading}</p>
         <nav aria-label="Reporting workspace navigation" className="rpt-quick-links">
-          <a href="/reports">Reports ↗</a><a href="/audit-accounting">Audit ↗</a>
+          <Link to="/reports">{context==="reports"?"← Back to Reports":"Reports ↗"}</Link><a href="/audit-accounting">Audit ↗</a>
           <a href="/advanced-accounting-intelligence">Accounting ↗</a><a href="/exports">Downloads ↗</a>
         </nav>
       </div>
@@ -199,3 +200,4 @@ export default function ExecutiveReportingStudio({context="reports",storeCode=""
     </div>
   </section>;
 }
+
