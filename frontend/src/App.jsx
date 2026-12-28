@@ -40,6 +40,7 @@ import DebtsPage from "./pages/DebtsPage";
 import BankDepositsPage from "./pages/BankDepositsPage";
 import OwnerDebtPage from "./pages/OwnerDebtPage";
 import ReportsPage from "./pages/ReportsPage";
+import BusinessReportsPage from "./pages/BusinessReportsPage";
 import BusinessOwnershipReportingPage from "./pages/BusinessOwnershipReportingPage";
 import SparePartsUsersSettingsWithDebtRemindersPage from "./pages/SparePartsUsersSettingsWithDebtRemindersPage";
 import UserPermissionManagerPage from "./pages/UserPermissionManagerPage";
@@ -337,6 +338,7 @@ export default function App() {
               path="reports"
               element={rolePage(auditReadRoles, <ReportsPage />)}
             />
+            <Route path="reports/business" element={rolePage(adminOnlyRoles, <BusinessReportsPage />)} />
             <Route path="business-ownership" element={rolePage(adminOnlyRoles, <BusinessOwnershipReportingPage />)} />
             <Route
               path="audit-accounting"

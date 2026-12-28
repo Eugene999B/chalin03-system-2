@@ -53,9 +53,14 @@ async function studioFits(page){
   expect(info.left).toBeGreaterThanOrEqual(-1);
   expect(info.right).toBeLessThanOrEqual(info.viewport+1);
 }
-test("desktop Reports is a visual management presentation with real rendered series",async({page},testInfo)=>{
+test("desktop Reports opens a separate visual management presentation",async({page},testInfo)=>{
   await page.setViewportSize({width:1440,height:900});await prepare(page);await page.goto("/reports");
+  await expect(page.locator(".rpt-studio")).toHaveCount(0);
+  await expect(page.getByRole("heading",{name:"Report analysis"})).toBeVisible();
+  await page.getByRole("link",{name:/Business Reports/}).click();
+  await expect(page).toHaveURL(/\/reports\/business/);
   await expect(page.locator(".rpt-studio")).toBeVisible();
+  await expect(page.getByRole("heading",{name:"Report analysis"})).toHaveCount(0);
   await expect(page.getByRole("heading",{name:"Business reports."})).toBeVisible();
   await page.getByRole("button",{name:/Analyse store/i}).click();
   await expect(page.locator(".rpt-kpi-grid article")).toHaveCount(6);
@@ -65,15 +70,26 @@ test("desktop Reports is a visual management presentation with real rendered ser
   await expect(page.getByRole("button",{name:/Download Complete business review as PDF/i})).toBeVisible();
   await studioFits(page);
   await page.screenshot({path:testInfo.outputPath("reports-desktop.png"),fullPage:true});
+  await page.getByRole("link",{name:/Back to Reports/}).click();
+  await expect(page).toHaveURL(/\/reports$/);
+  await expect(page.locator(".rpt-studio")).toHaveCount(0);
 });
-test("mobile Reports keeps chart controls and downloadable editions inside viewport",async({page},testInfo)=>{
+test("mobile Business Reports keeps chart controls and downloadable editions inside viewport",async({page},testInfo)=>{
   await page.setViewportSize({width:390,height:844});await prepare(page);await page.goto("/reports");
+  await expect(page.locator(".rpt-studio")).toHaveCount(0);
+  await expect(page.getByRole("heading",{name:"Report analysis"})).toBeVisible();
+  await page.getByRole("link",{name:/Business Reports/}).click();
+  await expect(page).toHaveURL(/\/reports\/business/);
   await expect(page.locator(".rpt-studio")).toBeVisible();
+  await expect(page.getByRole("heading",{name:"Report analysis"})).toHaveCount(0);
   await page.getByRole("button",{name:/Analyse store/i}).click();
   await expect(page.locator(".rpt-kpi-grid article")).toHaveCount(6);
   const columns=await page.locator(".rpt-kpi-grid").evaluate(el=>getComputedStyle(el).gridTemplateColumns.trim().split(/\s+/));
   expect(columns).toHaveLength(2);
   await studioFits(page);
+  const dates=await page.locator(".rpt-date-pair input").evaluateAll(inputs=>inputs.map(input=>{const b=input.getBoundingClientRect();return {left:b.left,right:b.right};}));
+  expect(dates[0].right).toBeLessThanOrEqual(dates[1].left);
+  expect(dates[1].right).toBeLessThanOrEqual(390);
   const button=page.getByRole("button",{name:/Download Complete business review as Word/i});
   const box=await button.boundingBox();
   expect(box).not.toBeNull();expect(box.height).toBeGreaterThanOrEqual(40);
@@ -96,3 +112,4 @@ test("mobile Export Centre keeps format buttons tappable and cover cards readabl
   expect(cover.width).toBeLessThanOrEqual(390);
   await page.screenshot({path:testInfo.outputPath("download-library-mobile.png"),fullPage:true});
 });
+
