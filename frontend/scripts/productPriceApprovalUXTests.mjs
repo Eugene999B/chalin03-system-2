@@ -29,3 +29,17 @@ assert.match(launcher,/Price comparison/);
 assert.match(app,/businessWorkRoles, "staff"/);
 assert.match(auth,/"id": "products"[\s\S]{0,220}"staff"/);
 console.log("Price approval staff, reviewer and mobile contracts passed.");
+
+// Selling price stays visible to every viewer, independently of confidential cost and editing permissions.
+assert.match(products,/const canReadProductCost = canViewCost \|\| role === "manager";/);
+assert.match(products,/const canViewCost = role === "admin";/);
+assert.match(products,/aria-label="Current selling price"[\s\S]{0,400}Selling Price \(per unit\)[\s\S]{0,400}hasSellingPrice \? formatMoney\(product.selling_price\) : "Price unavailable"/);
+assert.match(products,/\{canReadProductCost && <ProductMiniStat label="Cost Price"/);
+assert.match(products,/if \(!canViewCost\) delete productData.cost_price/);
+assert.match(products,/ProductPriceRequestModal canViewCost=\{canViewCost\}/);
+assert.match(products,/selling_price: product.selling_price \?\? ""/);
+const priceCheckSource = products.match(/function isRecordedProductPrice\(value\) \{[\s\S]*?\n\}/)[0];
+const isRecordedProductPrice = new Function(priceCheckSource + ";return isRecordedProductPrice;")();
+for (const value of [0, "0.00", 1250.5, "1250.50"]) assert.equal(isRecordedProductPrice(value),true);
+for (const value of [undefined, null, "", " ", "invalid", -1]) assert.equal(isRecordedProductPrice(value),false);
+console.log("Product selling-price display, manager read access and cost-edit isolation checks passed.");

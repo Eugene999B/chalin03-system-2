@@ -228,7 +228,10 @@ const emptyForm = {
 export default function ProductsPage() {
   const { user, branchId, branchCode, branchName, branchLocation } = useAuth();
   const role = String(user?.role || "").toLowerCase();
+  // Acquisition prices are already readable by verified managers on the API.
+  // Keep cost edits, restock cost updates and derived margin controls admin-only.
   const canViewCost = role === "admin";
+  const canReadProductCost = canViewCost || role === "manager";
 
   const currentStoreCode =
     branchCode ||
@@ -574,7 +577,7 @@ export default function ProductsPage() {
       size: product.size || "",
       category: product.category || "",
       cost_price: canViewCost ? product.cost_price ?? "" : "",
-      selling_price: product.selling_price || "",
+      selling_price: product.selling_price ?? "",
       quantity: product.quantity || "",
       low_stock_threshold: product.low_stock_threshold || 5,
       barcode: product.barcode || "",
@@ -1440,7 +1443,8 @@ export default function ProductsPage() {
                 product={product}
                 canRequestStock={canRequestStock}
                 canAddOrEdit={canAddOrEdit}
-                    canViewCost={canViewCost}
+                canViewCost={canViewCost}
+                canReadProductCost={canReadProductCost}
                 canDelete={canDelete}
                 canRequestPrice={!canChangePriceDirectly}
                 directManager={role === "manager"}
@@ -2127,6 +2131,7 @@ function ProductCard({
   canRequestStock,
   canAddOrEdit,
   canViewCost,
+  canReadProductCost,
   canDelete,
   canRequestPrice,
   directManager,
@@ -2142,8 +2147,8 @@ function ProductCard({
 }) {
   const stockStatus = getProductStockStatus(product);
   const quantity = Number(product.quantity || 0);
-  const sellingPrice = Number(product.selling_price || 0);
-  const stockValue = quantity * sellingPrice;
+  const hasSellingPrice = isRecordedProductPrice(product.selling_price);
+  const stockValue = hasSellingPrice ? quantity * Number(product.selling_price) : null;
 
   return (
     <article style={styles.productCard}>
@@ -2172,17 +2177,22 @@ function ProductCard({
         </span>
       </div>
 
+      <div style={styles.sellingPriceDisplay} aria-label="Current selling price">
+        <span style={{ fontSize: "13px", fontWeight: 700 }}>Selling Price (per unit)</span>
+        <strong style={{ fontSize: "20px", lineHeight: 1.3, overflowWrap: "anywhere" }}>
+          {hasSellingPrice ? formatMoney(product.selling_price) : "Price unavailable"}
+        </strong>
+      </div>
       <div style={styles.productStatsGrid}>
         <ProductMiniStat label="Stock" value={formatNumberSafe(product.quantity)} />
         <ProductMiniStat label="Low Level" value={formatNumberSafe(product.low_stock_threshold)} />
-        {canViewCost && <ProductMiniStat label="Cost" value={formatMoney(product.cost_price)} />}
-        <ProductMiniStat label="Selling" value={formatMoney(product.selling_price)} />
+        {canReadProductCost && <ProductMiniStat label="Cost Price" value={isRecordedProductPrice(product.cost_price) ? formatMoney(product.cost_price) : "Price unavailable"} />}
       </div>
 
       <div style={styles.productValueStrip}>
         <div>
-          <span>Stock Value</span>
-          <strong>{formatMoney(stockValue)}</strong>
+          <span>Selling Stock Value</span>
+          <strong>{hasSellingPrice ? formatMoney(stockValue) : "Unavailable"}</strong>
         </div>
         {canViewCost && (<div>
           <span>Margin</span>
@@ -2248,6 +2258,11 @@ function ProductCard({
       )}
     </article>
   );
+}
+
+function isRecordedProductPrice(value) {
+  return (typeof value === "number" || (typeof value === "string" && value.trim() !== "")) &&
+    Number.isFinite(Number(value)) && Number(value) >= 0;
 }
 
 function ProductMiniStat({ label, value }) {
@@ -2675,6 +2690,17 @@ const styles = {
     background: "#fee2e2",
     color: "#991b1b",
     borderColor: "#fecaca",
+  },
+  sellingPriceDisplay: {
+    display: "grid",
+    gap: "4px",
+    marginTop: "12px",
+    padding: "12px",
+    borderRadius: "14px",
+    background: "#ecfdf5",
+    color: "#065f46",
+    border: "1px solid #a7f3d0",
+    minWidth: 0,
   },
   productStatsGrid: {
     display: "grid",
