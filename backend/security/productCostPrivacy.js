@@ -9,7 +9,8 @@ const canViewProductCost = user => ["admin","manager"].includes(user?.role);
 const canEditProductCost = user => user?.role === "admin";
 const normalized = key => String(key).replace(/[^a-z0-9]/gi, "").toLowerCase();
 const sensitive = key => /cost|profit|margin|markup|cogs|purchaseprice|acquisitionprice|inventoryvalue|stockvalue|grossexposure/i.test(normalized(key)) &&
-  !/^(?:sellingstockvalue|stocksellingvalue|retailstockvalue|sellinginventoryvalue)$/.test(normalized(key));
+  // Retail/selling prices are operational information, not acquisition costs.
+  !/^(?:sellingprice|sellingstockvalue|stocksellingvalue|retailstockvalue|sellinginventoryvalue)$/.test(normalized(key));
 const costText = /\b(?:cost(?:\s+price)?|profit|margin|markup|cogs|gross exposure|valuation)\b/i;
 const numberText = /\d/;
 const contextKeys = /^(?:action|actiontype|approvalkind|sourcetype|notificationtype|entitytype|type|event|category|operation|reference|source|movementtype)$/;

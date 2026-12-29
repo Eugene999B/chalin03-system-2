@@ -59,3 +59,22 @@ test("authenticated response wrapper is idempotent, private and role-specific",(
   assert.equal(a.headers["Cache-Control"],"private, no-store");
   assert.equal(b.headers["Cache-Control"],"private, no-store");
 });
+
+test("product list and detail retain the actual selling price for each authenticated role",()=>{
+  const rows=[{id:1,selling_price:"1250.50",cost_price:"600.00"},{id:2,selling_price:"0.00",cost_price:"0.00"}];
+  for(const user of [admin,manager,staff,{role:"auditor",workspace_code:"spare_parts"}]) {
+    for(const [path,data] of [["/api/products",{products:rows}],["/api/products/1",{product:rows[0]}]]) {
+      const response={setHeader(){},json(body){return body;}};
+      const request=req(path,"GET",{},user);
+      assert.equal(restrictedProductCostRoute(request),false);
+      installProductCostPrivacy(request,response);
+      const body=response.json(data);
+      for(const row of body.products||[body.product]) {
+        assert.equal(row.selling_price,rows[row.id-1].selling_price);
+        assert.equal(row.cost_price,canViewProductCost(user)?rows[row.id-1].cost_price:undefined);
+      }
+    }
+  }
+  assert.equal(restrictedProductCostRoute(req("/api/products/1/price-change-request","POST",{cost_price:1},manager)),true);
+  assert.equal(restrictedProductCostRoute(req("/api/products/1/price-change-request","POST",{selling_price:20},manager)),false);
+});
