@@ -51,3 +51,38 @@ export function fallbackApprovalView(payload, view, requestedPage = 1, now = new
     }, {total: 0}),
   };
 }
+
+// Keep the existing foreground cadence, but don't wake the API for hidden tabs.
+// Explicit open, submit and review refreshes remain owned by the launcher.
+export function startApprovalRequestPolling(refresh, {
+  browserWindow = window,
+  visibilityDocument = document,
+  now = Date.now,
+} = {}) {
+  let lastForegroundRefresh = null;
+
+  const refreshWhenVisible = () => {
+    if (!visibilityDocument.hidden) refresh();
+  };
+  const refreshOnForeground = () => {
+    if (visibilityDocument.hidden) {
+      lastForegroundRefresh = null;
+      return;
+    }
+    const timestamp = now();
+    // Browsers often dispatch visibilitychange and focus together.
+    if (lastForegroundRefresh !== null && timestamp - lastForegroundRefresh < 1000) return;
+    lastForegroundRefresh = timestamp;
+    refresh();
+  };
+
+  const interval = browserWindow.setInterval(refreshWhenVisible, 45000);
+  browserWindow.addEventListener("focus", refreshOnForeground);
+  visibilityDocument.addEventListener("visibilitychange", refreshOnForeground);
+
+  return () => {
+    browserWindow.clearInterval(interval);
+    browserWindow.removeEventListener("focus", refreshOnForeground);
+    visibilityDocument.removeEventListener("visibilitychange", refreshOnForeground);
+  };
+}

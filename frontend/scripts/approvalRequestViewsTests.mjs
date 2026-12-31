@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import fs from "node:fs";
-import { closingBusinessDate, fallbackApprovalView } from "../src/utils/approvalRequestViews.js";
+import { closingBusinessDate, fallbackApprovalView, startApprovalRequestPolling } from "../src/utils/approvalRequestViews.js";
 
 const today = "2026-12-17", older = "2026-12-08", now = new Date(today + "T20:15:00Z");
 const item = (id, date, state, kind="daily_closing")=>({id, approval_kind:kind,execution_status:state,
@@ -36,3 +36,59 @@ assert.match(launcher,/Submitted: \{formatBusinessDateTime\(request.created_at\)
 assert.match(launcher,/selectApprovalView\("other"\)/);
 assert.match(launcher,/canReviewRequest\(request\)/);
 console.log("Closing approval business date, separate queues, pagination and cross-module approval contracts passed.");
+
+assert.match(launcher,/const stopPolling = startApprovalRequestPolling\(refresh\)/);
+assert.match(launcher,/window\.addEventListener\("store-request-submitted", refresh\)/);
+assert.match(launcher,/stopPolling\(\)/);
+
+class FakeWindow extends EventTarget {
+  setInterval(callback, ms) {
+    this.callback = callback;
+    this.intervalMs = ms;
+    return 1;
+  }
+  clearInterval(id) {
+    assert.equal(id, 1);
+    this.callback = null;
+  }
+}
+const fakeWindow = new FakeWindow();
+const fakeDocument = new EventTarget();
+fakeDocument.hidden = false;
+let tick = 10000;
+let refreshCount = 0;
+const stopPolling = startApprovalRequestPolling(() => { refreshCount++; }, {
+  browserWindow: fakeWindow,
+  visibilityDocument: fakeDocument,
+  now: () => tick,
+});
+assert.equal(fakeWindow.intervalMs, 45000);
+fakeWindow.callback();
+assert.equal(refreshCount, 1);
+fakeDocument.hidden = true;
+fakeDocument.dispatchEvent(new Event("visibilitychange"));
+fakeWindow.callback();
+fakeWindow.dispatchEvent(new Event("focus"));
+assert.equal(refreshCount, 1, "hidden tabs must not poll or refresh on focus");
+fakeDocument.hidden = false;
+fakeDocument.dispatchEvent(new Event("visibilitychange"));
+assert.equal(refreshCount, 2, "foreground transition refreshes immediately");
+fakeWindow.dispatchEvent(new Event("focus"));
+assert.equal(refreshCount, 2, "paired focus and visibility events do not duplicate refresh");
+tick += 45000;
+fakeWindow.callback();
+assert.equal(refreshCount, 3, "visible polling retains the 45s cadence");
+fakeWindow.dispatchEvent(new Event("focus"));
+assert.equal(refreshCount, 4, "refocus refreshes immediately even without visibility change");
+fakeDocument.hidden = true;
+fakeDocument.dispatchEvent(new Event("visibilitychange"));
+fakeDocument.hidden = false;
+fakeDocument.dispatchEvent(new Event("visibilitychange"));
+assert.equal(refreshCount, 5, "a new visibility cycle refreshes even within one second");
+stopPolling();
+assert.equal(fakeWindow.callback, null);
+tick += 5000;
+fakeWindow.dispatchEvent(new Event("focus"));
+fakeDocument.dispatchEvent(new Event("visibilitychange"));
+assert.equal(refreshCount, 5, "cleanup removes polling and foreground listeners");
+console.log("Approval polling hidden-tab, foreground and cleanup checks passed.");
