@@ -147,3 +147,35 @@
 }
 @media(prefers-reduced-motion:reduce){.chalin-grand-flight,.chalin-grand-tree circle{animation:none!important}}
 @media print{.chalin-grand-garland,.chalin-grand-scene,.chalin-grand-preferences{display:none!important}.chalin-xmas-season .premium-main,.chalin-xmas-season .bwl-main{background-image:none!important}}
+
+/* One-time 2027 welcome. Motion is decorative and never intercepts a click. */
+.chalin-new-year-dialog {
+ position:fixed;inset:0;margin:auto;width:min(92vw,520px);max-height:calc(100dvh - 30px);
+ padding:0;border:1px solid #dcbb72;border-radius:24px;overflow:auto;box-sizing:border-box;
+ background:radial-gradient(ellipse at 50% 0%,#254d51 0%,#102e38 42%,#071c2a 100%);
+ color:#fff5df;box-shadow:0 24px 90px #0009,inset 0 0 0 5px #d8b76a12;text-align:center;
+ isolation:isolate;animation:chalin-new-year-arrive .38s ease-out;overscroll-behavior:contain;
+}
+.chalin-new-year-dialog:not([open]) {display:none}
+.chalin-new-year-dialog::backdrop {background:#05111dd1}
+.chalin-new-year-content {position:relative;z-index:2;padding:34px clamp(20px,6vw,39px) 24px;display:grid;gap:10px;justify-items:center}
+.chalin-new-year-dialog .chalin-new-year-brand {margin:4px 0 7px;color:#eacb86!important;font-size:10px;font-weight:800;letter-spacing:.17em}
+.chalin-new-year-year {font:700 clamp(66px,18vw,112px)/.94 Georgia,serif;letter-spacing:-.065em;color:#f7d580!important;text-shadow:0 4px 25px #d8af5b3d}
+.chalin-new-year-dialog h2 {margin:5px 0;font:700 clamp(28px,7vw,42px)/1.1 Georgia,serif;color:#ffffff!important}
+.chalin-new-year-dialog p {margin:0;color:#e7ede7!important;line-height:1.6;font-size:15px;max-width:37ch}
+.chalin-new-year-close {position:absolute;z-index:3;right:12px;top:12px;min-width:42px;min-height:42px;padding:0;border-radius:50%;background:#ffffff14!important;color:#fff!important;border:1px solid #ffffff35;font-size:27px;cursor:pointer}
+.chalin-new-year-actions {display:flex;flex-wrap:wrap;justify-content:center;gap:9px;width:100%;margin-top:12px}
+.chalin-new-year-actions button {flex:1 1 160px;min-height:46px;border-radius:10px;padding:10px 14px;font-size:14px;font-weight:800;cursor:pointer;box-sizing:border-box}
+.chalin-new-year-audio {background:#efcd7c!important;color:#172b30!important;border:1px solid #efcd7c!important}
+.chalin-new-year-audio:disabled {opacity:.7;cursor:default}
+.chalin-new-year-continue {background:transparent!important;color:#f9f0db!important;border:1px solid #e4cf9e80!important}
+.chalin-new-year-dialog button:focus-visible {outline:3px solid #fff;outline-offset:3px}
+.chalin-new-year-dialog .chalin-new-year-hint {min-height:1.5em;font-size:11px;color:#c6d8d7!important}
+.chalin-new-year-burst {position:absolute;z-index:1;inset:0;overflow:hidden;pointer-events:none}
+.chalin-new-year-burst i {position:absolute;left:50%;top:24%;width:7px;height:12px;border-radius:2px;background:var(--burst-color);opacity:0;transform:translate(0,0);animation:chalin-new-year-confetti 1.65s cubic-bezier(.12,.62,.35,1) var(--burst-delay) both}
+.chalin-new-year-burst i:nth-child(3n) {width:6px;height:6px;border-radius:50%}
+@keyframes chalin-new-year-arrive {from {opacity:0;transform:translateY(8px) scale(.97)} to {opacity:1;transform:translateY(0) scale(1)}}
+@keyframes chalin-new-year-confetti {0% {opacity:0;transform:translate(0,0) rotate(0)} 9% {opacity:1} 70% {opacity:.9} 100% {opacity:0;transform:translate(var(--burst-x),calc(var(--burst-y) + 80px)) rotate(var(--burst-rotation))}}
+@media(max-width:420px) {.chalin-new-year-dialog{border-radius:19px}.chalin-new-year-content{padding-top:44px}.chalin-new-year-actions button{flex-basis:100%}}
+@media(prefers-reduced-motion:reduce) {.chalin-new-year-dialog{animation:none}.chalin-new-year-burst{display:none}}
+@media print {.chalin-new-year-dialog{display:none!important}}
