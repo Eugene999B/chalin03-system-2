@@ -1,5 +1,14 @@
 require("dotenv").config();
 
+// Short-circuit before loading business routes, database pools and schedulers.
+if (require.main === module) {
+  const maintenance = require("./services/systemMaintenanceServer");
+  if (maintenance.MAINTENANCE_ENABLED) {
+    maintenance.startMaintenanceServer();
+    return;
+  }
+}
+
 const express = require("express");
 const cors = require("cors");
 const rateLimit = require("express-rate-limit");

@@ -1,3 +1,4 @@
+import {MAINTENANCE_ENABLED,maintenanceResponse} from "./maintenanceNotice.js";
 /**
  * KOFAD-style origin boundary for CHALIN03 Cloudflare Pages.
  * A customer on spareparts.chalin03.com gets an actual spare-parts shop,
@@ -142,6 +143,7 @@ async function publicResponse(context,url){
 
 export async function onRequest(context){
  const request=context.request;
+ if(MAINTENANCE_ENABLED)return maintenanceResponse(request);
  const url=new URL(request.url);
  const target=targetFor(url);
  if(!target)return publicResponse(context,url);
