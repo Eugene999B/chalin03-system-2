@@ -32,7 +32,7 @@ test("operations write routes consume only centralized sanitized request values"
   );
   const stockAdjustment = routeSection(
     readRoute("productRoutes.js"),
-    "// PATCH /api/products/:id/stock-adjustment\nrouter.patch(",
+    "async function recordStockMovement(req)",
     "// DELETE /api/products/:id"
   );
 

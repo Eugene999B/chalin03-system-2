@@ -21,6 +21,8 @@ const emptyExpenseForm = {
 export default function ExpensesPage() {
   const { user, branchId, branchCode, branchName, branchLocation } = useAuth();
   const role = String(user?.role || "").toLowerCase();
+  const requestOnly = ["staff", "cashier"].includes(role);
+  const [saving, setSaving] = useState(false);
 
   const currentStoreCode =
     branchCode ||
@@ -130,10 +132,10 @@ export default function ExpensesPage() {
   }
 
   useEffect(() => {
-    loadExpenses();
+    if (!requestOnly) loadExpenses();
     // Reload expenses when the selected store changes.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [branchId]);
+  }, [branchId, requestOnly]);
 
   function handleChange(event) {
     const { name, value } = event.target;
@@ -164,6 +166,8 @@ export default function ExpensesPage() {
     setLockedPeriod(null);
     setUnlockRequestAction("Record expense inside locked period");
 
+    if (saving) return;
+    setSaving(true);
     try {
       const response = await axiosClient.post("/expenses", {
         ...form,
@@ -173,7 +177,8 @@ export default function ExpensesPage() {
 
       setMessage(response.data.message || "Expense recorded successfully.");
       setForm(emptyExpenseForm);
-      loadExpenses();
+      if (!response.data.pending_approval) await loadExpenses();
+      else window.dispatchEvent(new Event("store-request-submitted"));
     } catch (apiError) {
       const period = getLockedPeriodFromError(apiError);
 
@@ -183,6 +188,8 @@ export default function ExpensesPage() {
       }
 
       setError(getFriendlyApiError(apiError, "Failed to record expense."));
+    } finally {
+      setSaving(false);
     }
   }
 
@@ -206,7 +213,7 @@ export default function ExpensesPage() {
     setError(getFriendlyApiError(apiError, "Failed to void expense."));
   }
 
-  if (role !== "admin" && role !== "manager") {
+  if (!requestOnly && role !== "admin" && role !== "manager") {
     return (
       <div>
         <div className="page-header">
@@ -220,7 +227,7 @@ export default function ExpensesPage() {
         </div>
 
         <div className="error-box">
-          Only admin and manager accounts can record business expenses.
+          This account cannot submit expenses.
         </div>
       </div>
     );
@@ -240,7 +247,7 @@ export default function ExpensesPage() {
           </p>
         </div>
 
-        <button onClick={() => loadExpenses()}>Refresh</button>
+        {!requestOnly && <button onClick={() => loadExpenses()}>Refresh</button>}
       </div>
 
       <div
@@ -258,15 +265,16 @@ export default function ExpensesPage() {
         {currentStoreLocation ? ` - ${currentStoreLocation}` : ""}
         <br />
         <small>
-          Expenses, summaries, filters and void actions are restricted to this
-          selected store. Voiding preserves the original row and requires a
-          different authorised approver.
+          {requestOnly
+            ? "A manager or administrator must approve your expense before it affects the accounts or Daily Closing."
+            : "Expenses are recorded immediately for this store. Voiding an expense requires a different authorised approver."}
         </small>
       </div>
 
       {message && <div className="success-box">{message}</div>}
       {error && <div className="error-box">{error}</div>}
 
+      {!requestOnly && <>
       <AuditUnlockRequestBox
         lockedPeriod={lockedPeriod}
         requestArea="expense"
@@ -314,6 +322,8 @@ export default function ExpensesPage() {
           <strong>{summary.expense_count || 0}</strong>
         </div>
       </div>
+
+      </>}
 
       <div className="two-column expenses-grid">
         <form className="section-card expense-funding-form" onSubmit={createExpense}>
@@ -447,10 +457,21 @@ export default function ExpensesPage() {
             placeholder="Example: Fuel for delivery or spare parts pickup"
           />
 
-          <button type="submit">Save Expense</button>
+          <button type="submit" disabled={saving}>
+            {saving ? "Submitting…" : requestOnly ? "Send Expense for Approval" : "Save Expense"}
+          </button>
         </form>
 
-        <div className="section-card">
+        {requestOnly ? (
+          <section className="section-card">
+            <h2>After you submit</h2>
+            <p>Keep your request number. Open the Approval Centre to check the decision or read the reason for a rejection.</p>
+            <p>Only approved expenses appear in the store accounts. Check the funding source before submitting your closing count.</p>
+            <button type="button" onClick={() => window.dispatchEvent(new CustomEvent("open-approval-centre", { detail: { view: "other" } }))}>
+              View my requests
+            </button>
+          </section>
+        ) : <div className="section-card">
           <h2>Filter Expenses - {currentStoreCode}</h2>
 
           <label>Search</label>
@@ -492,16 +513,17 @@ export default function ExpensesPage() {
               Clear
             </button>
           </div>
-        </div>
+        </div>}
       </div>
 
-      <div className="section-card">
+      {!requestOnly && <div className="section-card">
         <h2>Expense Records - {currentStoreCode}</h2>
 
         {expenses.length === 0 ? (
           <p>No expenses recorded yet for {currentStoreCode}.</p>
         ) : (
-          <div className="expense-table-wrap">
+          <>
+            <div className="expense-table-wrap expense-desktop-history">
             <table className="expense-funding-table">
               <thead>
                 <tr>
@@ -579,8 +601,96 @@ export default function ExpensesPage() {
               </tbody>
             </table>
           </div>
+
+          <div
+            className="expense-mobile-history"
+            aria-label={`Expense history for ${currentStoreCode}`}
+          >
+            {expenses.map((expense) => {
+              const storeCode =
+                expense.branch_code ||
+                expense.store_code ||
+                currentStoreCode;
+              const fundingSource = String(expense.funding_source || "other")
+                .replaceAll("_", " ")
+                .replace(/\b\w/g, (letter) => letter.toUpperCase());
+              const affectsDailyClosing =
+                Number(expense.affects_daily_closing) === 1;
+
+              return (
+                <article
+                  className="expense-mobile-card"
+                  key={`mobile-expense-${expense.id}`}
+                >
+                  <div className="expense-mobile-card__topline">
+                    <span>{new Date(expense.expense_date).toLocaleDateString()}</span>
+                    <span className="expense-mobile-card__store">{storeCode}</span>
+                  </div>
+
+                  <div className="expense-mobile-card__headline">
+                    <div className="expense-mobile-card__title">
+                      <span>Category</span>
+                      <strong>{expense.category || "Other"}</strong>
+                    </div>
+                    <strong className="expense-mobile-card__amount">
+                      {formatMoney(expense.amount)}
+                    </strong>
+                  </div>
+
+                  <div className="expense-mobile-card__description">
+                    <span>Description</span>
+                    <p>{expense.description || "No description provided."}</p>
+                    {expense.closing_treatment_note ? (
+                      <small>{expense.closing_treatment_note}</small>
+                    ) : null}
+                  </div>
+
+                  <div className="expense-mobile-card__details">
+                    <div className="expense-mobile-card__detail">
+                      <span>Payment</span>
+                      <strong>
+                        {String(expense.payment_method || "cash").toUpperCase()}
+                      </strong>
+                    </div>
+
+                    <div className="expense-mobile-card__detail">
+                      <span>Recorded by</span>
+                      <strong>{expense.recorded_by_name || "-"}</strong>
+                    </div>
+
+                    <div className="expense-mobile-card__detail is-wide">
+                      <span>Funding source</span>
+                      <strong>{fundingSource}</strong>
+                    </div>
+
+                    <div className="expense-mobile-card__detail is-wide">
+                      <span>Daily closing</span>
+                      <span
+                        className={`expense-closing-badge ${
+                          affectsDailyClosing
+                            ? "is-deducted"
+                            : "is-accounting-only"
+                        }`}
+                      >
+                        {affectsDailyClosing ? "Deduct" : "Accounting only"}
+                      </span>
+                    </div>
+                  </div>
+
+                  <button
+                    type="button"
+                    className="small-danger expense-mobile-card__void"
+                    onClick={() => openVoidExpense(expense)}
+                  >
+                    Void Expense
+                  </button>
+                </article>
+              );
+            })}
+          </div>
+          </>
         )}
-      </div>
+      </div>}
     </div>
   );
 }

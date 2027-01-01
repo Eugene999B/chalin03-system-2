@@ -1,8 +1,10 @@
 const express = require("express");
+const {notifyPriceChange}=require("../services/priceChangeStakeholderSms");
 
 const { pool } = require("../config/db");
 const { requireAuth } = require("../middleware/authMiddleware");
 const { requireRole } = require("../middleware/roleMiddleware");
+const {canChangeMasterPriceDirectly,priceSnapshot,changedPriceFields,proposedPriceSnapshot,changeSummary} = require("../services/productPriceApprovalPolicy");
 const {
   buildOwnerAlertContext,
   formatMoney,
@@ -20,6 +22,7 @@ const {
   validateMovementCompatibility,
 } = require("../services/stockMovementService");
 
+const { storeOperator, storeEndpoint, storeResult, queueStoreRequest, lockStoreWrite, completeStoreWrite } = require("../services/storeApprovalService");
 const router = express.Router();
 
 function getBranchId(req) {
@@ -1093,7 +1096,9 @@ router.post(
   requireAuth,
   requireRole("admin", "manager"),
   async (req, res) => {
-    const connection = await pool.getConnection();
+    let connection;
+    let creationLock;
+    let transactionOpen = false;
 
     try {
       const branchId = requireSelectedBranch(req, res);
@@ -1114,7 +1119,7 @@ router.post(
         image_url,
       } = req.body;
 
-      if (!name || !name.trim()) {
+      if (typeof name !== "string" || !name.trim()) {
         return res.status(400).json({
           status: "error",
           message: "Product name is required.",
@@ -1122,6 +1127,8 @@ router.post(
       }
 
       const cleanName = name.trim();
+      const cleanSize = nullIfEmpty(String(size ?? "").trim());
+      const cleanBarcode = nullIfEmpty(String(barcode ?? "").trim());
       const costPrice = toMoney(cost_price);
       const sellingPrice = toMoney(selling_price);
       const productQuantity = toNonNegativeInt(Number(quantity ?? 0));
@@ -1159,7 +1166,43 @@ router.post(
         });
       }
 
+      connection = await pool.getConnection();
+      // Serialize creates per branch, including concurrent requests from different
+      // app processes. The lock requires no schema change and protects blank barcodes.
+      creationLock = `chalin03:product-create:${branchId}`;
+      const [locks] = await connection.query("SELECT GET_LOCK(?, 5) AS acquired", [creationLock]);
+      if (Number(locks[0]?.acquired) !== 1) {
+        return res.status(503).json({
+          status: "error",
+          message: "Product creation is busy. Please try again shortly.",
+        });
+      }
+
       await connection.beginTransaction();
+      transactionOpen = true;
+
+      // Product identity is branch + name + size. Distinct nonempty barcodes can
+      // represent distinct variants; a missing barcode must not bypass this check.
+      const [existing] = await connection.query(
+        `SELECT id FROM products
+         WHERE branch_id = ? AND is_active = TRUE
+           AND LOWER(TRIM(name)) = LOWER(TRIM(?))
+           AND LOWER(TRIM(COALESCE(size, ''))) = LOWER(TRIM(COALESCE(?, '')))
+           AND (? IS NULL OR NULLIF(TRIM(barcode), '') IS NULL
+                OR LOWER(TRIM(barcode)) = LOWER(TRIM(?)))
+         ORDER BY id LIMIT 1`,
+        [branchId, cleanName, cleanSize, cleanBarcode, cleanBarcode]
+      );
+      if (existing.length) {
+        await connection.rollback();
+        transactionOpen = false;
+        return res.status(409).json({
+          status: "error",
+          code: "DUPLICATE_PRODUCT",
+          message: "An active product with this name and size already exists in this store. Use the existing product to record incoming stock or verify its barcode.",
+          existing_product_id: existing[0].id,
+        });
+      }
 
       const [result] = await connection.query(
         `INSERT INTO products (
@@ -1179,13 +1222,13 @@ router.post(
         [
           branchId,
           cleanName,
-          nullIfEmpty(size),
+          cleanSize,
           nullIfEmpty(category),
           costPrice,
           sellingPrice,
           productQuantity,
           lowStockThreshold,
-          nullIfEmpty(barcode),
+          cleanBarcode,
           nullIfEmpty(image_url),
           req.user.id,
         ]
@@ -1241,12 +1284,15 @@ router.post(
         severity: "notice",
       });
 
-      await connection.commit();
-
-      const [products] = await pool.query(
+      // Read the new product on this connection BEFORE committing. Never perform
+      // a fallible follow-up query or price-change notification after the commit.
+      const [products] = await connection.query(
         `SELECT * FROM products WHERE id = ? AND branch_id = ? LIMIT 1`,
         [result.insertId, branchId]
       );
+      if (!products[0]) throw new Error("Created product could not be read");
+      await connection.commit();
+      transactionOpen = false;
 
       return res.status(201).json({
         status: "success",
@@ -1258,7 +1304,15 @@ router.post(
         product: products[0],
       });
     } catch (error) {
-      await connection.rollback();
+      if (transactionOpen && connection) {
+        try {
+          await connection.rollback();
+        } catch (rollbackError) {
+          console.error("Create product rollback error:", rollbackError);
+          connection.destroy();
+          connection = null;
+        }
+      }
       console.error("Create product error:", error);
 
       if (error.code === "ER_DUP_ENTRY") {
@@ -1273,7 +1327,19 @@ router.post(
         message: "Something went wrong while creating the product.",
       });
     } finally {
-      connection.release();
+      if (connection) {
+        if (creationLock) {
+          try {
+            await connection.query("SELECT RELEASE_LOCK(?)", [creationLock]);
+          } catch (lockError) {
+            console.error("Create product lock release error:", lockError);
+            // A pooled connection must not retain a session-level advisory lock.
+            connection.destroy();
+            connection = null;
+          }
+        }
+        if (connection) connection.release();
+      }
     }
   }
 );
@@ -1282,8 +1348,9 @@ router.post(
 router.put(
   "/:id",
   requireAuth,
-  requireRole("admin", "manager"),
+  requireRole("admin", "manager", "auditor"),
   async (req, res) => {
+    const connection = await pool.getConnection();
     try {
       const branchId = requireSelectedBranch(req, res);
 
@@ -1305,12 +1372,14 @@ router.put(
         is_active,
       } = req.body;
 
-      const [existingProducts] = await pool.query(
-        `SELECT * FROM products WHERE id = ? AND branch_id = ? LIMIT 1`,
+      await connection.beginTransaction();
+      const [existingProducts] = await connection.query(
+        `SELECT * FROM products WHERE id = ? AND branch_id = ? LIMIT 1 FOR UPDATE`,
         [id, branchId]
       );
 
       if (existingProducts.length === 0) {
+        await connection.rollback();
         return res.status(404).json({
           status: "error",
           message: "Product not found in this store.",
@@ -1318,8 +1387,22 @@ router.put(
       }
 
       const existingProduct = existingProducts[0];
+      const priorPrice = priceSnapshot(existingProduct);
+      const nextPrice = proposedPriceSnapshot(existingProduct, req.body || {});
+      const priceFields = changedPriceFields(priorPrice, nextPrice);
+      const directPricing = await canChangeMasterPriceDirectly(req.user, connection);
+      if (priceFields.length && directPricing &&
+          String(req.body?.price_change_reason || "").trim().length < 12) {
+        await connection.rollback();
+        return res.status(400).json({
+          status: "error", code: "PRICE_CHANGE_REASON_REQUIRED",
+          message: "Enter a clear reason of at least 12 characters for this product price change."
+        });
+      }
+
 
       if (!name || !name.trim()) {
+        await connection.rollback();
         return res.status(400).json({
           status: "error",
           message: "Product name is required.",
@@ -1327,8 +1410,8 @@ router.put(
       }
 
       const cleanName = name.trim();
-      const costPrice = toMoney(cost_price);
-      const sellingPrice = toMoney(selling_price);
+      const costPrice = nextPrice ? toMoney(nextPrice.cost_price) : null;
+      const sellingPrice = nextPrice ? toMoney(nextPrice.selling_price) : null;
       const lowStockThreshold = toNonNegativeInt(Number(low_stock_threshold));
 
       if (
@@ -1336,6 +1419,7 @@ router.put(
         sellingPrice === null ||
         lowStockThreshold === null
       ) {
+        await connection.rollback();
         return res.status(400).json({
           status: "error",
           message: "Please check price and low-stock threshold values.",
@@ -1349,6 +1433,7 @@ router.put(
           submittedQuantity === null ||
           submittedQuantity !== Number(existingProduct.quantity || 0)
         ) {
+          await connection.rollback();
           return res.status(409).json({
             status: "error",
             code: "STOCK_CHANGE_REQUIRES_MOVEMENT",
@@ -1359,14 +1444,14 @@ router.put(
         }
       }
 
-      await pool.query(
+      await connection.query(
         `UPDATE products
          SET
           name = ?,
           size = ?,
           category = ?,
-          cost_price = ?,
-          selling_price = ?,
+          cost_price = CASE WHEN ? THEN ? ELSE cost_price END,
+          selling_price = CASE WHEN ? THEN ? ELSE selling_price END,
           low_stock_threshold = ?,
           barcode = ?,
           image_url = ?,
@@ -1377,7 +1462,9 @@ router.put(
           cleanName,
           nullIfEmpty(size),
           nullIfEmpty(category),
+          directPricing,
           costPrice,
+          directPricing,
           sellingPrice,
           lowStockThreshold,
           nullIfEmpty(barcode),
@@ -1388,14 +1475,28 @@ router.put(
         ]
       );
 
-      await logActivity(
-        branchId,
-        req.user.id,
-        "UPDATE_PRODUCT_DETAILS",
-        `Updated details for product "${cleanName}" with ID ${id}; stock remained ${Number(
-          existingProduct.quantity || 0
-        )}`
-      );
+      if (directPricing && priceFields.length) {
+        await writeAuditEvent({
+          req, connection, branchId, userId: req.user.id,
+          action: "DIRECT_PRODUCT_MASTER_PRICE_CHANGE",
+          details: String(existingProduct.name || cleanName) + ": " +
+            changeSummary(priorPrice, nextPrice) +
+            "; reason: " + String(req.body.price_change_reason).trim().slice(0,1000),
+          workspaceCode: "spare_parts", entityType: "product", entityId: String(id),
+          actionType: "product_price_direct", outcome: "success", severity: "high",
+          metadata: {before: priorPrice, after: nextPrice,
+            reason: String(req.body.price_change_reason).trim().slice(0,1000)}
+        });
+      }
+      await writeAuditEvent({
+        req,connection,branchId,userId:req.user.id,
+        action:"UPDATE_PRODUCT_DETAILS",
+        details:"Updated details for product "+cleanName+" (ID "+id+
+          "); stock remained "+Number(existingProduct.quantity||0),
+        workspaceCode:"spare_parts",entityType:"product",entityId:String(id),
+        actionType:"UPDATE_PRODUCT_DETAILS",outcome:"success",severity:"notice"
+      });
+      await connection.commit();
 
       const [products] = await pool.query(
         `SELECT * FROM products WHERE id = ? AND branch_id = ? LIMIT 1`,
@@ -1409,6 +1510,7 @@ router.put(
         product: products[0],
       });
     } catch (error) {
+      await connection.rollback().catch(()=>{});
       console.error("Update product error:", error);
 
       if (error.code === "ER_DUP_ENTRY") {
@@ -1422,6 +1524,8 @@ router.put(
         status: "error",
         message: "Something went wrong while updating the product.",
       });
+    } finally {
+      connection.release();
     }
   }
 );
@@ -1517,6 +1621,15 @@ router.post(
         shouldUpdateCost && receivedUnitCost !== null
           ? Number(receivedUnitCost)
           : oldCostPrice;
+      if (shouldUpdateCost && receivedUnitCost !== null &&
+          !(await canChangeMasterPriceDirectly(req.user, connection)) &&
+          Number(newCostPrice.toFixed(2)) !== Number(oldCostPrice.toFixed(2))) {
+        await connection.rollback();
+        return res.status(409).json({
+          status: "error", code: "RESTOCK_MASTER_COST_NEEDS_APPROVAL",
+          message: "Restock the items without updating master cost, then submit a separate price-change request for approval."
+        });
+      }
 
       await connection.query(
         `UPDATE products
@@ -1625,20 +1738,15 @@ router.post(
   }
 );
 
-// PATCH /api/products/:id/stock-adjustment
-router.patch(
-  "/:id/stock-adjustment",
-  requireAuth,
-  requireRole("admin", "manager"),
-  validateRequest(validateStockAdjustmentRequest),
-  async (req, res) => {
+// Stock is posted only after management review for Sales Personnel.
+async function recordStockMovement(req) {
     const connection = await pool.getConnection();
 
     try {
-      const branchId = requireSelectedBranch(req, res);
+      const branchId = getBranchId(req);
 
       if (!branchId) {
-        return;
+        return storeResult(400, {status:"error",message:"Select a store."});
       }
 
       const { id } = req.validated.params;
@@ -1652,31 +1760,31 @@ router.patch(
         notes,
       } = req.validated.body;
 
-      if (!["increase", "decrease", "set"].includes(adjustment_type)) {
-        return res.status(400).json({
+      if (adjustment_type !== "increase") {
+        return storeResult(400, {
           status: "error",
-          message: "Adjustment type must be increase, decrease, or set.",
+          message: "Stock reductions and exact-stock adjustments are temporarily disabled. Only stock increases are permitted.",
         });
       }
 
       const adjustmentQuantity = toNonNegativeInt(Number(quantity));
 
       if (adjustmentQuantity === null) {
-        return res.status(400).json({
+        return storeResult(400, {
           status: "error",
           message: "Quantity must be a whole number and cannot be negative.",
         });
       }
 
       if (adjustment_type !== "set" && adjustmentQuantity <= 0) {
-        return res.status(400).json({
+        return storeResult(400, {
           status: "error",
           message: "Increase or decrease quantity must be greater than zero.",
         });
       }
 
       if (!reason || !reason.trim()) {
-        return res.status(400).json({
+        return storeResult(400, {
           status: "error",
           message: "Reason is required for stock adjustment.",
         });
@@ -1695,7 +1803,7 @@ router.patch(
                 : MOVEMENT_TYPES.PHYSICAL_COUNT)
         );
       } catch (validationError) {
-        return res.status(400).json({
+        return storeResult(400, {
           status: "error",
           message: validationError.message,
         });
@@ -1707,13 +1815,14 @@ router.patch(
       const cleanMovementDate = toMovementDate(movement_date);
 
       if (!cleanMovementDate) {
-        return res.status(400).json({
+        return storeResult(400, {
           status: "error",
           message: "Movement date must use YYYY-MM-DD format.",
         });
       }
 
       await connection.beginTransaction();
+      await lockStoreWrite(connection, req, "stock_movement");
 
       const [products] = await connection.query(
         `SELECT id, branch_id, name, quantity, cost_price
@@ -1729,7 +1838,7 @@ router.patch(
       if (products.length === 0) {
         await connection.rollback();
 
-        return res.status(404).json({
+        return storeResult(404, {
           status: "error",
           message: "Product not found in this store.",
         });
@@ -1747,9 +1856,26 @@ router.patch(
         });
       } catch (calculationError) {
         await connection.rollback();
-        return res.status(400).json({
+        return storeResult(400, {
           status: "error",
           message: calculationError.message,
+        });
+      }
+
+      if (req.storeClaim && Number(req.validated.body.expected_quantity) !== oldQuantity) {
+        await connection.rollback();
+        return storeResult(409, {status:"error",message:"Stock changed after submission. Reject this request and ask for a fresh movement."});
+      }
+      if (req.user.role === "staff" && !req.storeClaim) {
+        return await queueStoreRequest(connection, req, {
+          approvalKind:"stock_movement",entityType:"product",entityId:Number(id),
+          requestArea:"stock",amount:0,periodLabel:"Stock movement for "+product.name,
+          requestedAction:movementLabel(cleanMovementType)+" for "+product.name+" from "+oldQuantity+" to "+newQuantity,
+          reason:cleanReason,
+          payload:{product_id:Number(id),product_name:product.name,adjustment_type,
+            movement_type:cleanMovementType,quantity:adjustmentQuantity,reason:cleanReason,
+            reference_number:cleanReference,movement_date:cleanMovementDate,notes:cleanNotes,
+            expected_quantity:oldQuantity,proposed_quantity:newQuantity}
         });
       }
 
@@ -1819,6 +1945,7 @@ router.patch(
         },
       });
 
+      await completeStoreWrite(connection, req, adjustmentResult.insertId);
       await connection.commit();
 
       const [updatedProducts] = await pool.query(
@@ -1826,7 +1953,7 @@ router.patch(
         [id, branchId]
       );
 
-      return res.json({
+      return storeResult(201, {
         status: "success",
         message: `${movementLabel(cleanMovementType)} recorded successfully.`,
         branch_id: branchId,
@@ -1855,7 +1982,7 @@ router.patch(
 
       console.error("Stock adjustment error:", error);
 
-      return res.status(500).json({
+      return storeResult(error.statusCode || 500, {
         status: "error",
         message:
           error.message ||
@@ -1864,8 +1991,9 @@ router.patch(
     } finally {
       connection.release();
     }
-  }
-);
+}
+router.patch("/:id/stock-adjustment", requireAuth, storeOperator("stock_movement"),
+  validateRequest(validateStockAdjustmentRequest), storeEndpoint(recordStockMovement));
 
 // DELETE /api/products/:id
 router.delete("/:id", requireAuth, requireRole("admin"), async (req, res) => {
@@ -1945,3 +2073,5 @@ router.delete("/:id", requireAuth, requireRole("admin"), async (req, res) => {
 });
 
 module.exports = router;
+
+module.exports.recordStockMovement = recordStockMovement;

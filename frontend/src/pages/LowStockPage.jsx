@@ -4,6 +4,7 @@ import { useAuth } from "../context/AuthContext";
 
 export default function LowStockPage() {
   const { user, branchId, branchCode, branchName, branchLocation } = useAuth();
+  const canViewCost = user?.role === "admin";
 
   const currentStoreCode =
     branchCode ||
@@ -192,7 +193,7 @@ export default function LowStockPage() {
         {currentStoreLocation ? ` - ${currentStoreLocation}` : ""}
         <br />
         <small>
-          Low-stock products, out-of-stock products, estimated restock cost and
+          Low-stock products, out-of-stock products, suggested restock quantities and
           SMS alerts are filtered to this selected store only.
         </small>
       </div>
@@ -216,10 +217,10 @@ export default function LowStockPage() {
           <strong>{summary.low_stock_count}</strong>
         </div>
 
-        <div className="stat-card">
+        {canViewCost && (<div className="stat-card">
           <span>Estimated Restock Cost</span>
           <strong>{formatMoney(summary.estimated_restock_cost)}</strong>
-        </div>
+        </div>)}
       </div>
 
       <div className="section-card">
@@ -260,8 +261,7 @@ export default function LowStockPage() {
                 <th>Low Stock Level</th>
                 <th>Status</th>
                 <th>Suggested Buy Qty</th>
-                <th>Cost Price</th>
-                <th>Estimated Cost</th>
+                {canViewCost && <><th>Cost Price</th><th>Estimated Cost</th></>}
                 <th></th>
               </tr>
             </thead>
@@ -285,8 +285,7 @@ export default function LowStockPage() {
                   <td>{Number(product.low_stock_threshold || 0)}</td>
                   <td>{formatStockStatus(product.stock_status)}</td>
                   <td>{Number(product.suggested_restock_quantity || 0)}</td>
-                  <td>{formatMoney(product.cost_price)}</td>
-                  <td>{formatMoney(product.estimated_restock_cost)}</td>
+                  {canViewCost && <><td>{formatMoney(product.cost_price)}</td><td>{formatMoney(product.estimated_restock_cost)}</td></>}
 
                   <td>
                     <button

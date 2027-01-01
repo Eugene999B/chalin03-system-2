@@ -1,3 +1,4 @@
+const {notifyStaffAccount}=require("../services/staffAccountNoticeService");
 const express = require("express");
 
 const { pool } = require("../config/db");
@@ -229,7 +230,9 @@ router.put(
       },
     });
 
+    const notice=await notifyStaffAccount({userId:targetUser.id,event:"delegation_granted",actorId:req.user.id,branchId:req.user.branch_id});
     return res.json({
+      account_sms_status:notice.status,
       status: "success",
       message:
         `${targetUser.full_name || targetUser.username} is now an owner-approved ` +
@@ -357,7 +360,9 @@ router.post(
       },
     });
 
+    const notice=revokedRules>0?await notifyStaffAccount({userId:targetUser.id,event:"delegation_revoked",actorId:req.user.id,branchId:req.user.branch_id}):{status:"no_change"};
     return res.json({
+      account_sms_status:notice.status,
       status: "success",
       message:
         `${targetUser.full_name || targetUser.username}'s delegated authority was revoked. ` +

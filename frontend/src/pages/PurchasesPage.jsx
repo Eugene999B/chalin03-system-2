@@ -23,6 +23,10 @@ const emptyPurchaseForm = {
 export default function PurchasesPage() {
   const { user, branchId, branchCode, branchName, branchLocation } = useAuth();
   const role = String(user?.role || "").toLowerCase();
+  const requestOnly = !["admin", "manager"].includes(role);
+  const [submittingPurchase, setSubmittingPurchase] = useState(false);
+  const canViewCost = role === "admin";
+  const canSettleSupplier = canViewCost;
 
   const currentStoreCode =
     branchCode ||
@@ -311,6 +315,8 @@ export default function PurchasesPage() {
       return;
     }
 
+    if (submittingPurchase) return;
+    setSubmittingPurchase(true);
     try {
       const response = await axiosClient.post("/purchases", {
         ...purchaseForm,
@@ -323,9 +329,12 @@ export default function PurchasesPage() {
       setPurchaseForm(emptyPurchaseForm);
       setItems([]);
 
-      await Promise.all([loadProducts(), loadPurchases()]);
+      if (response.data.pending_approval) window.dispatchEvent(new Event("store-request-submitted"));
+      else await Promise.all([loadProducts(), loadPurchases()]);
     } catch (error) {
       setError(error.response?.data?.message || "Failed to record purchase.");
+    } finally {
+      setSubmittingPurchase(false);
     }
   }
 
@@ -370,6 +379,7 @@ export default function PurchasesPage() {
   }
 
   function openPaymentModal(purchase) {
+    if (!canSettleSupplier) return;
     setMessage("");
     setError("");
 
@@ -402,7 +412,7 @@ export default function PurchasesPage() {
   async function payPurchaseBalance(event) {
     event.preventDefault();
 
-    if (!paymentPurchase) return;
+    if (!canSettleSupplier || !paymentPurchase) return;
 
     setMessage("");
     setError("");
@@ -459,7 +469,7 @@ export default function PurchasesPage() {
     });
   }
 
-  if (role !== "admin" && role !== "manager") {
+  if (!["admin", "manager", "auditor", "staff"].includes(role)) {
     return (
       <div>
         <div className="page-header">
@@ -473,7 +483,7 @@ export default function PurchasesPage() {
         </div>
 
         <div className="error-box">
-          Only admin and manager accounts can record purchases.
+          This account is not authorised to record purchases.
         </div>
       </div>
     );
@@ -485,8 +495,7 @@ export default function PurchasesPage() {
         <div>
           <h1>Purchases</h1>
           <p>
-            Record stock purchases, pay supplier balances and view purchase
-            details for{" "}
+            {requestOnly ? "Submit purchases and view records for " : "Receive stock and manage supplier payments for "}
             <strong>
               {currentStoreCode} — {currentStoreName}
             </strong>
@@ -513,8 +522,9 @@ export default function PurchasesPage() {
         {currentStoreLocation ? ` - ${currentStoreLocation}` : ""}
         <br />
         <small>
-          Suppliers, purchases, stock updates, supplier balances and purchase
-          payments are filtered to this selected store only.
+          {requestOnly
+            ? "Stock, supplier balances and payments change only after approval. Track your request in the Approval Centre."
+            : "Saving a purchase updates stock and supplier balances immediately."}
         </small>
       </div>
 
@@ -522,7 +532,7 @@ export default function PurchasesPage() {
       {error && <div className="error-box">{error}</div>}
 
       <div className="cards-grid purchase-summary-grid">
-        <div className="stat-card">
+        {canViewCost && (<><div className="stat-card">
           <span>{currentStoreCode} Total Purchases</span>
           <strong>{formatMoney(summary.total_purchases)}</strong>
         </div>
@@ -535,7 +545,7 @@ export default function PurchasesPage() {
         <div className="stat-card">
           <span>Purchase Balance</span>
           <strong>{formatMoney(summary.total_balance)}</strong>
-        </div>
+        </div></>)}
 
         <div className="stat-card">
           <span>{currentStoreCode} Purchase Count</span>
@@ -599,7 +609,7 @@ export default function PurchasesPage() {
           <h2>Record Purchase - {currentStoreCode}</h2>
 
           <div className="warning-box">
-            This purchase will update stock only for {currentStoreCode} —{" "}
+            {requestOnly ? "After approval, stock will update for " : "This purchase will update stock only for "}{currentStoreCode} —{" "}
             {currentStoreName}.
           </div>
 
@@ -673,7 +683,7 @@ export default function PurchasesPage() {
                     );
 
                     if (product) {
-                      setCostPrice(product.cost_price || "");
+                      setCostPrice("");
                     }
                   }}
                 >
@@ -769,7 +779,9 @@ export default function PurchasesPage() {
             placeholder="Optional notes about this purchase"
           />
 
-          <button type="submit">Save Purchase and Update Stock</button>
+          <button type="submit" disabled={submittingPurchase}>
+            {submittingPurchase ? "Submitting…" : requestOnly ? "Send Purchase for Approval" : "Save Purchase and Update Stock"}
+          </button>
         </form>
       </div>
 
@@ -835,9 +847,7 @@ export default function PurchasesPage() {
                 <th>Store</th>
                 <th>Supplier</th>
                 <th>Invoice</th>
-                <th>Total</th>
-                <th>Paid</th>
-                <th>Balance</th>
+                {canViewCost && <><th>Total</th><th>Paid</th><th>Balance</th></>}
                 <th>Status</th>
                 <th>Recorded By</th>
                 <th></th>
@@ -854,9 +864,7 @@ export default function PurchasesPage() {
                     <td>{getPurchaseStoreCode(purchase)}</td>
                     <td>{purchase.supplier_name || "-"}</td>
                     <td>{purchase.invoice_number || "-"}</td>
-                    <td>{formatMoney(purchase.total_amount)}</td>
-                    <td>{formatMoney(purchase.amount_paid)}</td>
-                    <td>{formatMoney(purchase.balance)}</td>
+                    {canViewCost && <><td>{formatMoney(purchase.total_amount)}</td><td>{formatMoney(purchase.amount_paid)}</td><td>{formatMoney(purchase.balance)}</td></>}
                     <td>{formatPaymentStatus(purchase.payment_status)}</td>
                     <td>{purchase.created_by_name || "-"}</td>
                     <td>
@@ -868,7 +876,7 @@ export default function PurchasesPage() {
                           View
                         </button>
 
-                        {balance > 0 && (
+                        {canSettleSupplier && balance > 0 && (
                           <button
                             type="button"
                             className="secondary-button"
@@ -938,7 +946,7 @@ export default function PurchasesPage() {
                   {formatDate(selectedPurchase.purchase_date)}
                 </p>
 
-                <p>
+                {canViewCost && (<><p>
                   <strong>Total Amount:</strong>{" "}
                   {formatMoney(selectedPurchase.total_amount)}
                 </p>
@@ -951,7 +959,7 @@ export default function PurchasesPage() {
                 <p>
                   <strong>Balance:</strong>{" "}
                   {formatMoney(selectedPurchase.balance)}
-                </p>
+                </p></>)}
 
                 <p>
                   <strong>Payment Status:</strong>{" "}
@@ -985,8 +993,7 @@ export default function PurchasesPage() {
                     <tr>
                       <th>Product</th>
                       <th>Qty</th>
-                      <th>Cost Price</th>
-                      <th>Line Total</th>
+                      {canViewCost && <><th>Cost Price</th><th>Line Total</th></>}
                     </tr>
                   </thead>
 
@@ -995,15 +1002,14 @@ export default function PurchasesPage() {
                       <tr key={item.id}>
                         <td>{item.product_name}</td>
                         <td>{item.quantity}</td>
-                        <td>{formatMoney(item.cost_price)}</td>
-                        <td>{formatMoney(item.line_total)}</td>
+                        {canViewCost && <><td>{formatMoney(item.cost_price)}</td><td>{formatMoney(item.line_total)}</td></>}
                       </tr>
                     ))}
                   </tbody>
                 </table>
               )}
 
-              <h3>Payment History</h3>
+              {canViewCost && (<><h3>Payment History</h3>
 
               {selectedPurchasePayments.length === 0 ? (
                 <p>No payment history found for this purchase in {currentStoreCode}.</p>
@@ -1049,10 +1055,11 @@ export default function PurchasesPage() {
                   <strong>{formatMoney(selectedPurchase.balance)}</strong>
                 </p>
               </div>
+</>)}
             </div>
 
             <div className="modal-actions">
-              {Number(selectedPurchase.balance || 0) > 0 && (
+              {canSettleSupplier && Number(selectedPurchase.balance || 0) > 0 && (
                 <button
                   type="button"
                   onClick={() => {
@@ -1076,7 +1083,7 @@ export default function PurchasesPage() {
         </div>
       )}
 
-      {paymentPurchase && (
+      {canSettleSupplier && paymentPurchase && (
         <div className="modal-backdrop">
           <div className="receipt-modal">
             <div className="modal-header">

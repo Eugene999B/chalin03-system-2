@@ -8,6 +8,11 @@ const { markClosingStale } = require("../services/dailyClosingSecurityService");
 const { validateRequest } = require("../middleware/requestValidationMiddleware");
 const { validateExpenseCreateRequest } = require("../validation/operationsRequestValidators");
 
+const {
+  canPostDirectly, storeOperator, storeEndpoint, storeResult, queueStoreRequest,
+  lockStoreWrite, completeStoreWrite,
+} = require("../services/storeApprovalService");
+
 const router = express.Router();
 
 function getBranchId(req) {
@@ -82,11 +87,11 @@ async function logActivity(userId, branchId, action, details, connection = pool)
   });
 }
 
-async function findApprovedAuditLockForDate(dateValue, branchId) {
+async function findApprovedAuditLockForDate(dateValue, branchId, connection) {
   const dateOnly = toDateOnly(dateValue);
 
   try {
-    const [locks] = await pool.query(
+    const [locks] = await connection.query(
       `SELECT
         id,
         branch_id,
@@ -139,8 +144,8 @@ async function findApprovedAuditLockForDate(dateValue, branchId) {
   }
 }
 
-function sendAuditLockedResponse(res, lock, actionText) {
-  return res.status(423).json({
+function sendAuditLockedResponse(lock, actionText) {
+  return storeResult(423, {
     status: "error",
     code: "AUDIT_PERIOD_LOCKED",
     message: `This accounting period is already approved and locked. You cannot ${actionText} inside this period.`,
@@ -261,210 +266,221 @@ router.get(
 router.post(
   "/",
   requireAuth,
-  requireRole("admin", "manager"),
+  storeOperator("expense_create"),
   validateRequest(validateExpenseCreateRequest),
-  async (req, res) => {
-    const connection = await pool.getConnection();
+  storeEndpoint(recordExpense)
+);
 
-    try {
-      const branchId = getBranchId(req);
+async function recordExpense(req) {
+  const connection = await pool.getConnection();
 
-      const {
+  try {
+    const branchId = getBranchId(req);
+
+    const {
+      category,
+      description,
+      amount: cleanAmount,
+      payment_method: paymentMethod,
+      funding_source: fundingSource,
+      affects_daily_closing: affectsDailyClosing,
+      closing_treatment_note: closingTreatmentNote,
+      expense_date: expenseDate,
+    } = req.validated.body;
+
+    if (!category || !expenseDate || cleanAmount === undefined || cleanAmount === null) {
+      return storeResult(400, {
+        status: "error",
+        message: "Category, amount and expense date are required.",
+      });
+    }
+
+    if (Number.isNaN(cleanAmount) || cleanAmount <= 0) {
+      return storeResult(400, {
+        status: "error",
+        message: "Amount must be a valid number greater than zero.",
+      });
+    }
+
+    if (!["cash", "momo", "bank", "other"].includes(paymentMethod)) {
+      return storeResult(400, {
+        status: "error",
+        message: "Expense payment method must be cash, momo, bank, or other.",
+      });
+    }
+
+    if (!EXPENSE_FUNDING_SOURCES.has(fundingSource)) {
+      return storeResult(400, {
+        status: "error",
+        message: "Choose a valid source of funds for this expense.",
+      });
+    }
+
+    if (affectsDailyClosing === null) {
+      return storeResult(400, {
+        status: "error",
+        message:
+          "Confirm whether this expense used money collected during this business day.",
+      });
+    }
+
+    if (affectsDailyClosing && fundingSource !== "today_sales_receipts") {
+      return storeResult(400, {
+        status: "error",
+        message:
+          "An expense may reduce Daily Closing only when its source is Today's Sales Receipts.",
+      });
+    }
+
+    if (!affectsDailyClosing && fundingSource === "today_sales_receipts") {
+      return storeResult(400, {
+        status: "error",
+        message:
+          "Today's Sales Receipts must be marked to reduce the selected Daily Closing payment channel.",
+      });
+    }
+
+    if (fundingSource === "unpaid_credit" && paymentMethod !== "other") {
+      return storeResult(400, {
+        status: "error",
+        message:
+          "An unpaid credit expense must use Other as its payment method until it is actually paid.",
+      });
+    }
+
+    if (fundingSource === "other" && closingTreatmentNote.length < 8) {
+      return storeResult(400, {
+        status: "error",
+        message:
+          "Describe the other funding source using at least 8 characters.",
+      });
+    }
+
+    await connection.beginTransaction();
+    await lockStoreWrite(connection, req, "expense_create");
+    const lockedPeriod = await findApprovedAuditLockForDate(expenseDate, branchId, connection);
+    if (lockedPeriod) {
+      await connection.rollback();
+      return sendAuditLockedResponse(lockedPeriod, "record an expense");
+    }
+
+    if (!canPostDirectly(req) && !req.storeClaim) {
+      return await queueStoreRequest(connection, req, {
+        approvalKind: "expense_create", entityType: "expense", requestArea: "expense",
+        periodLabel: "Expense · " + expenseDate, amount: cleanAmount,
+        requestedAction: "Record expense of GHS " + cleanAmount.toFixed(2),
+        reason: [category, description, paymentMethod.toUpperCase(), fundingSourceLabel(fundingSource),
+          affectsDailyClosing ? "Deduct from daily receipts" : "Accounting only", closingTreatmentNote]
+          .filter(Boolean).join(" · "),
+        payload: req.validated.body,
+      });
+    }
+
+    const [result] = await connection.query(
+      `INSERT INTO expenses (
+        branch_id,
         category,
         description,
-        amount: cleanAmount,
-        payment_method: paymentMethod,
-        funding_source: fundingSource,
-        affects_daily_closing: affectsDailyClosing,
-        closing_treatment_note: closingTreatmentNote,
-        expense_date: expenseDate,
-      } = req.validated.body;
-
-      if (!category || !expenseDate || cleanAmount === undefined || cleanAmount === null) {
-        return res.status(400).json({
-          status: "error",
-          message: "Category, amount and expense date are required.",
-        });
-      }
-
-      if (Number.isNaN(cleanAmount) || cleanAmount <= 0) {
-        return res.status(400).json({
-          status: "error",
-          message: "Amount must be a valid number greater than zero.",
-        });
-      }
-
-      if (!["cash", "momo", "bank", "other"].includes(paymentMethod)) {
-        return res.status(400).json({
-          status: "error",
-          message: "Expense payment method must be cash, momo, bank, or other.",
-        });
-      }
-
-      if (!EXPENSE_FUNDING_SOURCES.has(fundingSource)) {
-        return res.status(400).json({
-          status: "error",
-          message: "Choose a valid source of funds for this expense.",
-        });
-      }
-
-      if (affectsDailyClosing === null) {
-        return res.status(400).json({
-          status: "error",
-          message:
-            "Confirm whether this expense used money collected during this business day.",
-        });
-      }
-
-      if (affectsDailyClosing && fundingSource !== "today_sales_receipts") {
-        return res.status(400).json({
-          status: "error",
-          message:
-            "An expense may reduce Daily Closing only when its source is Today's Sales Receipts.",
-        });
-      }
-
-      if (!affectsDailyClosing && fundingSource === "today_sales_receipts") {
-        return res.status(400).json({
-          status: "error",
-          message:
-            "Today's Sales Receipts must be marked to reduce the selected Daily Closing payment channel.",
-        });
-      }
-
-      if (fundingSource === "unpaid_credit" && paymentMethod !== "other") {
-        return res.status(400).json({
-          status: "error",
-          message:
-            "An unpaid credit expense must use Other as its payment method until it is actually paid.",
-        });
-      }
-
-      if (fundingSource === "other" && closingTreatmentNote.length < 8) {
-        return res.status(400).json({
-          status: "error",
-          message:
-            "Describe the other funding source using at least 8 characters.",
-        });
-      }
-
-      const lockedPeriod = await findApprovedAuditLockForDate(
+        amount,
+        payment_method,
+        funding_source,
+        affects_daily_closing,
+        closing_treatment_note,
+        expense_date,
+        recorded_by
+      )
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      [
+        branchId,
+        category,
+        description || null,
+        cleanAmount,
+        paymentMethod,
+        fundingSource,
+        affectsDailyClosing ? 1 : 0,
+        closingTreatmentNote || null,
         expenseDate,
-        branchId
-      );
-
-      if (lockedPeriod) {
-        return sendAuditLockedResponse(
-          res,
-          lockedPeriod,
-          "record an expense"
-        );
-      }
-
-      await connection.beginTransaction();
-
-      const [result] = await connection.query(
-        `INSERT INTO expenses (
-          branch_id,
-          category,
-          description,
-          amount,
-          payment_method,
-          funding_source,
-          affects_daily_closing,
-          closing_treatment_note,
-          expense_date,
-          recorded_by
-        )
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-        [
-          branchId,
-          category,
-          description || null,
-          cleanAmount,
-          paymentMethod,
-          fundingSource,
-          affectsDailyClosing ? 1 : 0,
-          closingTreatmentNote || null,
-          expenseDate,
-          req.user.id,
-        ]
-      );
-
-      await logActivity(
         req.user.id,
-        branchId,
-        "CREATE_EXPENSE",
-        `Recorded ${paymentMethod} expense "${category}" worth GHS ${cleanAmount.toFixed(
-          2
-        )}. Funding: ${fundingSourceLabel(fundingSource)}. Daily Closing: ${
-          affectsDailyClosing ? "deduct from selected channel" : "accounting only"
-        }.`,
-        connection
-      );
+      ]
+    );
 
-      const affectedClosing = await markClosingStale(connection, {
-        branchId,
-        transactionDate: expenseDate,
-        reason: `${paymentMethod} expense "${category}" worth GHS ${cleanAmount.toFixed(
-          2
-        )} was recorded after the business day had already been closed. Funding: ${fundingSourceLabel(
-          fundingSource
-        )}. Daily Closing treatment: ${
-          affectsDailyClosing ? "deduct from expected settlement" : "report only"
-        }.`,
-        sourceEntityType: "expense",
-        sourceEntityId: result.insertId,
-        changedBy: req.user.id,
-      });
+    await logActivity(
+      req.user.id,
+      branchId,
+      "CREATE_EXPENSE",
+      `Recorded ${paymentMethod} expense "${category}" worth GHS ${cleanAmount.toFixed(
+        2
+      )}. Funding: ${fundingSourceLabel(fundingSource)}. Daily Closing: ${
+        affectsDailyClosing ? "deduct from selected channel" : "accounting only"
+      }.`,
+      connection
+    );
 
-      await connection.commit();
+    const affectedClosing = await markClosingStale(connection, {
+      branchId,
+      transactionDate: expenseDate,
+      reason: `${paymentMethod} expense "${category}" worth GHS ${cleanAmount.toFixed(
+        2
+      )} was recorded after the business day had already been closed. Funding: ${fundingSourceLabel(
+        fundingSource
+      )}. Daily Closing treatment: ${
+        affectsDailyClosing ? "deduct from expected settlement" : "report only"
+      }.`,
+      sourceEntityType: "expense",
+      sourceEntityId: result.insertId,
+      changedBy: req.user.id,
+      approvedBy: req.storeClaim?.reviewer.id || req.user.id,
+    });
 
-      const [expenses] = await pool.query(
-        `SELECT
-          e.id,
-          e.branch_id,
-          e.category,
-          e.description,
-          e.amount,
-          e.payment_method,
-          e.funding_source,
-          e.affects_daily_closing,
-          e.closing_treatment_note,
-          e.expense_date,
-          e.recorded_by,
-          e.created_at,
-          u.full_name AS recorded_by_name,
-          b.name AS branch_name,
-          b.location AS branch_location
-         FROM expenses e
-         LEFT JOIN users u ON e.recorded_by = u.id
-         LEFT JOIN branches b ON e.branch_id = b.id
-         WHERE e.id = ?
-         AND e.branch_id = ?
-         LIMIT 1`,
-        [result.insertId, branchId]
-      );
+    await completeStoreWrite(connection, req, result.insertId);
+    await connection.commit();
 
-      return res.status(201).json({
-        status: "success",
-        message: "Expense recorded successfully.",
-        expense: expenses[0],
-        affected_closing: affectedClosing,
-      });
-    } catch (error) {
-      await connection.rollback();
-      console.error("Create expense error:", error);
+    const [expenses] = await connection.query(
+      `SELECT
+        e.id,
+        e.branch_id,
+        e.category,
+        e.description,
+        e.amount,
+        e.payment_method,
+        e.funding_source,
+        e.affects_daily_closing,
+        e.closing_treatment_note,
+        e.expense_date,
+        e.recorded_by,
+        e.created_at,
+        u.full_name AS recorded_by_name,
+        b.name AS branch_name,
+        b.location AS branch_location
+       FROM expenses e
+       LEFT JOIN users u ON e.recorded_by = u.id
+       LEFT JOIN branches b ON e.branch_id = b.id
+       WHERE e.id = ?
+       AND e.branch_id = ?
+       LIMIT 1`,
+      [result.insertId, branchId]
+    );
 
-      return res.status(500).json({
-        status: "error",
-        message: "Something went wrong while recording expense.",
-      });
-    } finally {
-      connection.release();
-    }
+    return storeResult(201, {
+      status: "success",
+      message: "Expense recorded successfully.",
+      expense: expenses[0],
+      affected_closing: affectedClosing,
+    });
+  } catch (error) {
+    await connection.rollback();
+    if (error.statusCode) return storeResult(error.statusCode, { status: "error", message: error.message });
+    console.error("Create expense error:", error);
+
+    return storeResult(500, {
+      status: "error",
+      message: "Something went wrong while recording expense.",
+    });
+  } finally {
+    connection.release();
   }
-);
+}
 
 
 module.exports = router;
+module.exports.recordExpense = recordExpense;

@@ -1,0 +1,121 @@
+"use strict";
+const test=require("node:test");
+const assert=require("node:assert/strict");
+const ExcelJS=require("../services/excelJsCompat");
+const {buildPrintReportDocx,buildLegacyReportDocx}=require("../services/printReadyReportDocx");
+const {drawPrintTable,linesFor}=require("../services/printReadyPdfTable");
+const {readPart}=require("./printFixtureUnzip");
+const PDFDocument=require("pdfkit");
+
+test("Excel preserves financial values, formulas and confidential hidden data while making table physically printable",async()=>{
+ const wb=new ExcelJS.Workbook();
+ const s=wb.addWorksheet("Test report");
+ s.columns=[{header:"Receipt",width:20},{header:"Amount",width:15},{header:"Variance",width:16},{header:"Reason",width:28},{header:"Private",width:10,hidden:true}];
+ s.getRow(1).font={bold:true};
+ s.views=[{state:"frozen",ySplit:1}];
+ const note="Very long stock evidence ".repeat(120)+"END OF LONG NOTE";
+ s.addRow(["R001",0,-75.25,note,"Hidden"]);
+ s.addRow(["R002",100,{formula:"B3+B2",result:100},"Checked"]);
+ s.getCell("B2").numFmt='"GHS "#,##0.00';
+ s.getCell("A2").border={bottom:{style:"hair",color:{argb:"FFDDE6EF"}}};
+ const bytes=await wb.xlsx.writeBuffer();
+ const copy=new ExcelJS.Workbook();await copy.xlsx.load(bytes);
+ const r=copy.getWorksheet("Test report");
+ assert.equal(r.getCell("B2").value,0);
+ assert.equal(r.getCell("C2").value,-75.25);
+ assert.equal(r.getCell("C3").value.formula,"B3+B2");
+ assert.equal(r.getCell("B2").numFmt,'"GHS "#,##0.00');
+ assert.equal(r.getColumn(5).hidden,true);
+ assert.equal(r.getCell("D2").value,note);
+ assert.equal(r.getCell("A2").border.bottom.style,"thin");
+ assert.equal(r.getCell("A2").border.left.style,"thin");
+ assert.equal(r.getCell("D2").alignment.wrapText,true);
+ assert.equal(r.pageSetup.paperSize,9);
+ assert.equal(r.pageSetup.fitToWidth,1);
+ assert.equal(r.pageSetup.fitToHeight,0);
+ assert.equal(r.pageSetup.printTitlesRow,"1:1");
+ assert.match(r.pageSetup.printArea,/A1:D3/);
+ assert.match(r.headerFooter.oddFooter,/Page &P of &N/);
+ const continuation=copy.getWorksheet("Print Text Continuations");
+ assert.ok(continuation);
+ assert.match(continuation.getColumn(4).values.join(" "),/END OF LONG NOTE/);
+ await wb.xlsx.writeBuffer();
+ assert.equal(wb.worksheets.filter(sheet=>sheet.name.startsWith("Print Text Continuations")).length,1);
+});
+
+test("very wide Excel reports repeat identifying column rather than shrink all columns",async()=>{
+ const wb=new ExcelJS.Workbook(),s=wb.addWorksheet("Wide report");
+ s.columns=Array.from({length:20},(_,i)=>({header:"Column "+i,width:24}));
+ s.getRow(1).font={bold:true};
+ s.addRow(Array.from({length:20},(_,i)=>i));
+ await wb.xlsx.writeBuffer();
+ assert.ok(s.pageSetup.fitToWidth>1);
+ assert.equal(s.pageSetup.printTitlesColumn,"A:A");
+ assert.equal(s.pageSetup.orientation,"landscape");
+});
+
+test("Word produces a true DOCX with fixed tables, printable grid, pagination and preserved report values",()=>{
+ const columns=Array.from({length:15},(_,i)=>({key:"col"+i,label:"Field "+i,numericFormat:"money"}));
+ const row=Object.fromEntries(columns.map((c,i)=>[c.key,i===0?"Receipt & stock":i===14?"END OF RECORD":i===1?-75.25:0]));
+ const bytes=buildPrintReportDocx({title:"Stock count test",sections:[{name:"Evidence",columns,rows:[row]}]});
+ assert.equal(bytes.subarray(0,2).toString(),"PK");
+ const xml=readPart(bytes);
+ assert.match(xml,/<w:tblLayout w:type="fixed"/);
+ assert.match(xml,/<w:insideV w:val="single"/);
+ assert.match(xml,/<w:insideH w:val="single"/);
+ assert.match(xml,/<w:tblHeader\/>/);
+ assert.match(xml,/w:orient="landscape"/);
+ assert.match(xml,/Receipt &amp; stock/);
+ assert.match(xml,/-75\.25/);
+ assert.match(xml,/END OF RECORD/);
+ assert.ok(xml.split("Receipt &amp; stock").length>2);
+ assert.match(readPart(bytes,"word/footer1.xml"),/NUMPAGES/);
+});
+test("existing trusted HTML report becomes native Word with merged cells and exact report text",()=>{
+ const xml=readPart(buildLegacyReportDocx('<html><body><h1>Returns &amp; stock</h1><table><thead><tr><th>Receipt</th><th>Amount</th></tr></thead><tbody><tr><td colspan="2">Goods only — no money taken</td></tr><tr><td>R01</td><td class="money">0.00</td></tr></tbody></table></body></html>'));
+ assert.match(xml,/Returns &amp; stock/);
+ assert.match(xml,/w:gridSpan w:val="2"/);
+ assert.match(xml,/Goods only — no money taken/);
+ assert.match(xml,/0\.00/);
+ assert.match(xml,/w:tblHeader/);
+});
+test("PDF wraps a long cell without dropping characters and creates continuation pages",async()=>{
+ const doc=new PDFDocument({size:"A4",margin:35,compress:false});const chunks=[];
+ const completed=new Promise((resolve,reject)=>{doc.on("data",v=>chunks.push(v));doc.on("end",()=>resolve(Buffer.concat(chunks)));doc.on("error",reject);});
+ doc.font("Helvetica").fontSize(9);
+ const note="LongStockEvidence".repeat(400);
+ assert.equal(linesFor(doc,note,62).join(""),note);
+ drawPrintTable(doc,{headers:["Receipt","Notes"],records:[["R001",note],["R002","Last record"]],weights:[1,2]});
+ doc.end();const buf=await completed;
+ assert.match(buf.subarray(0,8).toString(),/%PDF/);
+ assert.ok((buf.toString("latin1").match(/\/Type \/Page\b/g)||[]).length>1);
+});
+
+test("inventory summary values are quantity-weighted and unknown historical prices stay unvalued",()=>{
+ const {inventoryMetrics,bandIndexes}=require("../services/compactReportLayout");
+ const sheet={headers:["ID","Product Name","Quantity","Cost Price","Selling Price","Status"],rows:[[1,"Gear",4,10,20,"Active"],[2,"Filter",3,"Not evidenced",30,"Active"],[3,"Seal",0,11,12,"Inactive"]]};
+ const m=new Map(inventoryMetrics(sheet));
+ assert.equal(m.get("Product records"),3);
+ assert.equal(m.get("Stock units"),7);
+ assert.equal(m.get("Zero stock items"),1);
+ assert.equal(m.get("Stock at cost (GHS)"),40);
+ assert.equal(m.get("Cost valuation incomplete — items"),1);
+ assert.equal(m.get("Stock at selling price (GHS)"),170);
+ const headers=["ID","Store ID","Product Name",...Array.from({length:12},(_,i)=>"Data "+i)];
+ assert.equal(bandIndexes(headers,12).length,2);
+ assert.ok(bandIndexes(headers,12).every(b=>b.includes(0)&&b.includes(2)));
+});
+test("compact inventory register uses one page wide without wasting height on short rows",async()=>{
+ const wb=new ExcelJS.Workbook(),s=wb.addWorksheet("Products");
+ s.columns=["ID","Store ID","Product Name","Size","Category","Cost Price","Selling Price","Quantity","Low Stock Level","Barcode","Status"].map(header=>({header,width:42}));
+ s.getRow(1).font={bold:true};
+ for(let i=1;i<=120;i++)s.addRow([i,1,"Hydraulic excavator filter assembly","20T","Filters",100.25,200.5,3,2,"0000123","Active"]);
+ for(let i=2;i<=121;i++)s.getRow(i).height=38;
+ await wb.xlsx.writeBuffer();
+ assert.equal(s.pageSetup.fitToWidth,1);
+ assert.equal(s.pageSetup.fitToHeight,0);
+ assert.ok(s.getRow(2).height<=19,"one-line row should not waste paper");
+ assert.equal(s.getCell("F2").value,100.25);
+ assert.equal(s.getCell("J2").value,"0000123");
+ assert.ok(s.getColumn(3).width>=35);
+});

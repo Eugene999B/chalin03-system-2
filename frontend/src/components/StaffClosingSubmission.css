@@ -1,0 +1,31 @@
+.staff-closing { width: min(100%, 800px); margin-inline: auto; }
+.staff-closing > header, .staff-closing .sc-total { display: flex; flex-wrap: wrap; gap: 14px; align-items: center; justify-content: space-between; }
+.staff-closing > header { background: linear-gradient(115deg, #071a2f, #16446b); color: white; border-radius: 20px; padding: clamp(18px, 4vw, 28px); }
+.staff-closing > header h1 { margin: 5px 0 0; color: white; font-size: clamp(24px, 4vw, 32px); }
+.staff-closing > header label, .staff-closing > header span { color: #fbe08b; font-size: 14px; font-weight: 700; }
+.staff-closing ol { padding: 0; list-style: none; margin: 0; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.staff-closing ol li { display: flex; gap: 9px; align-items: center; padding: 10px 0; color: #52647a; font-size: 14px; font-weight: 700; border-bottom: 3px solid #dbe5f0; }
+.staff-closing ol li[aria-current] { color: #174f77; border-color: #e6b91e; }
+.staff-closing ol li[data-done="true"] { color: #0b7050; border-color: #16845b; }
+.staff-closing ol span { display: grid; place-items: center; height: 26px; width: 26px; background: #eaf1f6; border-radius: 50%; }
+.staff-closing form, .staff-closing .sc-status { padding: clamp(16px, 4vw, 28px); display: grid; gap: 16px; background: white; border: 1px solid #dbe5f0; border-radius: 18px; color: #10233b; }
+.staff-closing h2, .staff-closing p { margin: 0; color: inherit; }
+.staff-closing h2 { font-size: clamp(19px, 3vw, 24px); }
+.staff-closing p, .staff-closing small { line-height: 1.55; }
+.staff-closing small { font-size: 14px; color: #465d75; }
+.staff-closing .sc-status { border-top: 4px solid #dfac28; overflow-wrap: anywhere; }
+.staff-closing .sc-status > span { color: #365573; font-weight: 700; }
+.staff-closing .sc-amounts { display: grid; grid-template-columns: repeat(2, minmax(0,1fr)); gap: 14px; }
+.staff-closing label { display: grid; gap: 6px; font-weight: 650; }
+.staff-closing input:not([type=checkbox]), .staff-closing textarea { min-width: 0; width: 100%; font-size: 16px; background: #fff; border: 1px solid #9baec1; border-radius: 10px; min-height: 46px; padding: 10px; color: #10233b; }
+.staff-closing .sc-total { background: #eff6fc; color: #0e395c; padding: 16px; border-radius: 12px; font-variant-numeric: tabular-nums; }
+.staff-closing .sc-confirm { display: flex; align-items: flex-start; gap: 12px; line-height: 1.5; font-weight: 500; }
+.staff-closing .sc-confirm input { flex: none; width: 21px; height: 21px; margin: 1px 0; accent-color: #16446b; }
+.staff-closing button { border-radius: 11px; background: #123d61; color: white; min-height: 48px; padding: 12px 16px; font-size: 16px; font-weight: 700; border: 0; cursor: pointer; }
+.staff-closing button:disabled { background: #dbe5f0; color: #43576b; cursor: default; }
+@media (max-width: 530px) {
+  .staff-closing ol li { flex-direction: column; text-align: center; font-size: 12px; }
+  .staff-closing > header label { width: 100%; }
+  .staff-closing .sc-amounts { gap: 10px; }
+  .staff-closing .sc-amounts label { font-size: 14px; }
+}

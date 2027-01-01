@@ -1,3 +1,4 @@
+const {notifyStaffAccount}=require("../services/staffAccountNoticeService");
 const express = require("express");
 
 const { pool } = require("../config/db");
@@ -13,6 +14,7 @@ const {
   isOriginalSystemAdministrator,
   loadActivePermissionOverrides,
   normalizeWorkspace,
+  roleDefaultPermissions,
   resolveEffectivePermissions,
   validateOverridePolicy,
 } = require("../services/permissionOverrideService");
@@ -162,7 +164,7 @@ async function permissionState(user, workspaceCode) {
   const workspace = normalizeWorkspace(workspaceCode);
   const session = await targetSession(user, workspace);
   const allowedPermissions = new Set(permissionsForWorkspace(workspace));
-  const roleDefaults = getEffectivePermissions(session).filter((permission) =>
+  const roleDefaults = roleDefaultPermissions(session).filter((permission) =>
     allowedPermissions.has(permission)
   );
   const overrides = await loadActivePermissionOverrides({
@@ -633,6 +635,7 @@ router.put(
       );
 
       await connection.commit();
+      await notifyStaffAccount({userId,event:"permissions_changed",actorId:req.user.id,branchId:req.user.branch_id});
 
       await writeAuditEvent({
         req,
@@ -961,6 +964,7 @@ router.post(
       }
 
       await connection.commit();
+      await notifyStaffAccount({userId,event:"permissions_changed",actorId:req.user.id,branchId:req.user.branch_id});
 
       await writeAuditEvent({
         req,
@@ -1083,6 +1087,7 @@ router.post(
       }
 
       await connection.commit();
+      await notifyStaffAccount({userId,event:"permissions_changed",actorId:req.user.id,branchId:req.user.branch_id});
 
       await writeAuditEvent({
         req,
@@ -1181,6 +1186,7 @@ router.post(
       }
 
       await connection.commit();
+      await notifyStaffAccount({userId,event:"permissions_changed",actorId:req.user.id,branchId:req.user.branch_id});
 
       await writeAuditEvent({
         req,

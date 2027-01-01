@@ -1,0 +1,118 @@
+/* Chalin 03 Finance modal + Active Installments safety layer. */
+.finance-installment-page--excavators .finance-simple__dialog-backdrop,
+.finance-simplified .finance-simple__dialog-backdrop,
+.finance-simple__dialog-backdrop,
+.equipment-catalogue__sheet-backdrop{position:fixed!important;inset:0!important;width:100vw!important;min-width:100vw!important;height:100dvh!important;min-height:100dvh!important;margin:0!important;padding:clamp(12px,2vw,28px)!important;display:grid!important;place-items:center!important;overflow:auto!important;z-index:2147482000!important;background:rgba(4,14,10,.56)!important;overscroll-behavior:contain}
+.finance-simplified .finance-simple__dialog,
+.finance-simple__dialog,
+.equipment-catalogue__sheet{position:relative!important;inset:auto!important;width:min(100%,980px)!important;max-width:min(100%,980px)!important;max-height:calc(100dvh - 24px)!important;min-height:0!important;margin:0!important;display:flex!important;flex-direction:column!important;overflow:hidden!important;isolation:isolate}
+.finance-simplified .finance-simple__dialog>.finance-simple__section-header,
+.finance-simple__dialog>.finance-simple__section-header,
+.equipment-catalogue__sheet>header{position:sticky!important;top:0!important;z-index:3!important;flex:0 0 auto!important}
+.finance-simplified .finance-simple__dialog>form,
+.finance-simplified .finance-simple__dialog>.finance-simple__section,
+.finance-simple__dialog>form,
+.finance-simple__dialog>.finance-simple__section,
+.equipment-catalogue__sheet-body,
+.finance-simplified .finance-simple__dialog-body{min-height:0!important;max-height:calc(100dvh - 118px)!important;overflow-y:auto!important;overflow-x:hidden!important;overscroll-behavior:contain!important;scrollbar-gutter:stable!important}
+.finance-simplified .finance-simple__sticky-actions,
+.finance-simple__sticky-actions,
+.equipment-catalogue__form-actions{position:sticky!important;bottom:0!important;z-index:4!important;flex:0 0 auto!important}
+.finance-simplified__compact-register{display:grid!important;grid-template-columns:repeat(2,minmax(0,1fr))!important;gap:14px!important;width:100%!important;max-height:none!important;height:auto!important;overflow:visible!important;align-items:stretch!important}
+.finance-simplified__compact-record{min-width:0!important;width:100%!important;display:grid!important;grid-template-columns:minmax(0,1.35fr) repeat(2,minmax(130px,.72fr)) auto!important;gap:12px!important;align-items:center!important;padding:14px!important}
+.finance-simplified__compact-record>div,.finance-simplified__compact-record-actions{min-width:0!important}
+.finance-simplified__compact-record h3,.finance-simplified__compact-record p,.finance-simplified__compact-record small,.finance-simplified__compact-fact span,.finance-simplified__compact-fact strong{overflow-wrap:anywhere!important}
+@media(max-width:1180px){.finance-simplified__compact-register{grid-template-columns:1fr!important}.finance-simplified__compact-record{grid-template-columns:minmax(0,1.5fr) repeat(2,minmax(130px,.75fr)) auto!important}}
+@media(max-width:760px){.finance-simplified__compact-record{grid-template-columns:1fr 1fr!important}.finance-simplified__compact-record>div:first-child{grid-column:1/-1}.finance-simplified__compact-record-actions{grid-column:1/-1}.finance-simplified .finance-simple__dialog-backdrop,.finance-simple__dialog-backdrop,.equipment-catalogue__sheet-backdrop{padding:8px!important;place-items:stretch!important}.finance-simplified .finance-simple__dialog,.finance-simple__dialog,.equipment-catalogue__sheet{width:100%!important;max-width:none!important;max-height:calc(100dvh - 16px)!important;border-radius:18px!important}}
+@media(prefers-reduced-motion:reduce){.finance-simple__dialog-backdrop,.equipment-catalogue__sheet-backdrop,.finance-simple__dialog,.equipment-catalogue__sheet{scroll-behavior:auto!important}}
+
+
+/* One scroll owner for every Finance simple dialog. The older styles split
+   the form, detail cards and footer into competing scroll containers on iOS. */
+body:has(.finance-simple__dialog-backdrop) #root .finance-simple__dialog-backdrop {
+  position:fixed!important;inset:0!important;
+  width:100%!important;height:100dvh!important;min-height:0!important;
+  box-sizing:border-box!important;display:grid!important;place-items:center!important;
+  padding:clamp(8px,2vw,24px)!important;overflow:hidden!important;
+}
+body:has(.finance-simple__dialog-backdrop) #root .finance-simple__dialog[aria-modal="true"] {
+  display:block!important;position:relative!important;
+  width:min(100%,980px)!important;max-width:100%!important;
+  height:auto!important;min-height:0!important;max-height:calc(100dvh - 48px)!important;
+  overflow-y:auto!important;overflow-x:hidden!important;
+  -webkit-overflow-scrolling:touch;overscroll-behavior:contain;
+  touch-action:pan-y pinch-zoom;box-sizing:border-box!important;
+  padding:clamp(14px,2vw,22px)!important;
+  scroll-padding:16px;scrollbar-gutter:stable;
+}
+body:has(.finance-simple__dialog-backdrop) #root .finance-simple__dialog[aria-modal="true"] > :is(form,.finance-simple__section,.finance-simple__summary,.finance-simple__dialog-body,.finance-applications-v2__detail-sections,.finance-applications-v2__detail-top),
+body:has(.finance-simple__dialog-backdrop) #root .finance-simple__dialog[aria-modal="true"] > form > :is(.finance-simple__grid,.finance-simple__photo-grid,.finance-applications-v2__edit-grid) {
+  min-height:0!important;max-height:none!important;height:auto!important;overflow:visible!important;
+  flex:none!important;scroll-padding:0!important;
+}
+body:has(.finance-simple__dialog-backdrop) #root .finance-simple__dialog[aria-modal="true"] > form {
+  display:block!important;
+}
+body:has(.finance-simple__dialog-backdrop) #root .finance-simple__dialog[aria-modal="true"] :is(.finance-simple__sticky-actions,.finance-applications-v2__decision-footer,.finance-applications-v2__decision-actions,.finance-applications-v2__dialog-head,.finance-simple__section-header) {
+  position:static!important;inset:auto!important;flex:none!important;
+  margin-left:0!important;margin-right:0!important;width:auto!important;
+  min-width:0!important;
+}
+body:has(.finance-simple__dialog-backdrop) #root .finance-simple__dialog[aria-modal="true"] :is(input:not([type="checkbox"]):not([type="radio"]),select,textarea) {
+  min-width:0!important;max-width:100%!important;box-sizing:border-box!important;
+}
+.customer-centre__portrait-reference { display:flex;align-items:center;gap:12px;padding:12px;border:1px solid #d7e1d9;border-radius:12px;min-width:0; }
+.customer-centre__portrait-reference>div {min-width:0;}
+.customer-centre__portrait-reference p {font-size:.85rem;line-height:1.4;margin:.3rem 0 0;}
+@media(max-width:760px) {
+  body:has(.finance-simple__dialog-backdrop) #root .finance-simple__dialog-backdrop {padding:8px!important;place-items:center!important;}
+  body:has(.finance-simple__dialog-backdrop) #root .finance-simple__dialog[aria-modal="true"] {
+    width:100%!important;max-height:calc(100dvh - 16px - env(safe-area-inset-top,0px) - env(safe-area-inset-bottom,0px))!important;
+    padding:14px!important;border-radius:16px!important;
+  }
+  body:has(.finance-simple__dialog-backdrop) #root .finance-simple__dialog[aria-modal="true"] :is(.finance-simple__grid,.finance-simple__summary,.finance-applications-v2__edit-grid,.finance-applications-v2__detail-top,.finance-applications-v2__fact-grid) {
+    grid-template-columns:minmax(0,1fr)!important;gap:10px!important;
+  }
+  body:has(.finance-simple__dialog-backdrop) #root .finance-simple__dialog[aria-modal="true"] :is(input:not([type="checkbox"]):not([type="radio"]),select,textarea) {font-size:16px!important;}
+  body:has(.finance-simple__dialog-backdrop) #root .finance-simple__dialog[aria-modal="true"] :is(.finance-simple__sticky-actions,.finance-applications-v2__decision-footer) {padding:12px 0!important;}
+  body:has(.finance-simple__dialog-backdrop) #root .finance-simple__dialog[aria-modal="true"] :is(h2,h3,strong,p,small,span) {overflow-wrap:anywhere;}
+  .customer-centre__portrait-reference {align-items:flex-start;}
+  .customer-photo-picker {display:grid!important;grid-template-columns:auto minmax(0,1fr)!important;align-items:start!important;gap:12px!important;}
+}
+
+
+/* Agreement confirmation: checkbox dimensions must not inherit full-width fields. */
+body #root .finance-simple__dialog[aria-modal="true"] label.finance-simple__check {
+ display:grid!important;grid-template-columns:24px minmax(0,1fr)!important;
+ align-items:start!important;gap:12px!important;width:100%!important;min-width:0!important;
+ box-sizing:border-box!important;padding:14px!important;min-height:0!important;height:auto!important;
+}
+body #root .finance-simple__dialog[aria-modal="true"] .finance-simple__check input[type="checkbox"] {
+ appearance:auto!important;width:22px!important;height:22px!important;min-width:22px!important;
+ max-width:22px!important;min-height:22px!important;max-height:22px!important;
+ padding:0!important;margin:2px 0 0!important;flex:none!important;align-self:start!important;
+}
+body #root .finance-simple__dialog[aria-modal="true"] .finance-simple__check>span {
+ display:block!important;width:auto!important;min-width:0!important;max-width:100%!important;
+ overflow-wrap:break-word!important;word-break:normal!important;white-space:normal!important;
+}
+body #root .finance-simple__dialog[aria-modal="true"] .finance-simple__check>span :is(strong,small) {
+ display:block!important;min-width:0!important;white-space:normal!important;word-break:normal!important;overflow-wrap:break-word!important;
+}
+body #root .finance-simple__dialog[aria-modal="true"] .finance-simple__schedule-list {display:grid!important;gap:8px!important;min-width:0!important;}
+body #root .finance-simple__dialog[aria-modal="true"] .finance-simple__schedule-list>article {
+ display:grid!important;grid-template-columns:minmax(0,.85fr) minmax(0,1fr) minmax(0,1.3fr)!important;
+ align-items:center!important;gap:12px!important;padding:12px!important;border:1px solid #dce5df;border-radius:10px;
+ min-width:0!important;background:#f6f9f7;
+}
+body #root .finance-simple__dialog[aria-modal="true"] .finance-simple__schedule-list>article>b {
+ text-align:right;font-variant-numeric:tabular-nums;overflow-wrap:normal!important;word-break:normal!important;
+}
+@media(max-width:520px){
+ body #root .finance-simple__dialog[aria-modal="true"] .finance-simple__schedule-list>article {
+   grid-template-columns:minmax(0,1fr) minmax(0,1.35fr)!important;gap:6px 8px!important;
+ }
+ body #root .finance-simple__dialog[aria-modal="true"] .finance-simple__schedule-list>article>span {grid-column:1/-1;font-size:.8rem;color:#486052;}
+ body #root .finance-simple__dialog[aria-modal="true"] .finance-simple__schedule-list>article>strong {font-size:.85rem;font-weight:500;}
+ body #root .finance-simple__dialog[aria-modal="true"] .finance-simple__schedule-list>article>b {font-size:.9rem;}
+}

@@ -182,3 +182,38 @@
     grid-template-columns: 1fr;
   }
 }
+
+
+/* Give the return outcome and actual payout their own clear entry step. */
+.returns-security-page .returns-payout-lines {
+  display: grid;
+  gap: 10px;
+  margin: 12px 0;
+}
+.returns-security-page .returns-payout-field {
+  display: grid;
+  gap: 6px;
+  margin-top: 10px;
+}
+.returns-security-page .returns-payout-field input {
+  width: 100%;
+  box-sizing: border-box;
+}
+.returns-security-page .returns-quote-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 8px;
+}
+.returns-security-page button.returns-use-maximum {
+  width: auto;
+  min-height: 38px;
+  padding: 7px 12px;
+  font-size: 0.85rem;
+}
+.returns-security-page .returns-outcome-note {
+  font-size: 0.88rem;
+  line-height: 1.5;
+}

@@ -1,0 +1,18 @@
+"use strict";
+const {cents,money,allocate,datePart}=require("./sparePartsFinancialAuditMath");
+function buildScopedOutflows({purchaseRows,payments,expenses,includeProduct,from,to,expenseShareRate,collections,refunds}){
+ const period=d=>(!from||d>=from)&&(!to||d<=to);
+ const groups=new Map(),purchaseEvidence=[],expenseEvidence=[];
+ const t={purchase_value:0,purchase_paid:0,purchase_paid_exact:0,purchase_paid_mixed:0,purchase_unclassified_paid:0,purchase_current_payable:0,purchase_unclassified_payable:0,purchase_unclassified_value:0,purchase_funding_unknown:0,expense_system:0,expense_today_receipts:0,expense_external:0,expense_unpaid:0,expense_unknown:0,expense_total:0};
+ for(const row of purchaseRows){const id=Number(row.purchase_id),g=groups.get(id)||{row,all:0,selected:0,unknown:false};if(row.item_id!=null){const n=cents(row.line_total);g.all+=n;if(n<0||!String(row.product_name||row.current_name||"").trim())g.unknown=true;else if(includeProduct(row))g.selected+=n;}groups.set(id,g);}
+ function portion(g,value){const n=cents(value);if(!g||g.unknown||g.all!==cents(g.row.total_amount)||g.all<=0||g.selected<0||g.selected>g.all)return {amount:0,unknown:n,basis:"Unclassified"};if(!g.selected)return {amount:0,unknown:0,basis:"Excluded"};if(g.selected===g.all)return {amount:n,unknown:0,basis:"Included-only"};return {amount:allocate(n,[g.selected,g.all-g.selected])[0],unknown:0,basis:"Mixed purchase estimate"};}
+ for(const g of groups.values()){if(!period(datePart(g.row.purchase_date)))continue;const p=portion(g,g.row.total_amount),b=portion(g,g.row.balance);t.purchase_value+=p.amount;t.purchase_unclassified_value+=p.unknown;t.purchase_current_payable+=b.amount;t.purchase_unclassified_payable+=b.unknown;}
+ for(const p of payments){const a=portion(groups.get(Number(p.purchase_id)),p.amount);t.purchase_paid+=a.amount;t.purchase_unclassified_paid+=a.unknown;if(a.basis==="Included-only")t.purchase_paid_exact+=a.amount;else if(a.basis==="Mixed purchase estimate")t.purchase_paid_mixed+=a.amount;t.purchase_funding_unknown+=a.amount;purchaseEvidence.push({date:datePart(p.paid_at),id:p.id,invoice:p.invoice_number||"",method:p.payment_method,basis:a.basis,recorded_amount:money(p.amount),amount:a.amount/100,unclassified:a.unknown/100,funding:"Not recorded"});}
+ const system=new Set(["today_sales_receipts","petty_cash","prior_business_funds","bank_account","momo_wallet"]);
+ for(const e of expenses){const n=cents(e.amount);t.expense_total+=n;const f=String(e.funding_source||"");let basis="Unknown funding";if(system.has(f)){t.expense_system+=n;basis="Business funds";if(f==="today_sales_receipts"&&Number(e.affects_daily_closing)===1)t.expense_today_receipts+=n;}else if(f==="owner_manager_funds"){t.expense_external+=n;basis="External owner funds";}else if(f==="unpaid_credit"){t.expense_unpaid+=n;basis="Unpaid credit";}else t.expense_unknown+=n;expenseEvidence.push({date:datePart(e.expense_date),id:e.id,category:e.category,funding:f||"Unknown",basis,method:e.payment_method,amount:n/100});}
+ const ratio=expenseShareRate==null?null:Number(expenseShareRate)/100;const scopedSystem=ratio==null?(t.expense_system===0?0:null):Math.round(t.expense_system*ratio)/100;
+ const totals=Object.fromEntries(Object.entries(t).map(([k,v])=>[k,v/100]));
+ Object.assign(totals,{estimated_system_expenses:scopedSystem,net_collections_after_system_expenses:scopedSystem===null?null:money(collections-refunds-scopedSystem),net_after_recorded_supplier_payments:scopedSystem===null?null:money(collections-refunds-scopedSystem-t.purchase_paid/100)});
+ return {totals,purchaseEvidence,expenseEvidence};
+}
+module.exports={buildScopedOutflows};

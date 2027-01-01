@@ -580,24 +580,15 @@ function drawStatementPdf(doc, report) {
     doc.y = y + 38;
 
     const customerTransactions = report.transactions.filter((row) => row.customer_key === customer.customer_key);
-    customerTransactions.forEach((row) => {
-      ensurePdfSpace(doc, report, title, row.items?.length ? 62 + row.items.length * 11 : 44);
-      doc.fillColor("#0f172a").font("Helvetica-Bold").fontSize(8);
-      doc.text(
-        `${dateTimeLabel(row.date)} | ${row.type.replace(/_/g, " ").toUpperCase()} | ${row.receipt_number}`
-      );
-      doc.fillColor("#475569").font("Helvetica").fontSize(7.6);
-      doc.text(
-        `${row.description || "-"} | Amount ${money(row.amount)} | Paid ${money(row.paid)} | Balance ${money(row.balance)} | ${row.status}`
-      );
-      (row.items || []).forEach((item) => {
-        doc.text(
-          `• ${item.product_name} — Qty ${item.quantity} × ${money(item.unit_price)} = ${money(item.line_total)}`,
-          { indent: 10 }
-        );
-      });
-      doc.moveDown(0.35);
-    });
+    const {drawPrintTable}=require("../services/printReadyPdfTable");
+    drawPrintTable(doc,{headers:["Date / receipt / type","Items and details","Amount","Paid","Balance","Status"],
+      records:customerTransactions.map(row=>[
+        dateTimeLabel(row.date)+"\n"+row.receipt_number+"\n"+row.type.replace(/_/g," ").toUpperCase(),
+        [row.description||"-",...(row.items||[]).map(item=>item.product_name+" — Qty "+item.quantity+" × "+money(item.unit_price)+" = "+money(item.line_total))].join("\n"),
+        money(row.amount),money(row.paid),money(row.balance),row.status]),
+      weights:[1.6,2.5,1,1,1,1],aligns:["left","left","right","right","right","left"],fontSize:8,
+      sectionLabel:customer.customer_name||"Customer",onPage:()=>{doc.addPage();pdfHeader(doc,report,title);}});
+
   });
 
   if (report.customers.length === 0) {
@@ -612,37 +603,13 @@ function drawDebtPdf(doc, report) {
   pdfMeta(doc, report);
   pdfMetrics(doc, report);
 
-  report.debts.forEach((debt) => {
-    ensurePdfSpace(doc, report, title, 52);
-    const y = doc.y;
-    doc.rect(doc.page.margins.left, y, 507, 44).fillAndStroke("#f8fafc", "#cbd5e1");
-    doc.fillColor("#0f172a").font("Helvetica-Bold").fontSize(8.4);
-    doc.text(
-      `${debt.customer_name || "Customer"}${debt.customer_phone ? ` • ${debt.customer_phone}` : ""}`,
-      doc.page.margins.left + 7,
-      y + 7,
-      { width: 270 }
-    );
-    doc.fillColor("#173b68").text(
-      `Balance ${money(debt.balance)}`,
-      doc.page.margins.left + 350,
-      y + 7,
-      { width: 150, align: "right" }
-    );
-    doc.fillColor("#475569").font("Helvetica").fontSize(7.6);
-    doc.text(
-      `${dateLabel(debt.created_at)} | Receipt ${debt.receipt_number || "-"} | Owed ${money(debt.amount_owed)} | Paid ${money(debt.amount_paid)} | ${debt.status || "-"} | Due ${dateLabel(debt.due_date)}`,
-      doc.page.margins.left + 7,
-      y + 24,
-      { width: 493 }
-    );
-    doc.y = y + 51;
-  });
+  const {drawPrintTable}=require("../services/printReadyPdfTable");
+  drawPrintTable(doc,{headers:["Customer / phone","Date / receipt","Owed","Paid","Balance","Status / due date"],
+    records:report.debts.map(debt=>[[(debt.customer_name||"Customer"),debt.customer_phone].filter(Boolean).join("\n"),dateLabel(debt.created_at)+"\n"+(debt.receipt_number||"-"),
+      money(debt.amount_owed),money(debt.amount_paid),money(debt.balance),(debt.status||"-")+"\nDue "+dateLabel(debt.due_date)]),
+    weights:[1.7,1.7,1,1,1,1.4],aligns:["left","left","right","right","right","left"],fontSize:8,
+    onPage:()=>{doc.addPage();pdfHeader(doc,report,title);},emptyText:"No debt records matched the applied filters."});
 
-  if (report.debts.length === 0) {
-    doc.fillColor("#64748b").font("Helvetica-Oblique").fontSize(10);
-    doc.text("No debt records matched the applied filters.", { align: "center" });
-  }
 }
 
 function addPdfFooters(doc, report, title) {
@@ -776,9 +743,9 @@ ${itemSection}
 
 async function sendWord(res, report) {
   const slug = report.filters.reportType === "debt" ? "debt-report" : "customer-statement";
-  const filename = `chalin03-${safeFilename(report.branch.code)}-${slug}-${safeFilename(report.filters.from || "all")}-${safeFilename(report.filters.to || "all")}.doc`;
-  configureDownload(res, "application/msword; charset=utf-8", filename);
-  res.send(Buffer.from(`\ufeff${buildWordHtml(report)}`, "utf8"));
+  const filename = `chalin03-${safeFilename(report.branch.code)}-${slug}-${safeFilename(report.filters.from || "all")}-${safeFilename(report.filters.to || "all")}.docx`;
+  const {buildLegacyReportDocx,sendDocx}=require("../services/printReadyReportDocx");
+  return sendDocx(res,filename,buildLegacyReportDocx(buildWordHtml(report)));
 }
 
 function styleWorksheet(sheet, currencyColumns = []) {

@@ -116,6 +116,13 @@ const navigationSections = [
         permissions: ["workers.view"],
       },
       {
+        title: "Payroll Processing",
+        description: "Validate, approve, pay and reconcile protected salary cycles",
+        path: "/mining/payroll",
+        icon: "💵",
+        permissions: ["payroll.view"],
+      },
+      {
         title: "Employment & HR Documents",
         description: "Prepare new-hire letters before worker registration",
         path: "/mining/employment-documents",
@@ -153,9 +160,9 @@ const navigationSections = [
         icon: "\u{2753}",
       },
       {
-        title: "Change Password",
-        description: "Update your secure account password",
-        path: "/mining/change-password",
+        title: "Account Security",
+        description: "Manage Authenticator, recovery codes and passkeys",
+        path: "/account-security",
         icon: "\u{1F510}",
       },
     ],
