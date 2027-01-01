@@ -120,7 +120,8 @@ export default function ChristmasExperience(){
  const companyHost=hostname==="chalin03.com"||hostname.endsWith(".chalin03.com");
  const publicPath=["/shop","/enquire","/excavators","/heavy-machines","/motorcycles","/automobiles","/gold","/machine-transport","/equipment-hire-services","/customer-help"].includes(location.pathname);
  const portal=season&&isLoggedIn&&!loading&&location.pathname!=="/login"&&!publicPath&&(staffHost||!companyHost||location.pathname!=="/");
- const welcomeScope=phase==="new-year"&&!loading?(portal?"portal":"website"):"";
+ const portalEntry=staffHost||location.pathname==="/login"||portal;
+ const welcomeScope=phase==="new-year"&&!loading?(portalEntry?"portal":"website"):"";
  useEffect(()=>{
   if(!welcomeScope){admittedScope.current="";setWelcome(null);return;}
   if(admittedScope.current===welcomeScope)return;
